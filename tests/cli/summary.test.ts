@@ -387,7 +387,7 @@ describe('workscribe summary (daily)', () => {
       ],
     })
     expect(mockSaveThreadSummary).not.toHaveBeenCalled()
-    expect(mockLog.plain).toHaveBeenCalledWith(expect.stringContaining('## my-app (main) — 1h'))
+    expect(mockLog.plain).toHaveBeenCalledWith(expect.stringContaining('## my-app (main)\n'))
   })
 
   it('names the projects worked alongside under each section, and ends with the time worked', async () => {
@@ -398,8 +398,8 @@ describe('workscribe summary (daily)', () => {
 
     expect(mockLog.plain).toHaveBeenCalledWith(
       [
-        '## my-app (main) — 1h\n- Shipped a fix\nAlongside: api',
-        '## api (main) — 1h\n- Shipped a fix\nAlongside: my-app',
+        '## my-app (main)\n- Shipped a fix\nAlongside: api',
+        '## api (main)\n- Shipped a fix\nAlongside: my-app',
         'Time worked: 1h',
       ].join('\n\n')
     )
@@ -662,7 +662,7 @@ describe('workscribe summary (daily)', () => {
 
     expect(mockPostToWebhook).toHaveBeenCalledWith(
       'https://example.com/hook',
-      '## my-app (main) — 1h\n- Shipped a fix\n\nTime worked: 1h'
+      '## my-app (main)\n- Shipped a fix\n\nTime worked: 1h'
     )
   })
 
@@ -736,7 +736,7 @@ describe('workscribe summary (daily)', () => {
     expect(summarize).toHaveBeenCalledTimes(1)
     expect(summarize.mock.calls[0][0].sessions[0].project).toBe('api')
     expect(mockLog.plain).toHaveBeenCalledWith(
-      '## my-app — 1h\n- From the skill\n\n## api (main) — 1h\n- Shipped a fix\n\nTime worked: 1h'
+      '## my-app — 1h\n- From the skill\n\n## api (main)\n- Shipped a fix\n\nTime worked: 1h'
     )
   })
 
@@ -773,7 +773,7 @@ describe('workscribe summary (daily)', () => {
 
     await makeProgram().parseAsync(['summary'], { from: 'user' })
 
-    expect(mockLog.plain).toHaveBeenCalledWith(expect.stringContaining('## /tmp/scripts (main) — 1h'))
+    expect(mockLog.plain).toHaveBeenCalledWith(expect.stringContaining('## /tmp/scripts (main)\n'))
   })
 
   it('warns when --slack is passed but no Slack webhook is configured', async () => {

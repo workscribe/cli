@@ -13,18 +13,23 @@ function headingBranches(session: HeadingFields): string[] {
   return session.branch ? [session.branch] : []
 }
 
-/**
- * `project (feat/auth, main) — duration`, as used in headings and the --verbose event listing. A thread shows its
- * active time: its span can include other projects' work.
- */
-export function formatSessionLabel(session: HeadingFields): string {
+/** `project (feat/auth, main)`: what the work was on, without how long it took. */
+function formatSessionName(session: HeadingFields): string {
   const branches = headingBranches(session)
   const branchList = branches.length > 0 ? ` (${branches.join(', ')})` : ''
-  const minutes = session.activeMinutes ?? session.durationMinutes
-  return `${session.project ?? UNKNOWN_LOCATION}${branchList} — ${formatDuration(minutes)}`
+  return `${session.project ?? UNKNOWN_LOCATION}${branchList}`
 }
 
-/** The `## project (branches) — duration` line every session summary starts with. */
+/**
+ * `project (feat/auth, main) — duration`, as used in the --verbose event listing. A thread shows its active time: its
+ * span can include other projects' work.
+ */
+export function formatSessionLabel(session: HeadingFields): string {
+  const minutes = session.activeMinutes ?? session.durationMinutes
+  return `${formatSessionName(session)} — ${formatDuration(minutes)}`
+}
+
+/** The `## project (branches)` line every session summary starts with; the day's `Time worked:` line tells the time. */
 export function formatSessionHeading(session: HeadingFields): string {
-  return `## ${formatSessionLabel(session)}`
+  return `## ${formatSessionName(session)}`
 }

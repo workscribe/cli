@@ -44,13 +44,13 @@ Each section reads as a short story of what you did:
 Nothing is cut: every commit, outcome and branch move is told, however busy the session, so the summary is a full record you can retrace.
 
 ```
-## api (main, feat/auth) — 2h 15m
+## api (main, feat/auth)
 - Note: blocked on staging credentials
 On main:
-- Committed: fix: token refresh race
+- Committed: fix: token refresh race (385100a)
 - Tests now passing
 On feat/auth:
-- Committed: feat: add auth middleware
+- Committed: feat: add auth middleware (c41e9d2)
 - Added dependencies: bcrypt
 With Claude Code (2 sessions) · 3 file saves in the editor
 ```
@@ -71,7 +71,7 @@ workscribe config set summary.includeCategories '["linting"]'
 
 ### Scripts and commit sizes
 
-A commit says how much it changed when git can tell: `Committed: fix: token refresh race (5 files, +86 −31)`. Workscribe asks git for each day's commits once per repository, within the same time budget as the commits themselves, and tells a commit it can't size, like a merge, by its subject alone. The week's commit lines carry sizes too.
+A commit says its short hash and how much it changed when git can tell: `Committed: fix: token refresh race (385100a, 5 files, +86 −31)`. A commit git doesn't return, such as one amended or rebased away, or any commit when git isn't asked (no committer email, the time budget spent, or `workscribe context`, which never asks git), is told by its subject alone. A session's heading names its project and branches but not how long it took: the day's `Time worked:` line is the one time told. Workscribe asks git for each day's commits once per repository, within the same time budget as the commits themselves, and tells a commit it can't size, like a merge, by its subject alone. The week's commit lines carry sizes too.
 
 A script that changes files, but whose body Workscribe doesn't keep, can't be listed as edits. After the commits of a branch, the story says how many such scripts ran since the branch's last commit, or in all when it has none: `Ran 4 scripts that may have changed files (contents not captured)`. It never says that a script changed something, which file, or who ran it; what a committed script changed is in its commit's size. Scripts show in the day's story, not in the week. Past days show them too, and a data job (`workscribe upgrade`, or the next `summary`) files the stored scripts as runs instead of reads.
 

@@ -78,20 +78,20 @@ Then run `workscribe summary --slack` to post. The summary is automatically form
 **Output format:**
 
 ```
-## api (main, feat/auth) — 2h 15m
+## api (main, feat/auth)
 - Note: blocked on staging credentials
 On main:
-- Committed: fix: token refresh race
+- Committed: fix: token refresh race (385100a)
 - Tests now passing
 On feat/auth:
-- Committed: feat: add auth middleware
+- Committed: feat: add auth middleware (c41e9d2)
 - Added dependencies: bcrypt
 - Pushed to origin/feat/auth
 With Claude Code (2 sessions) · 3 file saves in the editor
 Alongside: web
 
-## web (main) — 40m
-- Committed: feat: login page
+## web (main)
+- Committed: feat: login page (9be07f3)
 With Claude Code (1 session)
 Alongside: api
 
@@ -105,7 +105,7 @@ The day is told one section per project thread: each project's work inside a str
 `--format text` prints the summary with nothing to clean up, ready to paste into a form or report. Headings become plain lines and bullets `- ` lines. Bold, inline code and links lose their markdown, with a link's address kept in brackets. There's no footer or note, and only the summary goes to stdout:
 
 ```
-api (main, feat/auth) — 2h 15m
+api (main, feat/auth)
 - Committed: fix: token refresh race
 On feat/auth:
 - Pushed to origin/feat/auth

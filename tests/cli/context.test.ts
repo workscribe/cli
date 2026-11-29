@@ -162,6 +162,16 @@ describe('workscribe context --file', () => {
     expect(execFileSync).not.toHaveBeenCalled()
   })
 
+  it('tells the template heading without a duration, and a captured commit without a hash', async () => {
+    vi.mocked(lookUpFileThread).mockReturnValueOnce(THREAD_ANSWER)
+
+    await makeProgram().parseAsync(['context', '--file', '/repo/README.md', '--json'], { from: 'user' })
+
+    const [heading, ...lines] = (printedJson().summary as string).split('\n')
+    expect(heading).toMatch(/^## [^—]+$/)
+    expect(lines).toContain('- Committed: add auth middleware')
+  })
+
   it('shows the summary saved for the thread instead of the template', async () => {
     vi.mocked(lookUpFileThread).mockReturnValueOnce(savedAnswer('## landing-page — 15m\n- Rewrote the README'))
 

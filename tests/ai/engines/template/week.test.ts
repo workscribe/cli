@@ -29,6 +29,43 @@ describe('weekByProject: what a commit changed', () => {
   })
 })
 
+describe('weekByProject: the hash of a commit', () => {
+  const hashed = (subject: string, hash: string | null) => ({ ...commit(subject, 'main'), hash })
+  const dayWith = (commits: ReturnType<typeof hashed>[]) =>
+    session([at(event('testing'), '2026-11-02T09:00:00.000Z', 'main')], {
+      project: 'cli',
+      projectId: 1,
+      branches: ['main'],
+      commits,
+    })
+
+  it('tells the hash like the day does, and keeps the line of a commit with none', () => {
+    const [project] = weekByProject(
+      week([
+        { date: '2026-11-02', sessions: [dayWith([hashed('fix: token', '385100a'), hashed('docs: notes', null)])] },
+      ])
+    )
+
+    expect(project.branches[0].bullets).toEqual(
+      expect.arrayContaining(['Committed: fix: token (385100a)', 'Committed: docs: notes'])
+    )
+  })
+
+  it('tells a commit once when two days both hold it', () => {
+    const same = [hashed('fix: token', '385100a')]
+    const days = [
+      { date: '2026-11-02', sessions: [dayWith(same)] },
+      { date: '2026-11-03', sessions: [dayWith(same)] },
+    ]
+
+    const [project] = weekByProject(week(days))
+
+    expect(project.branches[0].bullets.filter((bullet) => bullet.startsWith('Committed'))).toEqual([
+      'Committed: fix: token (385100a)',
+    ])
+  })
+})
+
 describe('weekByProject', () => {
   it("keeps an agent's recap when a branch's days are merged", () => {
     const agentEvent = (capturedAt: string, agentSessionId: number) => ({

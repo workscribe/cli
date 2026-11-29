@@ -74,9 +74,15 @@ function describeResult(events: EventPayload[], wording: OutcomeWording): string
   return outcome === null ? null : wording[outcome]
 }
 
-/** "Committed: fix(db): keep a day (5 files, +86 −31)"; the size only when git told it. */
+/**
+ * "Committed: fix(db): keep a day (385100a, 5 files, +86 −31)"; the hash only when git returned the commit, the size only
+ * when git told it, and no parenthesis when neither is known.
+ */
 function describeCommit(commit: StoryCommit): string {
-  return `Committed: ${commit.subject}${commit.size === undefined ? '' : ` (${describeCommitSize(commit.size)})`}`
+  const details = [commit.hash, commit.size === undefined ? null : describeCommitSize(commit.size)].filter(
+    (detail): detail is string => detail !== null
+  )
+  return `Committed: ${commit.subject}${details.length === 0 ? '' : ` (${details.join(', ')})`}`
 }
 
 /**
