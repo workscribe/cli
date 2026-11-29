@@ -14,7 +14,7 @@ import { keepsStdoutClean } from '../summary/output-format'
 import { toPlainText } from '../summary/plain-text'
 import { renderKeptDayAs } from '../summary/kept'
 import { keptSummariesOf } from './kept-day'
-import { printExcludedFooter, printSavedNote } from './day-notes'
+import { printExcludedFooter, printRecapsOffHint, printSavedNote } from './day-notes'
 import { loadDayThreads, requireThreadData } from './thread-day'
 import { addSummaryFormatOption, addWeekLayoutOption, parseSummaryFormat, runWeekCommand } from './week'
 import { fail } from './fail'
@@ -143,7 +143,10 @@ export function registerSummary(program: Command): void {
       log.plain(fullSummary)
       log.plain('')
       printSavedNote(saved)
-      if (needsGeneration) printExcludedFooter(sessionPayloads, excluded)
+      if (needsGeneration) {
+        printExcludedFooter(sessionPayloads, excluded)
+        printRecapsOffHint(sessionPayloads, config)
+      }
     }
 
     await postSummary({ options, config, summary: fullSummary, statusToStderr: keepsStdoutToOutput })

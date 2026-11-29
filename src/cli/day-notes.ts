@@ -3,6 +3,7 @@
 import chalk from 'chalk'
 import { log } from '../utils/logger'
 import { countExcludedEvents } from '../summary/exclusions'
+import type { WorkscribeConfig } from '../config'
 import type { SessionPayload } from '../ai/types'
 import type { SavedSummary } from '../summary/store'
 
@@ -26,4 +27,28 @@ export function printSavedNote(saved: (SavedSummary | null)[]): void {
   ].filter((part): part is string => part !== null)
   if (parts.length === 0) return
   log.plain(chalk.dim(`  (${parts.join(', ')} — use --fresh for the template summary)`))
+}
+
+// The coding agent whose `Stop` hook sends the reply a recap is made of: Antigravity's sends none
+const RECAP_SOURCE = 'claude-code'
+
+/**
+ * One line, when a day had Claude Code sessions and `capture.agentMessages` is off, saying what turning it on adds: the
+ * recap of each turn, told under its branch. To the console, like the footer above it — never into the summary text.
+ */
+export function printRecapsOffHint(
+  sessionPayloads: SessionPayload[],
+  config: Partial<Pick<WorkscribeConfig, 'capture'>>
+): void {
+  if (config.capture?.agentMessages === true) return
+  const ranClaudeCode = sessionPayloads.some((payload) =>
+    payload.agentSessions?.some((agentSession) => agentSession.source === RECAP_SOURCE)
+  )
+  if (!ranClaudeCode) return
+  log.plain(
+    chalk.dim(
+      "  ℹ Claude Code's recaps are off: workscribe config set capture.agentMessages true tells what each of its turns did"
+    )
+  )
+  log.plain('')
 }

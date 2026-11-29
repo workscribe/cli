@@ -284,6 +284,67 @@ describe('workscribe summary (daily)', () => {
     dayOf()
   })
 
+  describe("the hint that Claude Code's recaps are off", () => {
+    const withClaude = thread([SHIPPING_EVENT], {
+      id: 1,
+      projectId: 4,
+      repoName: 'my-app',
+      key: 'my-app|2026-08-17T09:00:00.000Z',
+      startedAt: '2026-08-17T09:00:00.000Z',
+      endedAt: '2026-08-17T10:00:00.000Z',
+      agentSessions: [
+        {
+          id: 1,
+          source: 'claude-code',
+          sessionId: 's',
+          startedAt: '2026-08-17T09:00:00.000Z',
+          lastSeenAt: '2026-08-17T10:00:00.000Z',
+          endedAt: null,
+          recap: null,
+          recaps: [],
+        },
+      ],
+    })
+    const printedLines = () => mockLog.plain.mock.calls.map(([line]) => String(line))
+    const hinted = () => printedLines().some((line) => line.includes('recaps are off'))
+
+    beforeEach(() => {
+      vi.mocked(loadDayThreads).mockReturnValue([block([withClaude], { date: '2026-08-17' })])
+      mockSummarize()
+    })
+
+    it('is printed after the day, when the setting is off', async () => {
+      mockReadConfig.mockReturnValue({ ...BASE_CONFIG, capture: { agentMessages: false } })
+
+      await makeProgram().parseAsync(['summary'], { from: 'user' })
+
+      expect(hinted()).toBe(true)
+    })
+
+    it('is not printed with the setting on, or in any other format', async () => {
+      mockReadConfig.mockReturnValue({ ...BASE_CONFIG, capture: { agentMessages: true } })
+      await makeProgram().parseAsync(['summary'], { from: 'user' })
+      expect(hinted()).toBe(false)
+
+      mockReadConfig.mockReturnValue({ ...BASE_CONFIG, capture: { agentMessages: false } })
+      for (const format of ['json', 'text']) {
+        await makeProgram().parseAsync(['summary', '--format', format], { from: 'user' })
+      }
+      expect(hinted()).toBe(false)
+    })
+
+    it('is not printed for a day whose summaries were all saved: nothing the setting changes is shown', async () => {
+      mockReadConfig.mockReturnValue({ ...BASE_CONFIG, capture: { agentMessages: false } })
+      vi.mocked(loadDayThreads).mockReturnValue([
+        block([withClaude], { date: '2026-08-17', summaries: [savedRow('skill', '## my-app\n- Saved')] }),
+      ])
+
+      await makeProgram().parseAsync(['summary'], { from: 'user' })
+
+      expect(hinted()).toBe(false)
+    })
+  })
+
   it('summarizes each thread separately and saves nothing', async () => {
     dayOf([MY_APP, API])
     const summarize = mockSummarize()
