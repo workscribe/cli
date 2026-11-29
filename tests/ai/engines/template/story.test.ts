@@ -45,7 +45,7 @@ describe('storyLines — one branch', () => {
   })
 
   it('names no branch in the bullets: the heading already does', () => {
-    expect(renderSessionStory(session([event('testing')]))).toBe('## api-service (feature/auth) — 2h\n- Tests passing')
+    expect(renderSessionStory(session([event('testing')]))).toBe('## api-service (feature/auth)\n- Tests passing')
   })
 
   it('tells every commit, folding none away', () => {
@@ -216,7 +216,7 @@ describe('renderSessionStory', () => {
 
     const story = renderSessionStory(session(events, { branches: ['main', 'feat/auth'] }))
 
-    expect(story).toBe('## api-service (main, feat/auth) — 2h\nOn main:\n- Tests passing\n1 file save in the editor')
+    expect(story).toBe('## api-service (main, feat/auth)\nOn main:\n- Tests passing\n1 file save in the editor')
     expect(story).not.toMatch(/`|###/)
   })
 
@@ -362,6 +362,47 @@ describe('storyLines: what a commit changed', () => {
 
   it('tells a commit git did not size by its subject alone', () => {
     expect(storyLines(session([], { commits: [commit('fix: x')] }))).toEqual(['- Committed: fix: x'])
+  })
+})
+
+describe("storyLines: a commit's short hash", () => {
+  const hashed = (subject: string, hash: string | null, size?: { files: number; added: number; removed: number }) => ({
+    ...commit(subject),
+    hash,
+    ...(size === undefined ? {} : { size }),
+  })
+
+  it('tells the hash after the subject when one is known', () => {
+    expect(storyLines(session([], { commits: [hashed('fix(db): keep a day', '385100a')] }))).toEqual([
+      '- Committed: fix(db): keep a day (385100a)',
+    ])
+  })
+
+  it('tells the hash and the size in one parenthesis', () => {
+    const size = { files: 5, added: 86, removed: 31 }
+
+    expect(storyLines(session([], { commits: [hashed('fix(db): keep a day', '385100a', size)] }))).toEqual([
+      '- Committed: fix(db): keep a day (385100a, 5 files, +86 −31)',
+    ])
+  })
+
+  it("keeps today's line for a commit with no hash, with or without a size", () => {
+    const size = { files: 1, added: 3, removed: 0 }
+
+    expect(storyLines(session([], { commits: [hashed('docs: one', null), hashed('docs: two', null, size)] }))).toEqual([
+      '- Committed: docs: one',
+      '- Committed: docs: two (1 file, +3 −0)',
+    ])
+  })
+
+  it('tells the hash on every commit of several', () => {
+    const commits = ['0', '1', '2'].map((suffix) => hashed(`feat: ${suffix}`, `abc123${suffix}`))
+
+    expect(storyLines(session([], { commits }))).toEqual([
+      '- Committed: feat: 0 (abc1230)',
+      '- Committed: feat: 1 (abc1231)',
+      '- Committed: feat: 2 (abc1232)',
+    ])
   })
 })
 

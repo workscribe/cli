@@ -4,14 +4,20 @@ import { formatSessionHeading, formatSessionLabel } from '../../src/summary/head
 const SESSION = { project: 'api', branch: 'main', durationMinutes: 90 }
 
 describe('formatSessionHeading', () => {
+  it("tells no duration: the day's time worked is the one time told", () => {
+    expect(formatSessionHeading({ ...SESSION, activeMinutes: 25 })).not.toMatch(/\d+(h|m)\b/)
+  })
+
+  it('names no branch outside a repo, and an unknown location as such', () => {
+    expect(formatSessionHeading({ project: null, branch: null, branches: [], durationMinutes: 5 })).toBe('## unknown')
+  })
+
   it('names every branch the session touched, in the order first seen', () => {
-    expect(formatSessionHeading({ ...SESSION, branches: ['feat/auth', 'main'] })).toBe(
-      '## api (feat/auth, main) — 1h 30m'
-    )
+    expect(formatSessionHeading({ ...SESSION, branches: ['feat/auth', 'main'] })).toBe('## api (feat/auth, main)')
   })
 
   it('names the one branch when that is all the session touched', () => {
-    expect(formatSessionHeading({ ...SESSION, branches: ['main'] })).toBe('## api (main) — 1h 30m')
+    expect(formatSessionHeading({ ...SESSION, branches: ['main'] })).toBe('## api (main)')
   })
 
   it('falls back to the branch when the branches are not known', () => {
