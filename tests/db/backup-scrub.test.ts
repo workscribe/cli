@@ -101,6 +101,57 @@ describe('scrubBackups', () => {
     expect(holdsSecret(file)).toBe(false)
   })
 
+  it("deletes a flagged turn's recap from a backup copy that has the table, and keeps a clean one", () => {
+    const directory = temporaryDirectory()
+    const file = path.join(directory, 'workscribe-3.6.0-2026-11-27T10-00-00-000Z.db')
+    writeBackup(file)
+    const copy = new DatabaseSync(file)
+    const addTurn = copy.prepare(
+      "INSERT INTO agent_recaps (agent_session_id, captured_at, text) VALUES (1, '2026-10-28T12:10:00.000Z', ?)"
+    )
+    addTurn.run(`Set GITHUB_TOKEN to ghp_${'a1B2c3D4e5'.repeat(4)} and retried`)
+    addTurn.run('Added a test. All pass.')
+    copy.close()
+    const live = liveDatabase()
+    markScrubJobDone(live)
+
+    scrub(live, directory)
+
+    const after = new DatabaseSync(file)
+    try {
+      expect(
+        (after.prepare('SELECT text FROM agent_recaps').all() as { text: string }[]).map((row) => row.text)
+      ).toEqual(['Added a test. All pass.'])
+    } finally {
+      after.close()
+    }
+  })
+
+  it('scrubs a copy taken before the per-turn recaps existed, which has no such table', () => {
+    const directory = temporaryDirectory()
+    const file = path.join(directory, 'workscribe-3.5.0-2026-11-19T10-00-00-000Z.db')
+    const old = new DatabaseSync(file)
+    applyMigrations(old, MIGRATIONS.slice(0, 15))
+    old
+      .prepare(
+        `INSERT INTO agent_sessions (source, session_id, cwd, started_at, last_seen_at, recap, compact_summary)
+         VALUES ('claude-code', 's1', '/code/cli', '2026-10-28T12:00:00.000Z', '2026-10-28T12:00:00.000Z', ?, NULL)`
+      )
+      .run(`Set GITHUB_TOKEN to ghp_${'a1B2c3D4e5'.repeat(4)} and retried`)
+    old.close()
+    fs.chmodSync(file, PRIVATE_FILE_MODE)
+    const live = liveDatabase()
+    markScrubJobDone(live)
+
+    expect(scrub(live, directory)).toEqual(outcomes({ scrubbed: 1 }))
+    const after = new DatabaseSync(file)
+    try {
+      expect(after.prepare('SELECT recap FROM agent_sessions').get()).toEqual({ recap: null })
+    } finally {
+      after.close()
+    }
+  })
+
   it('scrubs a copy with more rows than one batch, and leaves no old text in its file', () => {
     const directory = temporaryDirectory()
     const file = path.join(directory, 'workscribe-3.5.0-2026-11-19T10-00-00-000Z.db')

@@ -535,3 +535,39 @@ describe('spanToPayload: what the agent said a command is for', () => {
     expect(eventRowToPayload(described).metadata).toEqual({ tool: 'vitest', intent: 'Run the tests' })
   })
 })
+
+describe('spanToPayload: the recaps of each turn', () => {
+  const session = {
+    id: 7,
+    source: 'claude-code',
+    sessionId: 'conversation-1',
+    startedAt: '2026-08-17T09:00:00.000Z',
+    lastSeenAt: '2026-08-17T09:50:00.000Z',
+    endedAt: null,
+    recap: 'Latest',
+    recaps: [
+      { capturedAt: '2026-08-17T09:20:00.000Z', text: 'First turn' },
+      { capturedAt: '2026-08-17T09:50:00.000Z', text: 'Latest' },
+    ],
+  }
+  const agentSessionsFor = (showAgentRecaps: boolean | undefined) =>
+    spanToPayload(makeSpan(), '2026-08-17', {
+      agentSessions: [session],
+      context: { projects: {}, homeDir: '/home/dev', ...(showAgentRecaps === undefined ? {} : { showAgentRecaps }) },
+    }).agentSessions
+
+  it('carries every turn with its time when recaps are shown', () => {
+    expect(agentSessionsFor(true)).toEqual([
+      { id: 7, source: 'claude-code', lastSeenAt: '2026-08-17T09:50:00.000Z', recap: 'Latest', recaps: session.recaps },
+    ])
+  })
+
+  it('carries none of them, and no latest one, when they are not', () => {
+    for (const shown of [false, undefined]) {
+      const [payload] = agentSessionsFor(shown) ?? []
+
+      expect(payload.recap).toBeNull()
+      expect(payload).not.toHaveProperty('recaps')
+    }
+  })
+})

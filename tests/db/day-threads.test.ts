@@ -81,9 +81,33 @@ describe('readDayThreads', () => {
         lastSeenAt: '2026-10-28T12:09:00.000Z',
         endedAt: null,
         recap: null,
+        recaps: [],
       },
     ])
     expect(block.threads[1].agentSessions).toEqual([])
+  })
+
+  it("gives each turn's recap to the thread holding the session's latest event before it", () => {
+    const db = database()
+    const agent = upsertAgentSession(db, {
+      source: 'claude-code',
+      sessionId: 'abc-123',
+      cwd: '/repo',
+      capturedAt: '2026-10-28T12:09:00.000Z',
+    })
+    insertEvent(db, { capturedAt: '2026-10-28T12:09:00.000Z', projectId: CLI, agentSessionId: agent })
+    insertEvent(db, { capturedAt: '2026-10-28T12:30:00.000Z', projectId: SITE, agentSessionId: agent })
+    const addRecap = db.prepare('INSERT INTO agent_recaps (agent_session_id, captured_at, text) VALUES (?, ?, ?)')
+    addRecap.run(agent, '2026-10-28T12:15:00.000Z', 'Worked on the CLI')
+    addRecap.run(agent, '2026-10-28T12:40:00.000Z', 'Worked on the site')
+    build(db)
+
+    const [block] = readDayThreads(db, DATE)
+
+    const recapsOf = (repoName: string) =>
+      block.threads.find((thread) => thread.repoName === repoName)?.agentSessions[0].recaps.map(({ text }) => text)
+    expect(recapsOf('cli')).toEqual(['Worked on the CLI'])
+    expect(recapsOf('landing-page')).toEqual(['Worked on the site'])
   })
 
   it('reads the anchored summaries whose range starts in each block', () => {

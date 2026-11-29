@@ -13,6 +13,7 @@ import agentSessions from './012_agent_sessions'
 import tickets from './013_tickets'
 import agentSessionEndings from './014_agent_session_endings'
 import summaryDay from './015_summary_day'
+import agentRecaps from './016_agent_recaps'
 import type { Migration } from '../migration-types'
 
 export type { Migration } from '../migration-types'
@@ -34,4 +35,5 @@ export const MIGRATIONS: Migration[] = [
   tickets,
   agentSessionEndings,
   summaryDay,
+  agentRecaps,
 ]
