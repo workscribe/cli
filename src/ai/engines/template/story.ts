@@ -15,10 +15,12 @@ import {
   outcomeOf,
 } from './describe'
 import { describeBranchMoves } from './branch-moves'
+import { branchKeysOf, branchOrderOf } from './event-branches'
 import { describeIntents } from './intents'
 import { describeReads } from './reads'
 import { describeScripts } from './scripts'
 import { topicOf } from './topic'
+import { turnRecapsOf } from './turn-recaps'
 import { eventsOf, pluralize, toBulletList } from './utils'
 import type { AgentSessionPayload, EventPayload, SessionPayload } from '../../types'
 import type { StoryCommit } from '../../../summary/story-commits'
@@ -52,17 +54,14 @@ function agentSessionsOf(session: SessionPayload, events: EventPayload[]): Agent
  * first. Moves are read from every event, whatever the summary leaves out.
  */
 function groupByBranch(session: SessionPayload, events: EventPayload[]): BranchGroup[] {
-  const order = session.branches.length > 0 ? session.branches : [null]
+  const order = branchOrderOf(session)
   const groups = new Map<string | null, BranchGroup>(
     order.map((branch) => [branch, { branch, events: [], commits: [], moves: [], agentSessions: [] }])
   )
   const groupOf = (branch: string | null): BranchGroup | undefined =>
     groups.get(branch !== null && groups.has(branch) ? branch : order[0])
-  let current = order[0]
-  for (const event of events) {
-    if (event.branch !== null && groups.has(event.branch)) current = event.branch
-    groups.get(current)?.events.push(event)
-  }
+  const branchOf = branchKeysOf(order, events)
+  for (const [index, event] of events.entries()) groups.get(branchOf[index])?.events.push(event)
   for (const group of groups.values()) group.agentSessions = agentSessionsOf(session, group.events)
   for (const commit of session.commits) groupOf(commit.branch)?.commits.push(commit)
   for (const move of describeBranchMoves(session.events)) groupOf(move.branch)?.moves.push(move.line)
@@ -153,27 +152,41 @@ function branchLines(groups: BranchBullets[], isMultiBranch: boolean): string[] 
 interface BranchContext {
   reads: string | null
   scripts: string | null
+  /** The recaps of the agent's turns made on the branch, oldest first, as lines */
+  recaps: string[]
 }
 
 /**
  * What each branch read and what scripts ran on it, from every event: reads are `exploring` and a script may be filed
  * under a category the story leaves out, so neither is in the included events.
  */
-function contextByBranch(session: SessionPayload): Map<string | null, BranchContext> {
+function contextByBranch(
+  session: SessionPayload,
+  recapsByBranch: Map<string | null, string[]>
+): Map<string | null, BranchContext> {
   return new Map(
     branchGroupsOf(session).map((group) => [
       group.branch,
-      { reads: describeReads(group.events), scripts: describeScripts(group.events, group.commits) },
+      {
+        reads: describeReads(group.events),
+        scripts: describeScripts(group.events, group.commits),
+        recaps: recapsByBranch.get(group.branch) ?? [],
+      },
     ])
   )
 }
 
 /**
- * A branch's bullets with what it was about and what it read in front: the topic from its ticket and slug, but only for
- * a branch no commit names the work of and that has something else to tell — it never stands alone.
+ * A branch's bullets with what it was about and what it read in front, and the agent's recaps of its turns last: the
+ * topic from its ticket and slug, but only for a branch no commit names the work of and that has something else to tell
+ * — it never stands alone.
  */
 function bulletsWithContext(group: BranchGroup, context: BranchContext | undefined): string[] {
-  const bullets = [...(context?.reads ? [context.reads] : []), ...branchBullets(group, context?.scripts ?? null)]
+  const bullets = [
+    ...(context?.reads ? [context.reads] : []),
+    ...branchBullets(group, context?.scripts ?? null),
+    ...(context?.recaps ?? []),
+  ]
   const topic = group.commits.length === 0 && bullets.length > 0 ? topicOf(group.branch) : null
   return topic === null ? bullets : [topic, ...bullets]
 }
@@ -182,11 +195,16 @@ function bulletsWithContext(group: BranchGroup, context: BranchContext | undefin
 export function storyLines(session: SessionPayload, includeCategories: string[] = []): string[] {
   const events = includedEvents(session.events, includeCategories)
   const notes = describeNotes(events)
-  const contexts = contextByBranch(session)
+  const recaps = turnRecapsOf(session)
+  const contexts = contextByBranch(session, recaps.byBranch)
   const groups = groupByBranch(session, events)
     .map((group) => ({ branch: group.branch, bullets: bulletsWithContext(group, contexts.get(group.branch)) }))
     .filter((group) => group.bullets.length > 0)
-  const activityLine = describeActivityLine(session.events, events, session.agentSessions ?? [])
+  // A recap told under its branch isn't told again in the closing line
+  const closingSessions = (session.agentSessions ?? []).map((agentSession) =>
+    recaps.toldSessionIds.has(agentSession.id) ? { ...agentSession, recap: null } : agentSession
+  )
+  const activityLine = describeActivityLine(session.events, events, closingSessions)
   const closing = activityLine === null ? [] : [activityLine]
 
   if (notes.length === 0 && groups.length === 0) {
