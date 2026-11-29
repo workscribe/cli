@@ -451,6 +451,40 @@ describe('agent recaps', () => {
     ])
   })
 
+  describe("each turn's recap", () => {
+    const addTurn = (db: DatabaseSync, sessionId: number, text: string, capturedAt: string) =>
+      db
+        .prepare('INSERT INTO agent_recaps (agent_session_id, captured_at, text) VALUES (?, ?, ?)')
+        .run(sessionId, capturedAt, text)
+    const turns = (db: DatabaseSync) =>
+      (db.prepare('SELECT text FROM agent_recaps ORDER BY captured_at').all() as { text: string }[]).map(
+        (row) => row.text
+      )
+
+    it('deletes a stored turn the secret check flags, and keeps the others', () => {
+      const db = database()
+      insertAgentSession(db, null, null)
+      addTurn(db, 1, 'Added the token check. Tests pass.', '2026-10-28T12:10:00.000Z')
+      addTurn(db, 1, `Ran it with --password=${SECRET}`, '2026-10-28T12:20:00.000Z')
+      addTurn(db, 1, 'Used key AKIAIOSFODNN7EXAMPLE to deploy', '2026-10-28T12:30:00.000Z')
+
+      run(db)
+
+      expect(turns(db)).toEqual(['Added the token check. Tests pass.'])
+    })
+
+    it('leaves a clean turn as it is, and does nothing when there are none', () => {
+      const db = database()
+      insertAgentSession(db, 'Latest', null)
+      run(db)
+      addTurn(db, 1, 'Added reading', '2026-10-28T12:10:00.000Z')
+
+      run(db)
+
+      expect(turns(db)).toEqual(['Added reading'])
+    })
+  })
+
   it('leaves a recap with nothing to remove as it is', () => {
     const db = database()
     insertAgentSession(db, 'Added branch-move reading to summaries.', null)

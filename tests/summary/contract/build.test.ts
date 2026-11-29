@@ -263,6 +263,7 @@ describe('threadToJson', () => {
       lastSeenAt: '2026-10-25T09:40:00.000Z',
       endedAt: '2026-10-25T09:41:00.000Z',
       recap: 'Fixed the token check. Tests pass.',
+      recaps: [],
     }
     const agentEdit = (filePath: string, counts: object) =>
       row({

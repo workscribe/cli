@@ -15,6 +15,7 @@ import { countOtherEventsSince, countOtherEventTools, sinceIso } from './recent-
 import {
   agentSessionIdsOfDate,
   deleteEmptyAgentSessions,
+  pruneOrphanRecaps,
   recordAgentMessage,
   recordAgentSessionEnd,
   type AgentMessageKind,
@@ -169,6 +170,7 @@ export function deleteEventsForDate(date: string): number {
     const result = db.prepare(`DELETE FROM events WHERE date(captured_at, 'localtime') = $date`).run({ date }) as {
       changes: number
     }
+    pruneOrphanRecaps(db, agentSessionIds)
     deleteEmptyAgentSessions(db, agentSessionIds)
     return result.changes
   })

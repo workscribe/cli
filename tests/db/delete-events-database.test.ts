@@ -128,6 +128,52 @@ describe('deleting events on a real database', () => {
   })
 })
 
+describe("deleting events with their agent session's recaps", () => {
+  const NEXT_DAY = 24 * 60
+  const addRecap = (minutes: number, text: string) =>
+    getDb()
+      .prepare(
+        'INSERT INTO agent_recaps (agent_session_id, captured_at, text) SELECT id, ?, ? FROM agent_sessions LIMIT 1'
+      )
+      .run(at(minutes), text)
+  const recaps = () =>
+    (getDb().prepare('SELECT text FROM agent_recaps ORDER BY captured_at').all() as { text: string }[]).map(
+      (row) => row.text
+    )
+
+  it("clear removes the recaps of the day it clears and keeps those of the session's other day", () => {
+    captureAgentCommand(0, 'conversation-1')
+    captureAgentCommand(NEXT_DAY, 'conversation-1')
+    addRecap(10, 'Day one')
+    addRecap(NEXT_DAY + 10, 'Day two')
+
+    deleteEventsForDate(DATE)
+
+    expect(recaps()).toEqual(['Day two'])
+  })
+
+  it('undo removes the recap of the turn its event began, and keeps the later turn', () => {
+    captureAgentCommand(0, 'conversation-1')
+    captureAgentCommand(30, 'conversation-1')
+    addRecap(10, 'After the first')
+    addRecap(40, 'After the second')
+
+    deleteEventsByIds([eventIds()[0]])
+
+    expect(recaps()).toEqual(['After the second'])
+  })
+
+  it("undo of a session's last event removes the session and all its recaps", () => {
+    captureAgentCommand(0, 'conversation-1')
+    addRecap(10, 'Only turn')
+
+    deleteEventsByIds(eventIds())
+
+    expect(recaps()).toEqual([])
+    expect(sessionIds()).toEqual([])
+  })
+})
+
 describe('deleting events with their ticket links', () => {
   it("undo removes an event's commit tickets with it, and keeps its branch's", () => {
     insertEvent({

@@ -28,12 +28,20 @@ export interface EventPayload {
   gitMoves?: GitMove[]
 }
 
+/** One turn's recap of an agent session, and when it was made. */
+export interface AgentRecapPayload {
+  capturedAt: string
+  text: string
+}
+
 /** An agent conversation a session's events came from; `recap` is null unless one is stored and shown. */
 export interface AgentSessionPayload {
   id: number
   source: string
   lastSeenAt: string
   recap: string | null
+  /** The turns' recaps of this stretch of work, oldest first; only where recaps are shown (`capture.agentMessages`) */
+  recaps?: AgentRecapPayload[]
 }
 
 export interface SessionPayload {

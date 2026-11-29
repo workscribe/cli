@@ -63,6 +63,23 @@ describe('removeExpiredEvents', () => {
     expect(count(db, 'agent_sessions')).toBe(0)
   })
 
+  it("removes the recaps of the days it removes, and keeps those of a long session's later days", () => {
+    const { db } = openDatabase()
+    const oldId = insertEvent(db, noon(2026, 8, 1))
+    const keptId = insertEvent(db, noon(2026, 11, 20))
+    db.exec(
+      "INSERT INTO agent_sessions (id, source, session_id, started_at, last_seen_at) VALUES (1, 'claude-code', 'a', '2026-08-01T10:00:00.000Z', '2026-11-20T10:00:00.000Z')"
+    )
+    db.exec(`UPDATE events SET agent_session_id = 1 WHERE id IN (${oldId}, ${keptId})`)
+    const addRecap = db.prepare('INSERT INTO agent_recaps (agent_session_id, captured_at, text) VALUES (1, ?, ?)')
+    addRecap.run(new Date(2026, 7, 1, 12, 30).toISOString(), 'August')
+    addRecap.run(new Date(2026, 10, 20, 12, 30).toISOString(), 'November')
+
+    removeExpiredEvents(db, { cutoff: noon(2026, 11, 1).toISOString() })
+
+    expect(db.prepare('SELECT text FROM agent_recaps').all()).toEqual([{ text: 'November' }])
+  })
+
   it('removes an event the old session tables still link to, as before drop-old-sessions has run', () => {
     const { db } = openDatabase()
     const id = insertEvent(db, noon(2026, 8, 1))

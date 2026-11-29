@@ -185,6 +185,30 @@ function scrubAgentMessage(message: string): string | null {
   return storableAgentMessage(message, [])
 }
 
+function hasTable(db: MigrationDatabase, name: string): boolean {
+  return db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(name) !== undefined
+}
+
+/**
+ * Each turn's recap as it would be stored today: a clean one stays, a flagged one is deleted (a row can't hold nothing).
+ * A database from before they were kept has no such table. Returns how many changed.
+ */
+function scrubTurnRecaps(db: MigrationDatabase): number {
+  if (!hasTable(db, 'agent_recaps')) return 0
+  const recaps = db.prepare('SELECT id, text FROM agent_recaps').all() as { id: number; text: string }[]
+  const update = db.prepare('UPDATE agent_recaps SET text = ? WHERE id = ?')
+  const remove = db.prepare('DELETE FROM agent_recaps WHERE id = ?')
+  let changed = 0
+  for (const recap of recaps) {
+    const scrubbed = scrubAgentMessage(recap.text)
+    if (scrubbed === recap.text) continue
+    if (scrubbed === null) remove.run(recap.id)
+    else update.run(scrubbed, recap.id)
+    changed++
+  }
+  return changed
+}
+
 /** The agent sessions are few, so their messages are scrubbed in one pass before the events. Returns how many changed. */
 export function scrubAgentMessages(db: MigrationDatabase): number {
   const sessions = db.prepare('SELECT id, recap, compact_summary AS compactSummary FROM agent_sessions').all() as {
@@ -202,7 +226,7 @@ export function scrubAgentMessages(db: MigrationDatabase): number {
     update.run(recap, compactSummary, session.id)
     changed++
   }
-  return changed
+  return changed + scrubTurnRecaps(db)
 }
 
 export const scrubSecretsJob: DataJob = {

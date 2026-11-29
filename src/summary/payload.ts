@@ -217,11 +217,13 @@ function eventPayloadsOf(rows: EventRow[], readPaths: ReadPathResolver | undefin
 }
 
 function toAgentSessionPayloads(sessions: AgentSessionInfo[], context: LocationContext): AgentSessionPayload[] {
-  return sessions.map(({ id, source, lastSeenAt, recap }) => ({
+  const showsRecaps = context.showAgentRecaps === true
+  return sessions.map(({ id, source, lastSeenAt, recap, recaps }) => ({
     id,
     source,
     lastSeenAt,
-    recap: context.showAgentRecaps === true ? recap : null,
+    recap: showsRecaps ? recap : null,
+    ...(showsRecaps ? { recaps } : {}),
   }))
 }
 

@@ -69,6 +69,7 @@ describe('buildFileDetails', () => {
       lastSeenAt: '2026-10-28T10:00:00.000Z',
       endedAt: null,
       recap: 'Fixed the readme',
+      recaps: [],
     }
 
     it('tells editor saves and agent edits apart, with line counts', () => {

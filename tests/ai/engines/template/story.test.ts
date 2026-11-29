@@ -471,3 +471,179 @@ describe('storyLines: what the agent said it was doing', () => {
     expect(storyLines(session([reading]))).toEqual(['- Read src/db/x.ts', 'With Claude Code (1 session)'])
   })
 })
+
+describe("storyLines: each turn's recap", () => {
+  const FIRST = 'feature/auth'
+  const SECOND = 'main'
+  const turnAt = (category: string, time: string, branch: string | null = FIRST, agentSessionId = 1) => ({
+    ...onBranch(branch, event(category, {}, 0)),
+    source: 'claude-code',
+    agentSessionId,
+    capturedAt: `2026-10-20T${time}:00.000Z`,
+  })
+  const recapAt = (time: string, text: string) => ({ capturedAt: `2026-10-20T${time}:00.000Z`, text })
+  const agentSession = (recaps: { capturedAt: string; text: string }[], overrides = {}) => ({
+    id: 1,
+    source: 'claude-code',
+    lastSeenAt: '2026-10-20T11:00:00.000Z',
+    recap: recaps.at(-1)?.text ?? null,
+    recaps,
+    ...overrides,
+  })
+  const twoBranches = { branches: [FIRST, SECOND], branch: SECOND }
+
+  it("ends each branch's bullets with the recaps of the turns made on it", () => {
+    const events = [turnAt('testing', '09:00'), turnAt('testing', '10:00', SECOND)]
+    const recaps = [recapAt('09:30', 'Added the token check. It is tested.'), recapAt('10:30', 'Moved the docs')]
+
+    expect(storyLines(session(events, { ...twoBranches, agentSessions: [agentSession(recaps)] }))).toEqual([
+      'On feature/auth:',
+      '- Tests passing',
+      '- Claude Code: Added the token check. It is tested',
+      'On main:',
+      '- Tests passing',
+      '- Claude Code: Moved the docs',
+      'With Claude Code (1 session)',
+    ])
+  })
+
+  it('does not repeat a told recap in the closing line, which counts sessions as it does without a recap', () => {
+    const edited = { ...turnAt('code_edit', '09:10'), metadata: { linesAdded: 1, linesRemoved: 0 }, filePath: '/b.ts' }
+    const lines = storyLines(
+      session([turnAt('testing', '09:00'), edited], {
+        agentSessions: [agentSession([recapAt('09:30', 'Added reading')])],
+      })
+    )
+
+    expect(lines).toEqual([
+      '- Changed 1 file (+1 −0) with Claude Code',
+      '- Tests passing',
+      '- Claude Code: Added reading',
+      'With Claude Code (1 session)',
+    ])
+  })
+
+  it('tells the latest three of a long stretch of work, oldest first', () => {
+    const events = [turnAt('testing', '09:00')]
+    const recaps = ['One', 'Two', 'Three', 'Four'].map((text, index) => recapAt(`09:${10 + index}`, text))
+
+    const lines = storyLines(session(events, { agentSessions: [agentSession(recaps)] }))
+
+    expect(lines.filter((line) => line.startsWith('- Claude Code:'))).toEqual([
+      '- Claude Code: Two',
+      '- Claude Code: Three',
+      '- Claude Code: Four',
+    ])
+  })
+
+  it("tells a recap under the branch of the session's latest event before it, even when that event is left out of the story", () => {
+    const events = [turnAt('testing', '09:00'), turnAt('exploring', '10:00', SECOND)]
+
+    const lines = storyLines(
+      session(events, { ...twoBranches, agentSessions: [agentSession([recapAt('10:30', 'Looked around on main')])] })
+    )
+
+    expect(lines).toEqual([
+      'On feature/auth:',
+      '- Tests passing',
+      'On main:',
+      '- Claude Code: Looked around on main',
+      'With Claude Code (1 session)',
+    ])
+  })
+
+  it('keeps a recap with the branch before an event that has none, as the rest of the story does', () => {
+    const events = [turnAt('testing', '09:00'), turnAt('testing', '10:00', SECOND), turnAt('exploring', '10:10', null)]
+
+    const lines = storyLines(
+      session(events, { ...twoBranches, agentSessions: [agentSession([recapAt('10:20', 'On main still')])] })
+    )
+
+    expect(lines.slice(lines.indexOf('On main:'))).toContain('- Claude Code: On main still')
+    expect(lines.slice(0, lines.indexOf('On main:'))).not.toContain('- Claude Code: On main still')
+  })
+
+  it("names each agent for its own session's recaps", () => {
+    const events = [turnAt('testing', '09:00'), { ...turnAt('testing', '09:05', FIRST, 2), source: 'antigravity' }]
+    const sessions = [
+      agentSession([recapAt('09:30', 'From Claude')]),
+      agentSession([recapAt('09:31', 'From the other')], { id: 2, source: 'antigravity' }),
+    ]
+
+    const lines = storyLines(session(events, { agentSessions: sessions }))
+
+    expect(lines).toContain('- Claude Code: From Claude')
+    expect(lines.some((line) => line.endsWith(': From the other'))).toBe(true)
+  })
+
+  it('keeps the closing recap for a session that has no recap of its turns, and tells the others as bullets', () => {
+    const old = agentSession([], { recap: 'Stored before turns were kept. More.' })
+
+    expect(storyLines(session([turnAt('testing', '09:00')], { agentSessions: [old] }))).toEqual([
+      '- Tests passing',
+      'With Claude Code: Stored before turns were kept (1 session)',
+    ])
+  })
+
+  it('keeps the closing recap when the newest recap of the session was not told, though an earlier one was', () => {
+    const recaps = [recapAt('09:30', 'Added reading'), recapAt('09:40', '| a | b |\n|---|---|')]
+    const lines = storyLines(
+      session([turnAt('testing', '09:00')], { agentSessions: [agentSession(recaps, { recap: 'The newest one' })] })
+    )
+
+    expect(lines).toContain('- Claude Code: Added reading')
+    expect(lines.at(-1)).toBe('With Claude Code: The newest one (1 session)')
+  })
+
+  it('keeps the closing recap when the newest is cut by the limit of three on its branch', () => {
+    const own = ['One', 'Two', 'Three'].map((text, index) => recapAt(`09:${10 + index}`, text))
+    const events = [turnAt('testing', '09:00'), turnAt('testing', '09:05', FIRST, 2)]
+    const others = ['A', 'B', 'C'].map((text, index) => recapAt(`09:${20 + index}`, text))
+    const sessions = [
+      agentSession(own, { recap: 'Three' }),
+      agentSession(others, { id: 2, source: 'antigravity', recap: 'C' }),
+    ]
+
+    const lines = storyLines(session(events, { agentSessions: sessions }))
+
+    expect(lines.filter((line) => line.endsWith(': Three'))).toEqual([])
+    expect(lines.at(-1)).toContain('With Claude Code: Three')
+  })
+
+  it('tells none when the payload carries none', () => {
+    const lines = storyLines(
+      session([turnAt('testing', '09:00')], { agentSessions: [{ ...agentSession([]), recaps: undefined }] })
+    )
+
+    expect(lines.some((line) => line.startsWith('- Claude Code:'))).toBe(false)
+  })
+
+  it("leaves out a recap with nothing to tell, and keeps the session's closing recap", () => {
+    const markup = agentSession([recapAt('09:30', '| a | b |\n|---|---|')], { recap: 'Latest one' })
+
+    expect(storyLines(session([turnAt('testing', '09:00')], { agentSessions: [markup] })).at(-1)).toBe(
+      'With Claude Code: Latest one (1 session)'
+    )
+  })
+
+  it("never shows the quiet line's intents beside a recap, nor a recap in place of them", () => {
+    const described = { ...turnAt('exploring', '09:00'), metadata: { intent: 'Check the plan' } }
+
+    const withRecap = storyLines(
+      session([described], { agentSessions: [agentSession([recapAt('09:30', 'Checked it')])] })
+    )
+    const without = storyLines(session([described], { agentSessions: [agentSession([])] }))
+
+    expect(withRecap).toEqual(['- Claude Code: Checked it', 'With Claude Code (1 session)'])
+    expect(without[0]).toBe('- Claude Code: Check the plan')
+  })
+
+  it('does not change what the week tells of a branch', () => {
+    const events = [turnAt('testing', '09:00')]
+    const [group] = branchGroupsOf(
+      session(events, { agentSessions: [agentSession([recapAt('09:30', 'Added reading')])] })
+    )
+
+    expect(storyOfBranch(group).bullets).toEqual(['Tests passing'])
+  })
+})
