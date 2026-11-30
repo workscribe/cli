@@ -20,6 +20,10 @@ Every shell command you run is itself recorded by Workscribe. To avoid logging y
 workscribe sessions --json
 ```
 
+`sessions` covers the **whole day across every project**, whichever directory you are running in, so you are summarising the day, not the current repo. Say so when you reply.
+
+If the user asks about **one project** ("what did I do in the api repo today"), summarise only the sessions whose `project` matches it, save each under its own `key`, and tell the user you covered that project only.
+
 Add `--date YYYY-MM-DD` for another day. For "this week", run it once per day (Monday to today) and save each day's sessions — but note `workscribe summary --week` keeps using Workscribe's own digest; saved summaries are per day. The output is one line of JSON; see [references/json-contract.md](references/json-contract.md) for the fields you'll use. An empty `sessions` list means nothing was captured — tell the user and stop.
 
 Each session is one project's **thread** inside a work block. When the developer worked across several repos at once, their threads share a block and overlap in time: `alongside` lists the keys of the others.
@@ -59,7 +63,7 @@ If it reports that **no session matches the key**, new activity regrouped the da
 
 ## 4. Tell the user
 
-Show the summaries, then say they were saved to Workscribe: `workscribe summary` (including `--slack`), `workscribe context` and the VS Code status bar now use them for those sessions. `workscribe summary --fresh` shows Workscribe's own summary for that run without removing yours.
+Show the summaries, then say they were saved to Workscribe: `workscribe summary` (including `--slack`), `workscribe context` and the VS Code status bar now use them for those sessions. `workscribe summary` shows the project of the directory it runs in; `workscribe summary --all` shows the whole day. `workscribe summary --fresh` shows Workscribe's own summary for that run without removing yours.
 
 ## Privacy
 

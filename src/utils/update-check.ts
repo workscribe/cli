@@ -1,5 +1,6 @@
 import fs from 'fs'
 import { UPDATE_CHECK_PATH } from './paths'
+import { isNewer } from './version'
 
 declare const __WORKSCRIBE_VERSION__: string
 
@@ -27,15 +28,6 @@ function writeCache(updates: Partial<UpdateCache>): void {
   } catch {
     // Not critical — silently skip if the data dir doesn't exist yet
   }
-}
-
-function isNewer(latest: string, current: string): boolean {
-  const parse = (version: string) => version.replace(/^v/, '').split('.').map(Number)
-  const [latestMajor, latestMinor, latestPatch] = parse(latest)
-  const [currentMajor, currentMinor, currentPatch] = parse(current)
-  if (latestMajor !== currentMajor) return latestMajor > currentMajor
-  if (latestMinor !== currentMinor) return latestMinor > currentMinor
-  return latestPatch > currentPatch
 }
 
 export function checkForUpdate(): void {

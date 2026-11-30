@@ -21,6 +21,9 @@ export const DB_PATH = path.join(xdgDataDir, 'workscribe.db')
 export const CONFIG_PATH = path.join(xdgConfigDir, 'config.json')
 export const DEBUG_LOG_PATH = path.join(xdgStateDir, 'debug.log')
 export const UPDATE_CHECK_PATH = path.join(xdgStateDir, 'update-check.json')
+// The CLI version that last told the user their agent skill is out of date (src/skills/notice-told.ts) — its own file, so
+// the update cache keeps the shape older CLIs on this machine read
+export const SKILL_NOTICE_PATH = path.join(xdgStateDir, 'skill-notice.json')
 export const EXPORTS_DIR = path.join(xdgDataDir, 'exports')
 // Copies of the database taken before a data upgrade (src/db/jobs/backup.ts) — private, newest 3 kept
 export const BACKUPS_DIR = path.join(xdgDataDir, 'backups')

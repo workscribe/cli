@@ -1,5 +1,10 @@
 import { describe, it, expect } from 'vitest'
-import { shouldRunStartupChecks, shouldRunDataJobs, HIDDEN_COMMANDS } from '../../src/cli/completions'
+import {
+  shouldRunStartupChecks,
+  shouldRunDataJobs,
+  shouldShowSkillNotice,
+  HIDDEN_COMMANDS,
+} from '../../src/cli/completions'
 
 describe('shouldRunStartupChecks', () => {
   it('returns false for _capture', () => {
@@ -61,5 +66,24 @@ describe('shouldRunDataJobs', () => {
 
   it('runs data jobs for a data command with its own options', () => {
     expect(shouldRunDataJobs(['summary', '--date', '2026-10-28'])).toBe(true)
+  })
+})
+
+describe('shouldShowSkillNotice', () => {
+  it.each(['summary', 'week', 'export', 'events', 'history', 'upgrade'])('shows it before %s', (command) => {
+    expect(shouldShowSkillNotice([command])).toBe(true)
+  })
+
+  const neverShown = [
+    ['status'],
+    ['context'],
+    ['sessions', '--json'],
+    ['_capture'],
+    ['summary', '--help'],
+    ['--version'],
+    [],
+  ]
+  it.each(neverShown)('never shows it for %j', (...args) => {
+    expect(shouldShowSkillNotice(args)).toBe(false)
   })
 })

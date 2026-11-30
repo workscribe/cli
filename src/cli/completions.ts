@@ -28,6 +28,11 @@ export function shouldRunDataJobs(args: readonly string[]): boolean {
   return !args.some((arg) => INFORMATION_FLAGS.has(arg))
 }
 
+/** Where a CLI update tells the user their agent skill is out of date: the typed data commands, but not `status`, which lists the skill itself. */
+export function shouldShowSkillNotice(args: readonly string[]): boolean {
+  return args[0] !== 'status' && shouldRunDataJobs(args)
+}
+
 export function getPublicCommands(program: Command): CompletionCommand[] {
   return program.commands
     .filter((command) => !HIDDEN_COMMANDS.has(command.name()))

@@ -108,7 +108,7 @@ workscribe skill install
 
 Then ask the agent in plain language — *"summarize my work today"*, *"write my standup"*, *"what did I do this week?"* — or type `/workscribe` in Claude Code. The agent reads `workscribe sessions --json`, looks at your repos for context, writes one summary per session and saves it. A session there is one project's thread inside a stretch of work, so working across three repos at once gets three summaries, one per repo, each noting the others worked alongside.
 
-A saved summary is what `workscribe summary`, `workscribe export`, `workscribe context` and the VS Code status bar show for that thread from then on. It's tied to the thread's events, so it stays with that work when the day is regrouped. To see the template version instead for one run:
+The agent summarises the whole day across every project, wherever it runs; ask about one project and it covers only that one. A saved summary is what `workscribe summary`, `workscribe export`, `workscribe context` and the VS Code status bar show for that thread from then on. It's tied to the thread's events, so it stays with that work when the day is regrouped. `workscribe summary` from inside a repo shows that project; add `--all` for the whole day. To see the template version instead for one run:
 
 ```bash
 workscribe summary --fresh

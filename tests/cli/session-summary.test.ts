@@ -79,6 +79,18 @@ describe('workscribe sessions summary set', () => {
     )
   })
 
+  it('saves only the named session of a day with several projects, wherever it is run from', async () => {
+    const workingDirectory = vi.spyOn(process, 'cwd').mockReturnValue('/somewhere/else/entirely')
+    onTestFinished(() => workingDirectory.mockRestore())
+
+    await setSummary(WEB.key)
+
+    expect(saveThreadSummary).toHaveBeenCalledTimes(1)
+    expect(saveThreadSummary).toHaveBeenCalledWith(WEB.key, expect.objectContaining({ engine: 'skill' }))
+    expect(readDayThreads).toHaveBeenCalledTimes(1)
+    expect(readDayThreads).toHaveBeenCalledWith(expect.anything(), '2026-10-25')
+  })
+
   it('saves for the "elsewhere" thread with no project', async () => {
     const elsewhere = thread([row({ id: 3, repo_name: null })], {
       projectId: null,
