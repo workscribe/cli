@@ -13,7 +13,7 @@ function headingBranches(session: HeadingFields): string[] {
   return session.branch ? [session.branch] : []
 }
 
-/** `project (feat/auth, main)`: what the work was on, without how long it took. */
+/** `project (feat/auth, main)`: what the work was on, with the branches it touched. */
 function formatSessionName(session: HeadingFields): string {
   const branches = headingBranches(session)
   const branchList = branches.length > 0 ? ` (${branches.join(', ')})` : ''
@@ -29,7 +29,10 @@ export function formatSessionLabel(session: HeadingFields): string {
   return `${formatSessionName(session)} — ${formatDuration(minutes)}`
 }
 
-/** The `## project (branches)` line every session summary starts with; the day's `Time worked:` line tells the time. */
+/**
+ * The `## project` line every session summary starts with. The branches follow as `### ` lines and the day's
+ * `Time worked:` line tells the time, so the heading names neither.
+ */
 export function formatSessionHeading(session: HeadingFields): string {
-  return `## ${formatSessionName(session)}`
+  return `## ${session.project ?? UNKNOWN_LOCATION}`
 }

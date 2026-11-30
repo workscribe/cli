@@ -1,11 +1,13 @@
 import { describe, it, expect } from 'vitest'
-import {
-  branchGroupsOf,
-  renderSessionStory,
-  storyLines,
-  storyOfBranch,
-} from '../../../../src/ai/engines/template/story'
+import { renderSessionStory, storyLines } from '../../../../src/ai/engines/template/story'
 import { commit, event, onBranch, session } from './fixtures'
+
+/** A story's lines for one branch told by "You": the `### ` line, the label, then the bullets. */
+const byYou = (bullets: string[], branch = 'feature/auth') => [`### ${branch}`, 'You:', ...bullets]
+
+/** The label of the agent session `byAgent` makes: no session id is known, so a hash of its first event's time. */
+const CLAUDE = 'Claude Code (aa9ad7)'
+const byClaude = (bullets: string[], branch = 'feature/auth') => [`### ${branch}`, `${CLAUDE}:`, ...bullets]
 
 const byAgent = (category: string, exitCode: number | null = null) => ({
   ...event(category, {}, exitCode),
@@ -27,12 +29,14 @@ describe('storyLines — one branch', () => {
 
     expect(storyLines(session(events, { commits: [commit('fix: token validation')] }))).toEqual([
       '- Note: blocked on staging creds',
-      '- Committed: fix: token validation',
-      '- Tests now passing',
-      '- Build passing',
-      '- Added dependencies: bcrypt',
-      '- Released / deployed (vercel)',
-      '- Pushed to origin/feature/auth',
+      ...byYou([
+        '- Committed: fix: token validation',
+        '- Tests now passing',
+        '- Build passing',
+        '- Added dependencies: bcrypt',
+        '- Released / deployed (vercel)',
+        '- Pushed to origin/feature/auth',
+      ]),
     ])
   })
 
@@ -40,64 +44,58 @@ describe('storyLines — one branch', () => {
     const failing = [event('testing', {}, 0), event('testing', {}, 1)]
     const unknown = [byAgent('testing'), byAgent('building')]
 
-    expect(storyLines(session(failing))).toEqual(['- Tests failing'])
-    expect(storyLines(session(unknown))).toEqual(['- Ran tests', '- Ran builds', 'With Claude Code (1 session)'])
+    expect(storyLines(session(failing))).toEqual(byYou(['- Tests failing']))
+    expect(storyLines(session(unknown))).toEqual(byClaude(['- Ran tests', '- Ran builds']))
   })
 
-  it('names no branch in the bullets: the heading already does', () => {
-    expect(renderSessionStory(session([event('testing')]))).toBe('## api-service (feature/auth)\n- Tests passing')
+  it('names the project in the heading, then each branch and who did the work', () => {
+    expect(renderSessionStory(session([event('testing')]))).toBe(
+      '## api-service\n### feature/auth\nYou:\n- Tests passing'
+    )
   })
 
   it('tells every commit, folding none away', () => {
     const commits = ['one', 'two', 'three', 'four', 'five'].map((subject) => commit(subject))
 
-    expect(storyLines(session([], { commits }))).toEqual([
-      '- Committed: one',
-      '- Committed: two',
-      '- Committed: three',
-      '- Committed: four',
-      '- Committed: five',
-    ])
+    expect(storyLines(session([], { commits }))).toEqual(
+      byYou(['- Committed: one', '- Committed: two', '- Committed: three', '- Committed: four', '- Committed: five'])
+    )
   })
 
   it('says it installed dependencies, without counting runs, when no package was named', () => {
-    expect(storyLines(session([event('dependencies', { tool: 'npm' })]))).toEqual(['- Installed dependencies'])
+    expect(storyLines(session([event('dependencies', { tool: 'npm' })]))).toEqual(byYou(['- Installed dependencies']))
   })
 
   it('says it removed dependencies, without counting runs, when a removal named no package', () => {
     const events = [event('dependencies', { tool: 'npm', action: 'remove' })]
 
-    expect(storyLines(session(events))).toEqual(['- Removed dependencies'])
+    expect(storyLines(session(events))).toEqual(byYou(['- Removed dependencies']))
   })
 })
 
 describe('storyLines — several branches', () => {
   const branches = ['main', 'feat/auth']
 
-  it('groups the work under a plain "On <branch>:" line per branch, in the order first seen', () => {
+  it('groups the work under a `### branch` line per branch, in the order first seen', () => {
     const events = [onBranch('main', event('testing', {}, 1)), onBranch('feat/auth', event('building', {}, 0))]
     const commits = [commit('feat: login', 'feat/auth'), commit('chore: tidy', 'main')]
 
     expect(storyLines(session(events, { branch: 'feat/auth', branches, commits }))).toEqual([
-      'On main:',
-      '- Committed: chore: tidy',
-      '- Tests failing',
-      'On feat/auth:',
-      '- Committed: feat: login',
-      '- Build passing',
+      ...byYou(['- Committed: chore: tidy', '- Tests failing'], 'main'),
+      ...byYou(['- Committed: feat: login', '- Build passing'], 'feat/auth'),
     ])
   })
 
   it('keeps an event with no branch with the branch before it', () => {
     const events = [onBranch('main', event('testing', {}, 0)), onBranch(null, event('building', {}, 1))]
 
-    expect(storyLines(session(events, { branches }))).toEqual(['On main:', '- Tests passing', '- Build failing'])
+    expect(storyLines(session(events, { branches }))).toEqual(byYou(['- Tests passing', '- Build failing'], 'main'))
   })
 
   it('tells a commit on no known branch under the first branch', () => {
     const lines = storyLines(session([], { branches, commits: [commit('from the agent', null)] }))
 
-    expect(lines).toEqual(['On main:', '- Committed: from the agent'])
+    expect(lines).toEqual(byYou(['- Committed: from the agent'], 'main'))
   })
 
   it('tells everything on every branch, with no cap: the story is a full record', () => {
@@ -107,18 +105,21 @@ describe('storyLines — several branches', () => {
 
     const lines = storyLines(session(events, { branches: many, commits }))
 
-    expect(lines.filter((line) => line.startsWith('On '))).toHaveLength(9)
+    expect(lines.filter((line) => line.startsWith('### '))).toHaveLength(9)
     expect(lines.filter((line) => line.startsWith('- '))).toHaveLength(27)
   })
 })
 
-describe('storyLines — activity', () => {
-  it('closes with one line for the agent and the editor, after the work', () => {
-    const events = [byAgent('exploring'), byAgent('testing', 0), event('code_edit'), event('code_edit')]
+describe('storyLines — who did the work', () => {
+  it("tells each agent session's work and your own as parts of the branch, agents first", () => {
+    const events = [byAgent('exploring'), byAgent('testing', 0), event('building', {}, 1)]
 
     expect(storyLines(session(events))).toEqual([
+      '### feature/auth',
+      `${CLAUDE}:`,
       '- Tests passing',
-      'With Claude Code (1 session) · 2 file saves in the editor',
+      'You:',
+      '- Build failing',
     ])
   })
 
@@ -127,75 +128,76 @@ describe('storyLines — activity', () => {
 
     expect(storyLines(session(events, { project: 'api', durationMinutes: 45 }))).toEqual([
       '- Explored and ran commands',
-      'With Claude Code (1 session)',
     ])
   })
 
-  it('counts sessions, not commands, and leaves out a count it does not have', () => {
-    const twoSessions = [byAgent('testing', 0), { ...byAgent('other'), agentSessionId: 2 }]
+  it('tells two agent sessions apart, and an agent that sends no session id by itself', () => {
+    const twoSessions = [byAgent('testing', 0), { ...byAgent('building', 0), agentSessionId: 2 }]
     const noIds = [{ ...event('testing', {}, 0), source: 'claude-code' }]
 
-    expect(storyLines(session(twoSessions))).toContain('With Claude Code (2 sessions)')
-    expect(storyLines(session(noIds))).toContain('With Claude Code')
+    expect(storyLines(session(twoSessions)).filter((line) => line.endsWith('):'))).toHaveLength(2)
+    expect(storyLines(session(noIds))).toEqual(byClaude(['- Tests passing']))
+  })
+
+  it("labels a session with the first characters of the agent's own session id", () => {
+    const agentSessions = [
+      { id: 1, sessionId: '7e40d9aa-1111', source: 'claude-code', lastSeenAt: '2026-10-20T10:00:00Z', recap: null },
+    ]
+
+    expect(storyLines(session([byAgent('testing', 0)], { agentSessions }))).toEqual([
+      '### feature/auth',
+      'Claude Code (7e40d9):',
+      '- Tests passing',
+    ])
   })
 
   it('never takes the editor for an agent', () => {
     const save = { ...event('code_edit'), source: 'vscode', agentSessionId: 9 }
 
-    expect(storyLines(session([save]))).toEqual(['- Edited files', '1 file save in the editor'])
+    expect(storyLines(session([save]))).toEqual(['- Edited files'])
   })
 
-  it("counts an agent's edits as its work, never as saves in the editor", () => {
-    const events = [byAgent('code_edit'), byAgent('code_edit'), event('code_edit')]
-
-    expect(storyLines(session(events))).toEqual([
-      '- Edited files',
-      'With Claude Code (1 session) · 1 file save in the editor',
-    ])
-  })
-
-  it('says files were edited when only an agent edited them', () => {
-    expect(storyLines(session([byAgent('code_edit')]))).toEqual(['- Edited files', 'With Claude Code (1 session)'])
-  })
-
-  it('says files were edited when that was all', () => {
-    expect(storyLines(session([event('code_edit')], { project: 'api', durationMinutes: 10 }))).toEqual([
-      '- Edited files',
-      '1 file save in the editor',
-    ])
-  })
-
-  it('tells the changed files per branch, the editor and the agent apart', () => {
-    const saved = { ...event('code_edit', { linesAdded: 200, linesRemoved: 40 }), source: 'vscode', filePath: '/a.ts' }
+  it('names the files each doer changed, with their lines, under that doer', () => {
+    const saved = {
+      ...event('code_edit', { linesAdded: 200, linesRemoved: 40 }),
+      source: 'vscode',
+      changedPath: 'a.ts',
+    }
     const edited = {
       ...byAgent('code_edit'),
       metadata: { linesAdded: 120, linesRemoved: 45 },
-      filePath: '/b.ts',
+      changedPath: 'src/b.ts',
     }
 
     expect(storyLines(session([saved, edited]))).toEqual([
-      '- Changed 2 files (+320 −85): 1 in the editor (+200 −40), 1 with Claude Code (+120 −45)',
-      'With Claude Code (1 session) · 1 file save in the editor',
+      '### feature/auth',
+      `${CLAUDE}:`,
+      '- Changed src/b.ts (+120 −45)',
+      'You:',
+      '- Changed a.ts (+200 −40)',
     ])
   })
 
-  it("closes with the agent's recap and counts when a session left one", () => {
+  it('counts the files it could not name, as it always did', () => {
     const edited = { ...byAgent('code_edit'), metadata: { linesAdded: 1, linesRemoved: 0 }, filePath: '/b.ts' }
+
+    expect(storyLines(session([edited]))).toEqual(byClaude(['- Changed 1 file (+1 −0)']))
+  })
+
+  it("tells an agent's own latest recap when no recap of its turns was kept", () => {
     const agentSessions = [
       { id: 1, source: 'claude-code', lastSeenAt: '2026-10-20T10:00:00Z', recap: 'Added reading. Done.' },
     ]
 
-    expect(storyLines(session([byAgent('testing', 0), edited], { agentSessions }))).toEqual([
-      '- Changed 1 file (+1 −0) with Claude Code',
-      '- Tests passing',
-      'With Claude Code: Added reading (1 session, 1 file changed)',
-    ])
+    expect(storyLines(session([byAgent('testing', 0)], { agentSessions }))).toEqual(
+      byClaude(['- Tests passing', '- Claude Code: Added reading. Done'])
+    )
   })
 
-  it('leaves the closing line as it was when the recap is not there', () => {
-    const agentSessions = [{ id: 1, source: 'claude-code', lastSeenAt: '2026-10-20T10:00:00Z', recap: null }]
+  it('never shows a closing line counting sessions or saves', () => {
+    const events = [byAgent('testing', 0), event('code_edit'), event('code_edit')]
 
-    expect(storyLines(session([byAgent('testing', 0)], { agentSessions }))).toContain('With Claude Code (1 session)')
+    expect(storyLines(session(events)).join('\n')).not.toMatch(/With Claude Code|file saves? in the editor/)
   })
 
   it('never prints raw hints or commands', () => {
@@ -211,13 +213,13 @@ describe('storyLines — activity', () => {
 })
 
 describe('renderSessionStory', () => {
-  it('starts with the heading naming every branch, and uses only "## ", "- " and plain lines', () => {
+  it('starts with the project heading, then a `### ` line per branch, and uses only "## ", "### ", "- " and plain lines', () => {
     const events = [onBranch('main', event('testing')), onBranch('feat/auth', event('code_edit'))]
 
     const story = renderSessionStory(session(events, { branches: ['main', 'feat/auth'] }))
 
-    expect(story).toBe('## api-service (main, feat/auth)\nOn main:\n- Tests passing\n1 file save in the editor')
-    expect(story).not.toMatch(/`|###/)
+    expect(story).toBe('## api-service\n### main\nYou:\n- Tests passing')
+    expect(story).not.toMatch(/`/)
   })
 
   it('is deterministic', () => {
@@ -231,20 +233,19 @@ const reading = (...reads: string[]) => ({ ...event('exploring'), reads })
 const PLAN = 'docs/plan/WOR-179-remove-old-data-after-100-days.md'
 const TICKET_BRANCH = 'feat/WOR-179-remove-old-data-after-100-days'
 const TICKET_TOPIC = '- WOR-179: remove old data after 100 days'
+const onTicketBranch = (...lines: string[]) => [`### ${TICKET_BRANCH}`, ...lines]
 
 describe('storyLines: what was read', () => {
   it('tells what was read first, before the commits and outcomes', () => {
     const events = [reading(PLAN), event('testing')]
 
-    expect(storyLines(session(events, { commits: [commit('fix: token validation')] }))).toEqual([
-      '- Read the WOR-179 plan',
-      '- Committed: fix: token validation',
-      '- Tests passing',
-    ])
+    expect(storyLines(session(events, { commits: [commit('fix: token validation')] }))).toEqual(
+      byYou(['- Read the WOR-179 plan', '- Committed: fix: token validation', '- Tests passing'])
+    )
   })
 
   it('keeps a branch that only read, and drops the quiet line for it', () => {
-    expect(storyLines(session([reading('src/db/x.ts')]))).toEqual(['- Read src/db/x.ts'])
+    expect(storyLines(session([reading('src/db/x.ts')]))).toEqual(byYou(['- Read src/db/x.ts']))
   })
 
   it('keeps the quiet line for exploring that read nothing it can name', () => {
@@ -259,11 +260,8 @@ describe('storyLines: what was read', () => {
     ]
 
     expect(storyLines(session(events, { branches: ['feature/auth', 'main'], branch: 'main' }))).toEqual([
-      'On feature/auth:',
-      '- Read src/db/x.ts',
-      'On main:',
-      '- Read docs/site/a.md',
-      '- Tests passing',
+      ...byYou(['- Read src/db/x.ts']),
+      ...byYou(['- Read docs/site/a.md', '- Tests passing'], 'main'),
     ])
   })
 
@@ -275,11 +273,8 @@ describe('storyLines: what was read', () => {
     ]
 
     expect(storyLines(session(events, { branches: ['feature/auth', 'main'], branch: 'main' }))).toEqual([
-      'On feature/auth:',
-      '- Tests passing',
-      'On main:',
-      '- Read src/db/x.ts',
-      '- Tests passing',
+      ...byYou(['- Tests passing']),
+      ...byYou(['- Read src/db/x.ts', '- Tests passing'], 'main'),
     ])
   })
 
@@ -287,6 +282,7 @@ describe('storyLines: what was read', () => {
     const events = [onBranch(null, reading('src/db/x.ts')), onBranch(null, event('testing'))]
 
     expect(storyLines(session(events, { branches: [], branch: null }))).toEqual([
+      'You:',
       '- Read src/db/x.ts',
       '- Tests passing',
     ])
@@ -297,12 +293,6 @@ describe('storyLines: what was read', () => {
 
     expect(storyLines(session(events), ['exploring'])).toEqual(storyLines(session(events)))
   })
-
-  it('leaves what the week tells about a branch as it was', () => {
-    const [group] = branchGroupsOf(session([reading(PLAN), event('testing')]))
-
-    expect(storyOfBranch(group).bullets).toEqual(['Tests passing'])
-  })
 })
 
 describe('storyLines: what a branch was about', () => {
@@ -311,20 +301,21 @@ describe('storyLines: what a branch was about', () => {
     session(events, { branches: [TICKET_BRANCH], branch: TICKET_BRANCH, commits })
 
   it('leads with the topic of a branch no commit speaks for', () => {
-    expect(storyLines(ticketSession([onTicket()]))).toEqual([TICKET_TOPIC, '- Tests passing'])
+    expect(storyLines(ticketSession([onTicket()]))).toEqual(onTicketBranch(TICKET_TOPIC, 'You:', '- Tests passing'))
   })
 
   it('puts the topic before what was read', () => {
     const events = [onTicket(reading(PLAN)), onTicket()]
 
-    expect(storyLines(ticketSession(events))).toEqual([TICKET_TOPIC, '- Read the WOR-179 plan', '- Tests passing'])
+    expect(storyLines(ticketSession(events))).toEqual(
+      onTicketBranch(TICKET_TOPIC, 'You:', '- Read the WOR-179 plan', '- Tests passing')
+    )
   })
 
   it('leaves the topic out when a commit says what the work was', () => {
-    expect(storyLines(ticketSession([onTicket()], [commit('fix: x', TICKET_BRANCH)]))).toEqual([
-      '- Committed: fix: x',
-      '- Tests passing',
-    ])
+    expect(storyLines(ticketSession([onTicket()], [commit('fix: x', TICKET_BRANCH)]))).toEqual(
+      byYou(['- Committed: fix: x', '- Tests passing'], TICKET_BRANCH)
+    )
   })
 
   it('never lets the topic stand alone', () => {
@@ -332,7 +323,7 @@ describe('storyLines: what a branch was about', () => {
   })
 
   it('says nothing of the topic of a branch with no ticket key', () => {
-    expect(storyLines(session([event('testing')]))).toEqual(['- Tests passing'])
+    expect(storyLines(session([event('testing')]))).toEqual(byYou(['- Tests passing']))
   })
 })
 
@@ -345,7 +336,7 @@ describe('storyLines: what a commit changed', () => {
   it('tells the size of a commit after its subject', () => {
     const commits = [sized('fix(db): keep a day', { files: 5, added: 86, removed: 31 })]
 
-    expect(storyLines(session([], { commits }))).toEqual(['- Committed: fix(db): keep a day (5 files, +86 −31)'])
+    expect(storyLines(session([], { commits }))).toEqual(byYou(['- Committed: fix(db): keep a day (5 files, +86 −31)']))
   })
 
   it('says one file in the singular, and keeps a size of no lines', () => {
@@ -354,14 +345,13 @@ describe('storyLines: what a commit changed', () => {
       sized('feat: binary', { files: 2, added: 0, removed: 0 }),
     ]
 
-    expect(storyLines(session([], { commits }))).toEqual([
-      '- Committed: docs: one (1 file, +3 −0)',
-      '- Committed: feat: binary (2 files, +0 −0)',
-    ])
+    expect(storyLines(session([], { commits }))).toEqual(
+      byYou(['- Committed: docs: one (1 file, +3 −0)', '- Committed: feat: binary (2 files, +0 −0)'])
+    )
   })
 
   it('tells a commit git did not size by its subject alone', () => {
-    expect(storyLines(session([], { commits: [commit('fix: x')] }))).toEqual(['- Committed: fix: x'])
+    expect(storyLines(session([], { commits: [commit('fix: x')] }))).toEqual(byYou(['- Committed: fix: x']))
   })
 })
 
@@ -373,36 +363,33 @@ describe("storyLines: a commit's short hash", () => {
   })
 
   it('tells the hash after the subject when one is known', () => {
-    expect(storyLines(session([], { commits: [hashed('fix(db): keep a day', '385100a')] }))).toEqual([
-      '- Committed: fix(db): keep a day (385100a)',
-    ])
+    expect(storyLines(session([], { commits: [hashed('fix(db): keep a day', '385100a')] }))).toEqual(
+      byYou(['- Committed: fix(db): keep a day (385100a)'])
+    )
   })
 
   it('tells the hash and the size in one parenthesis', () => {
     const size = { files: 5, added: 86, removed: 31 }
 
-    expect(storyLines(session([], { commits: [hashed('fix(db): keep a day', '385100a', size)] }))).toEqual([
-      '- Committed: fix(db): keep a day (385100a, 5 files, +86 −31)',
-    ])
+    expect(storyLines(session([], { commits: [hashed('fix(db): keep a day', '385100a', size)] }))).toEqual(
+      byYou(['- Committed: fix(db): keep a day (385100a, 5 files, +86 −31)'])
+    )
   })
 
   it("keeps today's line for a commit with no hash, with or without a size", () => {
     const size = { files: 1, added: 3, removed: 0 }
 
-    expect(storyLines(session([], { commits: [hashed('docs: one', null), hashed('docs: two', null, size)] }))).toEqual([
-      '- Committed: docs: one',
-      '- Committed: docs: two (1 file, +3 −0)',
-    ])
+    expect(storyLines(session([], { commits: [hashed('docs: one', null), hashed('docs: two', null, size)] }))).toEqual(
+      byYou(['- Committed: docs: one', '- Committed: docs: two (1 file, +3 −0)'])
+    )
   })
 
   it('tells the hash on every commit of several', () => {
     const commits = ['0', '1', '2'].map((suffix) => hashed(`feat: ${suffix}`, `abc123${suffix}`))
 
-    expect(storyLines(session([], { commits }))).toEqual([
-      '- Committed: feat: 0 (abc1230)',
-      '- Committed: feat: 1 (abc1231)',
-      '- Committed: feat: 2 (abc1232)',
-    ])
+    expect(storyLines(session([], { commits }))).toEqual(
+      byYou(['- Committed: feat: 0 (abc1230)', '- Committed: feat: 1 (abc1231)', '- Committed: feat: 2 (abc1232)'])
+    )
   })
 })
 
@@ -415,7 +402,9 @@ describe('storyLines: scripts whose body is not stored', () => {
   })
 
   it('says scripts ran, when no commit speaks for them', () => {
-    expect(storyLines(session([ranScript(4, '2026-10-20T10:00:00.000Z')]))).toEqual([`- Ran 4 scripts that ${LINE}`])
+    expect(storyLines(session([ranScript(4, '2026-10-20T10:00:00.000Z')]))).toEqual(
+      byYou([`- Ran 4 scripts that ${LINE}`])
+    )
   })
 
   it('tells the scripts after the last commit, right after the commits, and never a file count', () => {
@@ -426,25 +415,23 @@ describe('storyLines: scripts whose body is not stored', () => {
     ]
     const commits = [{ ...commit('fix: x'), committedAt: '2026-10-20T10:00:00.000Z' }]
 
-    expect(storyLines(session(events, { commits }))).toEqual([
-      '- Committed: fix: x',
-      `- Ran 1 script that ${LINE}`,
-      '- Tests passing',
-    ])
+    expect(storyLines(session(events, { commits }))).toEqual(
+      byYou(['- Committed: fix: x', `- Ran 1 script that ${LINE}`, '- Tests passing'])
+    )
   })
 
   it('leaves them out when a commit came after them all', () => {
     const commits = [{ ...commit('fix: x'), committedAt: '2026-10-20T12:00:00.000Z' }]
 
-    expect(storyLines(session([ranScript(3, '2026-10-20T10:00:00.000Z')], { commits }))).toEqual([
-      '- Committed: fix: x',
-    ])
+    expect(storyLines(session([ranScript(3, '2026-10-20T10:00:00.000Z')], { commits }))).toEqual(
+      byYou(['- Committed: fix: x'])
+    )
   })
 
   it('counts a script filed under a category the story leaves out, and instead of the quiet line', () => {
     const lines = storyLines(session([ranScript(1, '2026-10-20T10:00:00.000Z', 'linting')]))
 
-    expect(lines).toEqual([`- Ran 1 script that ${LINE}`])
+    expect(lines).toEqual(byYou([`- Ran 1 script that ${LINE}`]))
   })
 
   it('tells each branch its own scripts', () => {
@@ -454,17 +441,9 @@ describe('storyLines: scripts whose body is not stored', () => {
     ]
 
     expect(storyLines(session(events, { branches: ['feature/auth', 'main'], branch: 'main' }))).toEqual([
-      'On feature/auth:',
-      `- Ran 1 script that ${LINE}`,
-      'On main:',
-      `- Ran 2 scripts that ${LINE}`,
+      ...byYou([`- Ran 1 script that ${LINE}`]),
+      ...byYou([`- Ran 2 scripts that ${LINE}`], 'main'),
     ])
-  })
-
-  it('does not tell the week about them: the week keeps to what it always told', () => {
-    const [group] = branchGroupsOf(session([ranScript(2, '2026-10-20T10:00:00.000Z'), event('testing')]))
-
-    expect(storyOfBranch(group).bullets).toEqual(['Tests passing'])
   })
 })
 
@@ -481,15 +460,11 @@ describe('storyLines: what the agent said it was doing', () => {
 
     expect(storyLines(session(events, { agentSessions: agentSession }))).toEqual([
       '- Claude Code: Check the plan; Show recent commits',
-      'With Claude Code (1 session)',
     ])
   })
 
   it('keeps the quiet line when the commands were not described', () => {
-    expect(storyLines(session([byAgent(undefined, 'running')]))).toEqual([
-      '- Explored and ran commands',
-      'With Claude Code (1 session)',
-    ])
+    expect(storyLines(session([byAgent(undefined, 'running')]))).toEqual(['- Explored and ran commands'])
   })
 
   it('tells the intents of the categories the story leaves out by default, whether or not they are asked for', () => {
@@ -503,19 +478,20 @@ describe('storyLines: what the agent said it was doing', () => {
   it('says nothing of it in a block that has other lines to tell', () => {
     const events = [byAgent('Run the tests', 'running'), event('testing')]
 
-    expect(storyLines(session(events))).toEqual(['- Tests passing', 'With Claude Code (1 session)'])
+    expect(storyLines(session(events))).toEqual(['### feature/auth', 'You:', '- Tests passing'])
   })
 
   it('comes before the reads and the scripts when they have something to tell: those say more', () => {
     const reading = { ...byAgent('Look at the docs', 'exploring'), reads: ['src/db/x.ts'] }
 
-    expect(storyLines(session([reading]))).toEqual(['- Read src/db/x.ts', 'With Claude Code (1 session)'])
+    expect(storyLines(session([reading]))).toEqual(['### feature/auth', `${CLAUDE}:`, '- Read src/db/x.ts'])
   })
 })
 
 describe("storyLines: each turn's recap", () => {
   const FIRST = 'feature/auth'
   const SECOND = 'main'
+  const LABEL = 'Claude Code (7e40d9)'
   const turnAt = (category: string, time: string, branch: string | null = FIRST, agentSessionId = 1) => ({
     ...onBranch(branch, event(category, {}, 0)),
     source: 'claude-code',
@@ -525,6 +501,7 @@ describe("storyLines: each turn's recap", () => {
   const recapAt = (time: string, text: string) => ({ capturedAt: `2026-10-20T${time}:00.000Z`, text })
   const agentSession = (recaps: { capturedAt: string; text: string }[], overrides = {}) => ({
     id: 1,
+    sessionId: '7e40d9aa-0000',
     source: 'claude-code',
     lastSeenAt: '2026-10-20T11:00:00.000Z',
     recap: recaps.at(-1)?.text ?? null,
@@ -533,38 +510,23 @@ describe("storyLines: each turn's recap", () => {
   })
   const twoBranches = { branches: [FIRST, SECOND], branch: SECOND }
 
-  it("ends each branch's bullets with the recaps of the turns made on it", () => {
+  it("ends the agent's part of each branch with the recaps of the turns made on it", () => {
     const events = [turnAt('testing', '09:00'), turnAt('testing', '10:00', SECOND)]
     const recaps = [recapAt('09:30', 'Added the token check. It is tested.'), recapAt('10:30', 'Moved the docs')]
 
     expect(storyLines(session(events, { ...twoBranches, agentSessions: [agentSession(recaps)] }))).toEqual([
-      'On feature/auth:',
+      '### feature/auth',
+      `${LABEL}:`,
       '- Tests passing',
       '- Claude Code: Added the token check. It is tested',
-      'On main:',
+      '### main',
+      `${LABEL}:`,
       '- Tests passing',
       '- Claude Code: Moved the docs',
-      'With Claude Code (1 session)',
     ])
   })
 
-  it('does not repeat a told recap in the closing line, which counts sessions as it does without a recap', () => {
-    const edited = { ...turnAt('code_edit', '09:10'), metadata: { linesAdded: 1, linesRemoved: 0 }, filePath: '/b.ts' }
-    const lines = storyLines(
-      session([turnAt('testing', '09:00'), edited], {
-        agentSessions: [agentSession([recapAt('09:30', 'Added reading')])],
-      })
-    )
-
-    expect(lines).toEqual([
-      '- Changed 1 file (+1 −0) with Claude Code',
-      '- Tests passing',
-      '- Claude Code: Added reading',
-      'With Claude Code (1 session)',
-    ])
-  })
-
-  it('tells the latest three of a long stretch of work, oldest first', () => {
+  it('tells the latest three of a long stretch of work, oldest first, and never a closing line', () => {
     const events = [turnAt('testing', '09:00')]
     const recaps = ['One', 'Two', 'Three', 'Four'].map((text, index) => recapAt(`09:${10 + index}`, text))
 
@@ -575,6 +537,7 @@ describe("storyLines: each turn's recap", () => {
       '- Claude Code: Three',
       '- Claude Code: Four',
     ])
+    expect(lines.join('\n')).not.toMatch(/With Claude Code/)
   })
 
   it("tells a recap under the branch of the session's latest event before it, even when that event is left out of the story", () => {
@@ -585,11 +548,12 @@ describe("storyLines: each turn's recap", () => {
     )
 
     expect(lines).toEqual([
-      'On feature/auth:',
+      '### feature/auth',
+      `${LABEL}:`,
       '- Tests passing',
-      'On main:',
+      '### main',
+      `${LABEL}:`,
       '- Claude Code: Looked around on main',
-      'With Claude Code (1 session)',
     ])
   })
 
@@ -600,71 +564,54 @@ describe("storyLines: each turn's recap", () => {
       session(events, { ...twoBranches, agentSessions: [agentSession([recapAt('10:20', 'On main still')])] })
     )
 
-    expect(lines.slice(lines.indexOf('On main:'))).toContain('- Claude Code: On main still')
-    expect(lines.slice(0, lines.indexOf('On main:'))).not.toContain('- Claude Code: On main still')
+    expect(lines.slice(lines.indexOf('### main'))).toContain('- Claude Code: On main still')
+    expect(lines.slice(0, lines.indexOf('### main'))).not.toContain('- Claude Code: On main still')
   })
 
-  it("names each agent for its own session's recaps", () => {
+  it("tells each agent session's recaps in its own part, named for its agent", () => {
     const events = [turnAt('testing', '09:00'), { ...turnAt('testing', '09:05', FIRST, 2), source: 'antigravity' }]
     const sessions = [
       agentSession([recapAt('09:30', 'From Claude')]),
-      agentSession([recapAt('09:31', 'From the other')], { id: 2, source: 'antigravity' }),
+      agentSession([recapAt('09:31', 'From the other')], { id: 2, sessionId: 'bbbbbb22', source: 'antigravity' }),
     ]
 
     const lines = storyLines(session(events, { agentSessions: sessions }))
 
-    expect(lines).toContain('- Claude Code: From Claude')
+    expect(lines.slice(lines.indexOf(`${LABEL}:`))).toContain('- Claude Code: From Claude')
     expect(lines.some((line) => line.endsWith(': From the other'))).toBe(true)
+    expect(lines.indexOf('- Claude Code: From Claude')).toBeLessThan(lines.indexOf('Antigravity (bbbbbb):'))
   })
 
-  it('keeps the closing recap for a session that has no recap of its turns, and tells the others as bullets', () => {
+  it('tells the one recap kept before each turn was, for a session with none of its turns', () => {
     const old = agentSession([], { recap: 'Stored before turns were kept. More.' })
 
     expect(storyLines(session([turnAt('testing', '09:00')], { agentSessions: [old] }))).toEqual([
+      '### feature/auth',
+      `${LABEL}:`,
       '- Tests passing',
-      'With Claude Code: Stored before turns were kept (1 session)',
+      '- Claude Code: Stored before turns were kept. More',
     ])
   })
 
-  it('keeps the closing recap when the newest recap of the session was not told, though an earlier one was', () => {
-    const recaps = [recapAt('09:30', 'Added reading'), recapAt('09:40', '| a | b |\n|---|---|')]
-    const lines = storyLines(
-      session([turnAt('testing', '09:00')], { agentSessions: [agentSession(recaps, { recap: 'The newest one' })] })
-    )
+  it("tells the one latest recap, once, when none of a session's turn recaps has anything to tell", () => {
+    const markup = agentSession([recapAt('09:30', '| a | b |\n|---|---|')], { recap: 'Latest one' })
 
-    expect(lines).toContain('- Claude Code: Added reading')
-    expect(lines.at(-1)).toBe('With Claude Code: The newest one (1 session)')
-  })
-
-  it('keeps the closing recap when the newest is cut by the limit of three on its branch', () => {
-    const own = ['One', 'Two', 'Three'].map((text, index) => recapAt(`09:${10 + index}`, text))
-    const events = [turnAt('testing', '09:00'), turnAt('testing', '09:05', FIRST, 2)]
-    const others = ['A', 'B', 'C'].map((text, index) => recapAt(`09:${20 + index}`, text))
-    const sessions = [
-      agentSession(own, { recap: 'Three' }),
-      agentSession(others, { id: 2, source: 'antigravity', recap: 'C' }),
-    ]
-
-    const lines = storyLines(session(events, { agentSessions: sessions }))
-
-    expect(lines.filter((line) => line.endsWith(': Three'))).toEqual([])
-    expect(lines.at(-1)).toContain('With Claude Code: Three')
+    expect(storyLines(session([turnAt('testing', '09:00')], { agentSessions: [markup] }))).toEqual([
+      '### feature/auth',
+      `${LABEL}:`,
+      '- Tests passing',
+      '- Claude Code: Latest one',
+    ])
   })
 
   it('tells none when the payload carries none', () => {
     const lines = storyLines(
-      session([turnAt('testing', '09:00')], { agentSessions: [{ ...agentSession([]), recaps: undefined }] })
+      session([turnAt('testing', '09:00')], {
+        agentSessions: [{ ...agentSession([]), recap: null, recaps: undefined }],
+      })
     )
 
     expect(lines.some((line) => line.startsWith('- Claude Code:'))).toBe(false)
-  })
-
-  it("leaves out a recap with nothing to tell, and keeps the session's closing recap", () => {
-    const markup = agentSession([recapAt('09:30', '| a | b |\n|---|---|')], { recap: 'Latest one' })
-
-    expect(storyLines(session([turnAt('testing', '09:00')], { agentSessions: [markup] })).at(-1)).toBe(
-      'With Claude Code: Latest one (1 session)'
-    )
   })
 
   it("never shows the quiet line's intents beside a recap, nor a recap in place of them", () => {
@@ -673,18 +620,9 @@ describe("storyLines: each turn's recap", () => {
     const withRecap = storyLines(
       session([described], { agentSessions: [agentSession([recapAt('09:30', 'Checked it')])] })
     )
-    const without = storyLines(session([described], { agentSessions: [agentSession([])] }))
+    const without = storyLines(session([described], { agentSessions: [agentSession([], { recap: null })] }))
 
-    expect(withRecap).toEqual(['- Claude Code: Checked it', 'With Claude Code (1 session)'])
+    expect(withRecap).toEqual(['### feature/auth', `${LABEL}:`, '- Claude Code: Checked it'])
     expect(without[0]).toBe('- Claude Code: Check the plan')
-  })
-
-  it('does not change what the week tells of a branch', () => {
-    const events = [turnAt('testing', '09:00')]
-    const [group] = branchGroupsOf(
-      session(events, { agentSessions: [agentSession([recapAt('09:30', 'Added reading')])] })
-    )
-
-    expect(storyOfBranch(group).bullets).toEqual(['Tests passing'])
   })
 })

@@ -1,30 +1,35 @@
-// The week, in both its layouts (pure). By project (the default): each project, then each of its branches, with the
-// dates it was worked on and what was done — told by the day's own branch story. Each thread is split by branch first
-// and its branches merged across the week after, so a thread's events with no branch stay with that thread's branch.
+// The week, in both its layouts (pure). By project (the default): each project, then each of its branches, then each day
+// worked on it with a date line where the day's work starts, then who did it — told like a day's story. Each thread is
+// split by branch first and by day after, so a thread's events with no branch stay with that thread's branch.
 // By day: the day-by-day digest, a few bullets a day taking turns across locations.
 import { UNKNOWN_LOCATION } from '../../../summary/heading'
 import { formatWeekday, localDateOf } from '../../../utils/format'
+import { ownerKeyOf, partLabelsOf, YOU_LABEL } from './agent-label'
 import { MAX_DAY_BULLETS } from './constants'
-import { countIncludedEvents, describeActivity } from './describe'
-import { branchGroupsOf, storyOfBranch, type BranchGroup } from './story'
+import { countIncludedEvents, describeActivity, describeNotes, includedEvents } from './describe'
+import { partsOf, type BranchMove, type StoryPart } from './session-parts'
+import { groupByBranch, partLines, type BranchGroup } from './story'
+import { latestRecapsByOwner, turnRecapsOf, type RecapLine } from './turn-recaps'
 import { pluralize, toBulletList } from './utils'
-import type { SessionPayload, WeekSummaryPayload } from '../../types'
+import type { EventPayload, SessionPayload, WeekSummaryPayload } from '../../types'
+import type { StoryCommit } from '../../../summary/story-commits'
 
-/** At most this many bullets per branch; the rest fold into "…plus N more". */
-export const MAX_BRANCH_BULLETS = 6
 const NO_BRANCH_LABEL = '(no branch)'
 // A branch with nothing to tell but excluded activity still says it was worked on
 const QUIET_BRANCH_BULLET = 'Explored and ran commands'
+
+/** What one branch's work on one day was: the notes, then each doer's part. */
+export interface DayOfBranch {
+  date: string
+  notes: string[]
+  parts: StoryPart[]
+}
 
 export interface BranchWeek {
   /** Null for work on no branch */
   branch: string | null
   /** The local days it had activity, in order */
-  dates: string[]
-  bullets: string[]
-  /** How many bullets were folded away */
-  moreCount: number
-  activity: string | null
+  days: DayOfBranch[]
 }
 
 export interface ProjectWeek {
@@ -40,16 +45,20 @@ export interface DayWeek {
 /** The week as laid out: what `summary.format=json` prints after `weekStart` and `weekEnd`, and what's rendered. */
 export type WeekLayoutData = { by: 'project'; projects: ProjectWeek[] } | { by: 'day'; days: DayWeek[] }
 
-/** A branch's merged group across the week, and the days it was worked on */
-interface BranchAccumulator {
-  group: BranchGroup
-  dates: Set<string>
+/** Everything a branch did on one day, gathered from the threads that worked on it. */
+interface DayBucket {
+  events: EventPayload[]
+  commits: StoryCommit[]
+  moves: BranchMove[]
+  recaps: RecapLine[]
 }
+
+const emptyBucket = (): DayBucket => ({ events: [], commits: [], moves: [], recaps: [] })
 
 interface ProjectAccumulator {
   project: string
-  /** Its branches, in the order first seen */
-  branches: Map<string | null, BranchAccumulator>
+  /** Its branches, in the order first seen, each with its days */
+  branches: Map<string | null, Map<string, DayBucket>>
 }
 
 /** The week groups by project identity; work outside any project (no id) by the folder it's named after. */
@@ -63,82 +72,139 @@ function projectKeyOf(session: SessionPayload): string {
  * A commit told twice: the same hash, or — for a captured commit git didn't return — the same subject at the same
  * time. Never by subject alone: two "wip" commits on different days are two commits.
  */
-function commitKeyOf(commit: BranchGroup['commits'][number]): string {
+function commitKeyOf(commit: StoryCommit): string {
   return commit.hash ?? `${commit.subject}@${commit.committedAt}`
 }
 
-function distinctCommits(commits: BranchGroup['commits']): BranchGroup['commits'] {
-  const seen = new Set<string>()
+/** A thread's branch group, split by the local day of what happened. */
+function bucketsOf(group: BranchGroup, recaps: RecapLine[], threadDate: string): Map<string, DayBucket> {
+  const days = new Map<string, DayBucket>()
+  const bucketOf = (date: string): DayBucket => {
+    const bucket = days.get(date) ?? emptyBucket()
+    days.set(date, bucket)
+    return bucket
+  }
+  for (const event of group.events) bucketOf(localDateOf(event.capturedAt)).events.push(event)
+  for (const commit of group.commits) {
+    bucketOf(commit.committedAt === null ? threadDate : localDateOf(commit.committedAt)).commits.push(commit)
+  }
+  for (const move of group.moves) {
+    bucketOf(move.event === null ? threadDate : localDateOf(move.event.capturedAt)).moves.push(move)
+  }
+  for (const recap of recaps) bucketOf(localDateOf(recap.capturedAt)).recaps.push(recap)
+  return days
+}
+
+/** The commits not yet told: each once by its key, and one with no time once for the whole branch, not once a day. */
+function newCommitsOf(known: Map<string, DayBucket>, date: string, commits: StoryCommit[]): StoryCommit[] {
+  const buckets = [...known.values()]
+  const told = new Set(buckets.flatMap((bucket) => bucket.commits.map(commitKeyOf)))
+  const todays = new Set((known.get(date)?.commits ?? []).map(commitKeyOf))
   return commits.filter((commit) => {
     const key = commitKeyOf(commit)
-    if (seen.has(key)) return false
-    seen.add(key)
-    return true
+    return commit.committedAt === null ? !told.has(key) : !todays.has(key)
   })
 }
 
-function distinctAgentSessions(sessions: BranchGroup['agentSessions']): BranchGroup['agentSessions'] {
-  return [...new Map(sessions.map((session) => [session.id, session])).values()]
+/** What a branch has so far with a thread's days added; neither is changed. */
+function mergedDays(known: Map<string, DayBucket>, added: Map<string, DayBucket>): Map<string, DayBucket> {
+  const merged = new Map(known)
+  for (const [date, bucket] of added) {
+    const earlier = merged.get(date) ?? emptyBucket()
+    const commits = newCommitsOf(known, date, bucket.commits)
+    merged.set(date, {
+      events: [...earlier.events, ...bucket.events],
+      commits: [
+        ...earlier.commits,
+        ...commits.filter(
+          (commit, index) => commits.findIndex((other) => commitKeyOf(other) === commitKeyOf(commit)) === index
+        ),
+      ],
+      moves: [...earlier.moves, ...bucket.moves],
+      recaps: [...earlier.recaps, ...bucket.recaps],
+    })
+  }
+  return merged
 }
 
-/** A thread's branch group merged into what the week has for that branch so far. */
-function mergeBranch(existing: BranchAccumulator | undefined, group: BranchGroup, date: string): BranchAccumulator {
-  const dates = new Set(group.events.map((event) => localDateOf(event.capturedAt)))
-  if (dates.size === 0) dates.add(date)
-  if (!existing) return { group, dates }
+function toDayOfBranch(
+  [date, bucket]: [string, DayBucket],
+  labels: Map<string, string>,
+  includeCategories: string[]
+): DayOfBranch {
+  const events = [...bucket.events].sort((first, second) => first.capturedAt.localeCompare(second.capturedAt))
+  const included = includedEvents(events, includeCategories)
   return {
-    group: {
-      branch: group.branch,
-      events: [...existing.group.events, ...group.events],
-      commits: distinctCommits([...existing.group.commits, ...group.commits]),
-      moves: [...existing.group.moves, ...group.moves],
-      agentSessions: distinctAgentSessions([...existing.group.agentSessions, ...group.agentSessions]),
-    },
-    dates: new Set([...existing.dates, ...dates]),
+    date,
+    notes: describeNotes(included),
+    parts: partsOf({
+      all: events,
+      included,
+      commits: bucket.commits,
+      moves: bucket.moves,
+      recaps: latestRecapsByOwner(bucket.recaps),
+      labels,
+    }),
   }
 }
 
-function toBranchWeek({ group, dates }: BranchAccumulator, includeCategories: string[]): BranchWeek {
-  const story = storyOfBranch(group, includeCategories)
-  const bullets = story.bullets.length === 0 && story.activity === null ? [QUIET_BRANCH_BULLET] : story.bullets
-  return {
-    branch: group.branch,
-    dates: [...dates].sort(),
-    bullets: bullets.slice(0, MAX_BRANCH_BULLETS),
-    moreCount: Math.max(0, bullets.length - MAX_BRANCH_BULLETS),
-    activity: story.activity,
-  }
+/** A branch whose days all had nothing to tell still says it was worked on, under whoever was first at it. */
+function quietDayOf(days: Map<string, DayBucket>, labels: Map<string, string>): DayOfBranch[] {
+  const [first] = [...days].sort(([firstDate], [secondDate]) => firstDate.localeCompare(secondDate))
+  if (first === undefined) return []
+  const [date, bucket] = first
+  const label = bucket.events[0] === undefined ? undefined : labels.get(ownerKeyOf(bucket.events[0]))
+  return [{ date, notes: [], parts: [{ label: label ?? YOU_LABEL, bullets: [QUIET_BRANCH_BULLET] }] }]
+}
+
+function toBranchWeek(
+  branch: string | null,
+  days: Map<string, DayBucket>,
+  labels: Map<string, string>,
+  includeCategories: string[]
+): BranchWeek {
+  const told = [...days]
+    .sort(([firstDate], [secondDate]) => firstDate.localeCompare(secondDate))
+    .map((entry) => toDayOfBranch(entry, labels, includeCategories))
+    .filter((day) => day.notes.length > 0 || day.parts.length > 0)
+  return { branch, days: told.length > 0 ? told : quietDayOf(days, labels) }
 }
 
 /** Each project of the week, in the order of its first activity, with its branches in the order first seen. */
 export function weekByProject(payload: WeekSummaryPayload, includeCategories: string[] = []): ProjectWeek[] {
+  const sessions = payload.days.flatMap((day) => day.sessions.map((session) => ({ session, date: day.date })))
+  const labels = partLabelsOf(
+    sessions.flatMap(({ session }) => session.events),
+    sessions.flatMap(({ session }) => session.agentSessions ?? []),
+    sessions.flatMap(({ session }) => session.commits)
+  )
   const projects = new Map<string, ProjectAccumulator>()
-  for (const day of payload.days) {
-    for (const session of day.sessions) {
-      const key = projectKeyOf(session)
-      const project = projects.get(key) ?? { project: session.project ?? UNKNOWN_LOCATION, branches: new Map() }
-      projects.set(key, project)
-      for (const group of branchGroupsOf(session)) {
-        project.branches.set(group.branch, mergeBranch(project.branches.get(group.branch), group, day.date))
-      }
+  for (const { session, date } of sessions) {
+    const key = projectKeyOf(session)
+    const project = projects.get(key) ?? { project: session.project ?? UNKNOWN_LOCATION, branches: new Map() }
+    projects.set(key, project)
+    const recaps = turnRecapsOf(session)
+    for (const group of groupByBranch(session, session.events)) {
+      const added = bucketsOf(group, recaps.get(group.branch) ?? [], date)
+      project.branches.set(group.branch, mergedDays(project.branches.get(group.branch) ?? new Map(), added))
     }
   }
   return [...projects.values()].map((project) => ({
     project: project.project,
-    branches: [...project.branches.values()].map((branch) => toBranchWeek(branch, includeCategories)),
+    branches: [...project.branches].map(([branch, days]) => toBranchWeek(branch, days, labels, includeCategories)),
   }))
 }
 
 function renderBranch(branch: BranchWeek): string {
-  const heading = `### ${branch.branch ?? NO_BRANCH_LABEL} — ${branch.dates.map(formatWeekday).join(', ')}`
-  const more = branch.moreCount > 0 ? [`…plus ${branch.moreCount} more`] : []
-  const bullets = [...branch.bullets, ...more]
-  // A branch with only an activity line has no bullet list, and so no blank line where one would be
-  const lines = [heading, ...(bullets.length === 0 ? [] : [toBulletList(bullets)])]
-  return (branch.activity === null ? lines : [...lines, branch.activity]).join('\n')
+  const days = branch.days.flatMap((day) => [
+    formatWeekday(day.date),
+    ...(day.notes.length > 0 ? toBulletList(day.notes).split('\n') : []),
+    ...day.parts.flatMap(partLines),
+  ])
+  return [`### ${branch.branch ?? NO_BRANCH_LABEL}`, ...days].join('\n')
 }
 
-/** The week as text: a `## project` section per project, a `### branch — dates` block per branch. */
+/** The week as text: a `## project` section per project, a `### branch` block per branch, a date line per day. */
 export function renderWeekByProject(projects: ProjectWeek[]): string {
   return projects
     .map((project) => [`## ${project.project}`, ...project.branches.map(renderBranch)].join('\n\n'))

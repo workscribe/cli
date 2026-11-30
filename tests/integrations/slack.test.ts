@@ -52,6 +52,12 @@ describe('formatForSlack', () => {
     expect(formatForSlack('No activity captured for today')).toBe('No activity captured for today')
   })
 
+  it("bolds a day's ### branch line, and leaves a part label as a plain line", () => {
+    expect(formatForSlack('### feat/auth\nClaude Code (7e40d9):\n- Committed: fix')).toBe(
+      '*feat/auth*\nClaude Code (7e40d9):\n• Committed: fix'
+    )
+  })
+
   it("bolds the week's ### branch headings like ## ones, and leaves a # line alone", () => {
     expect(formatForSlack('### feat/x — Tue 3 Nov')).toBe('*feat/x — Tue 3 Nov*')
     expect(formatForSlack('# top level')).toBe('# top level')

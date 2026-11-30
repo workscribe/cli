@@ -1,8 +1,9 @@
 // Which commits a session's story tells, and the branch each belongs to. Pure: the git lookups happen elsewhere.
-import { collectCapturedCommits, isFailedCommand, isSameCommit, mergeCommits } from './commits'
+import { collectCapturedCommits, isFailedCommand, isSameCommit, mergeCommits, ownerOf } from './commits'
 import { parseMetadata } from './event-metadata'
 import { WINDOW_LEAD_MS, WINDOW_TRAIL_MS } from './git-commits'
 import type { EventRow } from '../db/types'
+import type { CapturedCommit } from './commits'
 import type { CommitSize, GitCommit } from './git-commits'
 
 /** A commit as the story shows it: under the branch it was made on. */
@@ -13,6 +14,9 @@ export interface StoryCommit {
   branch: string | null
   /** What git says it changed, for a commit git returned and could size */
   size?: CommitSize
+  /** Who made it, from the capture that saw it: an agent's source and session, or a person's shell; absent when none did */
+  source?: string
+  agentSessionId?: number
 }
 
 type TimedBranch = Pick<EventRow, 'branch' | 'captured_at'>
@@ -46,6 +50,26 @@ function captureOf(events: EventRow[], commit: GitCommit): EventRow | undefined 
     .sort((first, second) => Date.parse(first.captured_at) - Date.parse(second.captured_at))[0]
 }
 
+type CommitOwner = Pick<StoryCommit, 'source' | 'agentSessionId'>
+
+/**
+ * Who made a commit git returned: whoever's own `git commit` capture it was, else whoever captured a commit with that
+ * subject (`capturedOwners`, by subject). Nobody when no capture saw it.
+ */
+function gitOwnerOf(
+  commit: GitCommit,
+  {
+    events,
+    captured,
+    capturedOwners,
+  }: { events: EventRow[]; captured: CapturedCommit[]; capturedOwners: Map<string, CommitOwner> }
+): CommitOwner {
+  const capture = captureOf(events, commit)
+  if (capture !== undefined) return ownerOf(capture)
+  const subject = captured.find((candidate) => isSameCommit(candidate.subject, commit.subject))?.subject
+  return subject === undefined ? {} : (capturedOwners.get(subject) ?? {})
+}
+
 /**
  * The session's commits — its git commits, then captured ones git didn't return — each with its branch:
  * - a git commit goes under the branch of its own `git commit` capture, or else by its time on the timeline. An AI
@@ -65,6 +89,12 @@ export function storyCommitsOf(events: EventRow[], gitCommits: GitCommit[] | nul
   const capturedBranches = new Map(captured.map((commit) => [commit.subject, commit.branch]))
   const gitBranchOf = (commit: GitCommit): string | null =>
     captureOf(events, commit)?.branch ?? branchAt(events, commit.committedAt)
+  const capturedOwners = new Map(
+    captured.map((commit) => [
+      commit.subject,
+      ownerOf({ source: commit.source, agent_session_id: commit.agentSessionId }),
+    ])
+  )
   const gitCommitsByHash = new Map((gitCommits ?? []).map((commit) => [commit.hash, commit]))
   return mergeCommits(captured, gitCommits ?? []).map(({ hash, subject, committedAt, source }) => {
     const gitCommit = source === 'git' && hash !== null ? gitCommitsByHash.get(hash) : undefined
@@ -74,6 +104,9 @@ export function storyCommitsOf(events: EventRow[], gitCommits: GitCommit[] | nul
       committedAt,
       branch: gitCommit ? gitBranchOf(gitCommit) : (capturedBranches.get(subject) ?? null),
       ...(gitCommit?.size === undefined ? {} : { size: gitCommit.size }),
+      ...(gitCommit
+        ? gitOwnerOf(gitCommit, { events, captured, capturedOwners })
+        : (capturedOwners.get(subject) ?? {})),
     }
   })
 }

@@ -18,6 +18,7 @@ vi.mock('fs', () => ({
   },
 }))
 vi.mock('../../src/utils/paths')
+vi.mock('../../src/summary/read-resolver', () => ({ createReadResolver: vi.fn() }))
 vi.mock('../../src/summary/day-commits', () => ({
   DAY_GIT_BUDGET_MS: 3000,
   lookupDayCommits: vi.fn((windows: unknown[]) => windows.map(() => null)),
@@ -41,6 +42,8 @@ import { isSlackWebhookUrl, formatForSlack } from '../../src/integrations/slack'
 import { log } from '../../src/utils/logger'
 import { registerWeek } from '../../src/cli/week'
 import { lookupDayCommits } from '../../src/summary/day-commits'
+import { createReadResolver } from '../../src/summary/read-resolver'
+import { TemplateProvider } from '../../src/ai/engines/template/provider'
 import { eachDayOfRange } from '../../src/utils/format'
 
 const mockFs = fs as unknown as Record<string, ReturnType<typeof vi.fn>>
@@ -76,6 +79,65 @@ beforeEach(() => {
   })
   mockFs.existsSync.mockReturnValue(false)
   mockPostToWebhook.mockResolvedValue(undefined)
+})
+
+describe('workscribe week: the files it names', () => {
+  const edit = (filePath: string) =>
+    row({
+      category: 'code_edit',
+      command: '',
+      cwd: '/repo',
+      file_path: filePath,
+      repo_name: 'my-app',
+      branch: 'main',
+      metadata: '{"linesAdded":2,"linesRemoved":1}',
+      captured_at: '2026-08-17T09:30:00.000Z',
+      source: 'claude-code',
+      agent_session_id: 1,
+    })
+  const weekOf = (files: string[]) =>
+    vi.mocked(loadDayThreads).mockReturnValue([
+      block(
+        [
+          thread(files.map(edit), {
+            repoName: 'my-app',
+            startedAt: '2026-08-17T09:00:00.000Z',
+            endedAt: '2026-08-17T10:00:00.000Z',
+          }),
+        ],
+        {
+          date: '2026-08-17',
+        }
+      ),
+    ])
+
+  it("names an edited file by its path in its repository, and never one git ignores, asking git with the week's own resolver", async () => {
+    vi.mocked(createReadResolver).mockReturnValue({
+      repoRootOf: () => '/repo',
+      ignoredAmong: (_root, paths) => new Set(paths.filter((candidate) => candidate.startsWith('docs/plan/'))),
+    })
+    weekOf(['/repo/src/a.ts', '/repo/docs/plan/x.md'])
+    mockCreateSummaryWriter.mockReturnValue(new TemplateProvider())
+
+    await makeProgram().parseAsync(['week'], { from: 'user' })
+
+    const printed = mockLog.plain.mock.calls.map(([line]) => String(line)).join('\n')
+    expect(printed).toContain('Changed src/a.ts (+2 −1)')
+    expect(printed).not.toContain('docs/plan')
+    expect(createReadResolver).toHaveBeenCalledTimes(1)
+  })
+
+  it('only counts the files when git cannot say which it ignores', async () => {
+    vi.mocked(createReadResolver).mockReturnValue({ repoRootOf: () => null, ignoredAmong: () => null })
+    weekOf(['/repo/src/a.ts'])
+    mockCreateSummaryWriter.mockReturnValue(new TemplateProvider())
+
+    await makeProgram().parseAsync(['week'], { from: 'user' })
+
+    const printed = mockLog.plain.mock.calls.map(([line]) => String(line)).join('\n')
+    expect(printed).toContain('Changed 1 file (+2 −1)')
+    expect(printed).not.toContain('src/a.ts')
+  })
 })
 
 describe('workscribe week', () => {

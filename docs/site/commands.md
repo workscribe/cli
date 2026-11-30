@@ -78,36 +78,41 @@ Then run `workscribe summary --slack` to post. The summary is automatically form
 **Output format:**
 
 ```
-## api (main, feat/auth)
+## api
 - Note: blocked on staging credentials
-On main:
+### main
+Claude Code (7e40d9):
 - Committed: fix: token refresh race (385100a)
 - Tests now passing
-On feat/auth:
+### feat/auth
+Claude Code (7e40d9):
 - Committed: feat: add auth middleware (c41e9d2)
 - Added dependencies: bcrypt
 - Pushed to origin/feat/auth
-With Claude Code (2 sessions) · 3 file saves in the editor
+You:
+- Changed README.md (+4 −1)
 Alongside: web
 
-## web (main)
+## web
+### main
+Claude Code (b6a1f3):
 - Committed: feat: login page (9be07f3)
-With Claude Code (1 session)
 Alongside: api
 
 Time worked: 2h 30m
 ```
 
-The day is told one section per project thread: each project's work inside a stretch of work between idle gaps, however you switched between repos (see [`workscribe sessions`](#workscribe-sessions)). Each gets its own heading, always generated from your captured data: the project, every branch it touched (in the order you worked on them), and its active time — the 5-minute slots with that project's activity, since its start-to-end span can include other projects' work. When you worked on several projects in the same stretch, each section ends with an `Alongside:` line naming the others, and the day ends with `Time worked:` — counted once across projects, never their sum. When a session spans several branches, its work is grouped under a plain `On <branch>:` line for each, so you can see what happened where. Commits come from what Workscribe captured and from `git log` in the session's repo (your commits only, looked up within 3 seconds per run). The last line sums up how you worked: commands your coding agent ran, and files saved in the editor.
+The day is told one section per project thread: each project's work inside a stretch of work between idle gaps, however you switched between repos (see [`workscribe sessions`](#workscribe-sessions)). Each gets its own heading, always generated from your captured data: the project's name. Under it, each branch it touched is a `### <branch>` line (in the order you worked on them), and under that the work is told by who did it: a part for each coding-agent session (`Claude Code (7e40d9)`, the agent's name and the start of its own session id) and one for you (`You:`), each with its commits, the files it changed, test and build results and branch moves. When you worked on several projects in the same stretch, each section ends with an `Alongside:` line naming the others, and the day ends with `Time worked:` — counted once across projects, never their sum, and the only time told. Commits come from what Workscribe captured and from `git log` in the session's repo (your commits only, looked up within 3 seconds per run); each shows its short hash when git returned it.
 
 **Plain text:**
 
 `--format text` prints the summary with nothing to clean up, ready to paste into a form or report. Headings become plain lines and bullets `- ` lines. Bold, inline code and links lose their markdown, with a link's address kept in brackets. There's no footer or note, and only the summary goes to stdout:
 
 ```
-api (main, feat/auth)
-- Committed: fix: token refresh race
-On feat/auth:
+api
+feat/auth
+Claude Code (7e40d9):
+- Committed: fix: token refresh race (385100a)
 - Pushed to origin/feat/auth
 
 Time worked: 2h 30m
@@ -147,14 +152,20 @@ workscribe week --webhook <url>
 ```markdown
 ## workscribe/cli
 
-### feat/WOR-147-sessions-contract-v2 — Tue 3 Nov, Wed 4 Nov
-- Committed: refactor(cli): share one fail helper across commands
+### feat/WOR-147-sessions-contract-v2
+Tue 3 Nov
+Claude Code (7e40d9):
+- Committed: refactor(cli): share one fail helper across commands (385100a, 6 files, +120 −80)
+- Changed src/cli/fail.ts (+14 −0)
 - Tests passing
-- …plus 4 more
-With Claude Code (3 sessions) · 3 file saves in the editor
+Wed 4 Nov
+Claude Code (b6a1f3):
+- Changed src/cli/status.ts (+6 −2)
+You:
+- Changed README.md (+4 −1)
 ```
 
-Each branch is told like a day's story (notes, commits from git and from capture, test and build results, dependencies, releases, pushes and branch moves), with up to 6 bullets and then a count of the rest; the activity line closes it. Work on no branch goes under `(no branch)`. A stretch of work that moved between branches shows under each of them.
+Each branch is told day by day, with a date line where each day's work starts, and each day by who did the work, like the day's story (notes, commits from git and from capture, the files each part changed, test and build results, dependencies, releases, pushes and branch moves). Nothing is cut: every commit and file is told. Work on no branch goes under `(no branch)`. A stretch of work that moved between branches shows under each of them, and one that crossed midnight shows under each day.
 
 `--by day` gives the day-by-day digest instead: a section per day, up to 5 bullets each, each prefixed with the project it happened in. With `summary.format` or `--format` set to `json`, the week prints as one JSON document (see [Configuration](/configuration#summary)); with `text`, it prints as [plain text](#plain-text).
 

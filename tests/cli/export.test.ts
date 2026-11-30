@@ -151,7 +151,7 @@ describe('workscribe export', () => {
 
       expect(mockFs.writeFileSync).toHaveBeenCalledWith(
         expect.any(String),
-        '# Work Summary — 2026-05-28\n\n## myapp (main)\n- Committed: fix: login\n\nTime worked: 1h 30m\n',
+        '# Work Summary — 2026-05-28\n\n## myapp\n### main\nYou:\n- Committed: fix: login\n\nTime worked: 1h 30m\n',
         expect.any(Object)
       )
     })
@@ -250,7 +250,7 @@ describe('workscribe export', () => {
 
       const [, content] = mockFs.writeFileSync.mock.calls[0] as [string, string]
       expect(content).not.toContain('Shipped the login fix')
-      expect(content).toContain('## myapp (main)\n')
+      expect(content).toContain('## myapp\n')
     })
 
     it('prints the left-out events on the console, not into the file', async () => {

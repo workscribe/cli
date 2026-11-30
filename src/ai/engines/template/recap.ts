@@ -1,7 +1,5 @@
-// The agent's recap as one short phrase for the closing line (`shortRecap`), or as up to two sentences for a branch's
+// The agent's recap as one short phrase (`shortRecap`, for the quiet line's intents), or as up to two sentences for a part's
 // bullets (`describeRecap`). Pure.
-import type { AgentSessionPayload } from '../../types'
-
 const RECAP_MAX_CHARS = 100
 const ELLIPSIS = '…'
 // A sentence ends at a full stop and a capital: "e.g. the parser" doesn't end one
@@ -112,14 +110,4 @@ export function describeRecap(recap: string): string {
   }
   if (told.length === 0 && units.length > 0) return restored(cutAtWord(units[0], spans, DESCRIBED_MAX_CHARS), spans)
   return restored(joinedUnits(told), spans).replace(TRAILING_PUNCTUATION, '')
-}
-
-/**
- * The latest recap among these agent sessions (by when each was last seen) — null when none has one. A newer session
- * with no recap is skipped: its work is still told, and the last thing an agent said is the best account there is.
- */
-export function latestRecapOf(sessions: AgentSessionPayload[]): string | null {
-  const withRecap = sessions.filter((session) => session.recap !== null && session.recap.trim() !== '')
-  const latest = withRecap.sort((first, second) => second.lastSeenAt.localeCompare(first.lastSeenAt))[0]
-  return latest?.recap ?? null
 }

@@ -1,6 +1,14 @@
 import { describe, it, expect } from 'vitest'
 import { toPlainText } from '../../src/summary/plain-text'
 
+describe('toPlainText: a story by branch and by who did the work', () => {
+  it('turns the branch line into a plain line and keeps the part labels and bullets', () => {
+    expect(
+      toPlainText('## api\n### feat/auth\nClaude Code (7e40d9):\n- Committed: fix (385100a)\nYou:\n- Tests passing')
+    ).toBe('api\nfeat/auth\nClaude Code (7e40d9):\n- Committed: fix (385100a)\nYou:\n- Tests passing')
+  })
+})
+
 describe('toPlainText', () => {
   it('turns headings at every level the summaries use into plain lines', () => {
     expect(toPlainText('# Week\n## api (main) — 2h\n### main — Mon 2 Nov')).toBe(

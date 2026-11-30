@@ -110,21 +110,22 @@ In `json` mode, `workscribe summary` outputs structured data instead of markdown
       "activeMinutes": 110,
       "alongside": ["web"],
       "bullets": [
-        "On main:",
-        "Committed: fix: token refresh race",
+        "### main",
+        "Claude Code (7e40d9):",
+        "Committed: fix: token refresh race (385100a)",
         "Tests now passing",
-        "On feature/auth:",
-        "Added dependencies: bcrypt",
-        "With Claude Code (2 sessions)"
+        "### feature/auth",
+        "Claude Code (7e40d9):",
+        "Added dependencies: bcrypt"
       ]
     }
   ]
 }
 ```
 
-Each entry is one project thread. `bullets` holds every line of its summary under its heading, the `On <branch>:` lines and the closing activity line included, and `branch` is the latest branch it was on. `durationMinutes` is its span from first to last event; `activeMinutes` is its own active time and `alongside` names the other projects worked in the same stretch. The top-level `activeMinutes` is the day's time worked, counted once across projects. For a structured view of each session (commits, events, every branch), use [`workscribe sessions --json`](/commands#json-output-contract).
+Each entry is one project thread. `bullets` holds every line of its summary under its heading, the `### <branch>` lines and each part's label (`Claude Code (7e40d9):`, `You:`) included, and `branch` is the latest branch it was on. `durationMinutes` is its span from first to last event; `activeMinutes` is its own active time and `alongside` names the other projects worked in the same stretch. The top-level `activeMinutes` is the day's time worked, counted once across projects. For a structured view of each session (commits, events, every branch), use [`workscribe sessions --json`](/commands#json-output-contract).
 
-The week (`summary --week`, `week`) prints one document too — its projects, each with its branches, the days each was worked on, its bullets (up to 6), how many more there were and its activity line:
+The week (`summary --week`, `week`) prints one document too — its projects, each with its branches, and for each branch the days it was worked on, each day's notes and its parts (who did the work and their bullets):
 
 ```json
 {
@@ -137,10 +138,18 @@ The week (`summary --week`, `week`) prints one document too — its projects, ea
       "branches": [
         {
           "branch": "feat/WOR-147-sessions-contract-v2",
-          "dates": ["2026-11-03", "2026-11-04"],
-          "bullets": ["Committed: refactor(cli): share one fail helper across commands", "Tests passing"],
-          "moreCount": 0,
-          "activity": "With Claude Code (3 sessions)"
+          "days": [
+            {
+              "date": "2026-11-03",
+              "notes": [],
+              "parts": [
+                {
+                  "label": "Claude Code (7e40d9)",
+                  "bullets": ["Committed: refactor(cli): share one fail helper across commands (385100a, 6 files, +120 −80)", "Tests passing"]
+                }
+              ]
+            }
+          ]
         }
       ]
     }

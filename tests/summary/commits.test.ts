@@ -15,8 +15,13 @@ describe('collectCapturedCommits', () => {
 
     // A -m commit is timed by its capture; an AI session records subjects only, so no time
     expect(collectCapturedCommits(rows)).toEqual([
-      { subject: 'fix: token validation', committedAt: '2026-10-25T09:10:00.000Z', branch: 'feature/auth' },
-      { subject: 'add refresh endpoint', committedAt: null, branch: 'feature/auth' },
+      {
+        subject: 'fix: token validation',
+        committedAt: '2026-10-25T09:10:00.000Z',
+        branch: 'feature/auth',
+        source: 'shell',
+      },
+      { subject: 'add refresh endpoint', committedAt: null, branch: 'feature/auth', source: 'shell' },
     ])
   })
 
@@ -35,8 +40,30 @@ describe('collectCapturedCommits', () => {
 
     // The commit's time and branch both come from the git commit -m capture
     expect(collectCapturedCommits(rows)).toEqual([
-      { subject: 'fix: token validation', committedAt: '2026-10-25T09:10:00.000Z', branch: 'feat/auth' },
+      {
+        subject: 'fix: token validation',
+        committedAt: '2026-10-25T09:10:00.000Z',
+        branch: 'feat/auth',
+        source: 'shell',
+      },
     ])
+  })
+
+  it('takes the whole owner from the capture whose time and branch it takes', () => {
+    const rows = [
+      row({
+        category: 'ai_session',
+        metadata: '{"tool":"claude","commits":["fix: token validation"]}',
+        source: 'claude-code',
+        agent_session_id: 8,
+      }),
+      capturedRow('git commit -m "fix: token validation"', { captured_at: '2026-10-25T09:10:00.000Z', source: 'zsh' }),
+    ]
+
+    const [commit] = collectCapturedCommits(rows)
+
+    expect(commit.source).toBe('zsh')
+    expect(commit.agentSessionId).toBeUndefined()
   })
 
   it('skips git commits that failed, which made no commit', () => {
