@@ -88,6 +88,7 @@ workscribe config set redact.extra '["MY_INTERNAL_TOKEN"]'
 | Key | Type | Default | Description |
 |---|---|---|---|
 | `summary.format` | `"markdown"` \| `"json"` \| `"text"` | `"markdown"` | Output format for `summary` and `week`, daily and weekly. `--format` overrides it for one run, and `export` is always markdown |
+| `summary.scope` | `"cwd"` \| `"all"` | `"cwd"` | What `summary` shows by default: the work of the directory you are in (`cwd`), or the whole day (`all`). `--all` and `--project` override it for one run. Any other value is refused by `config set` and read as `cwd` |
 | `summary.includeCategories` | string[] | `[]` | Event categories to re-include in summaries (overrides built-in exclusions). Excluded by default: `exploring`, `linting`. Example: `["linting"]` to include lint pass/fail results. |
 
 Summaries come from Workscribe's offline template engine. Each session is told branch by branch from your captured activity (notes, commits, test and build results, dependencies, releases, pushes and branch moves), with nothing cut, and the week tells each branch the same way, up to 6 bullets each. There's no engine to choose: for AI-written summaries, use the agent skill. See [Summaries](/summaries).
@@ -123,7 +124,7 @@ In `json` mode, `workscribe summary` outputs structured data instead of markdown
 }
 ```
 
-Each entry is one project thread. `bullets` holds every line of its summary under its heading, the `### <branch>` lines and each part's label (`Claude Code (7e40d9):`, `You:`) included, and `branch` is the latest branch it was on. `durationMinutes` is its span from first to last event; `activeMinutes` is its own active time and `alongside` names the other projects worked in the same stretch. The top-level `activeMinutes` is the day's time worked, counted once across projects. For a structured view of each session (commits, events, every branch), use [`workscribe sessions --json`](/commands#json-output-contract).
+Each entry is one project thread. `activeMinutes` at the top is the time of the work shown, `scope` says what the day was scoped to (`{ "kind": "all" }`, or `"project"` or `"directory"` with a `name`) and `hidden.projects` how many other projects had activity that is not shown. `bullets` holds every line of its summary under its heading, the `### <branch>` lines and each part's label (`Claude Code (7e40d9):`, `You:`) included, and `branch` is the latest branch it was on. `durationMinutes` is its span from first to last event; `activeMinutes` is its own active time and `alongside` names the other projects worked in the same stretch. The top-level `activeMinutes` is the day's time worked, counted once across projects. For a structured view of each session (commits, events, every branch), use [`workscribe sessions --json`](/commands#json-output-contract).
 
 The week (`summary --week`, `week`) prints one document too — its projects, each with its branches, and for each branch the days it was worked on, each day's notes and its parts (who did the work and their bullets):
 

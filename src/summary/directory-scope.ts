@@ -14,8 +14,11 @@ export interface ProjectPaths {
 
 /** What a directory stands for. `all` is today's behaviour: the whole day. */
 export type DirectoryScope =
-  /** `home`: the directory is `~`. `unknown`: no project and no event is stored in or under it (a new repo, a folder never worked in) */
-  | { kind: 'all'; reason: 'home' | 'unknown' }
+  /**
+   * `home`: the directory is `~`. `unknown`: no project and no event is stored in or under it (a new repo, a folder never worked
+   * in). `requested`: the whole day was asked for (`--all`, or `summary.scope` set to `all`).
+   */
+  | { kind: 'all'; reason: 'home' | 'unknown' | 'requested' }
   /** Inside a project's path: that project, and the events with no project that ran inside its paths */
   | { kind: 'project'; projectId: number; directory: string }
   /** Above projects, or a folder with no project that has events: those projects, and the events with no project under it */

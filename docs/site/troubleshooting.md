@@ -84,6 +84,10 @@ For fish, open a new terminal instead. To write the script yourself, see [`works
 
 ---
 
+## "My summary shows less than before" or "No activity in <folder>"
+
+`workscribe summary` shows the work of the directory you are in: run inside a project it shows that project, above several projects it shows those. A line under the summary says how many other projects had activity. Run `workscribe summary --all` for the whole day, or `workscribe config set summary.scope all` to make that the default. `--project <name>` shows one project from anywhere.
+
 ## "No activity captured for today"
 
 Either no events have been captured yet, or all commands ran were on the ignore list. Check:

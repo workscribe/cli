@@ -1,6 +1,7 @@
 import { Command } from 'commander'
 import chalk from 'chalk'
 import { readConfig, writeConfig, getConfigValue, setConfigValue } from '../config'
+import { isSummaryScope, SUMMARY_SCOPE_KEY, SUMMARY_SCOPES } from '../config/summary-scope'
 import { REMOVED_AI_SETTING_MESSAGE, isRemovedAiSetting } from '../summary/legacy-ai'
 import { REMOVED_TELEMETRY_SETTING_MESSAGE, isRemovedTelemetrySetting } from '../config/removed-settings'
 import { log } from '../utils/logger'
@@ -102,6 +103,12 @@ export function registerConfig(program: Command): void {
       }
       if (isRemovedTelemetrySetting(key)) {
         log.error(REMOVED_TELEMETRY_SETTING_MESSAGE)
+        process.exit(1)
+      }
+      if (key === SUMMARY_SCOPE_KEY && !isSummaryScope(value)) {
+        log.error(
+          `summary.scope is ${SUMMARY_SCOPES.join(' or ')}: \`cwd\` shows the work of the directory you are in, \`all\` the whole day`
+        )
         process.exit(1)
       }
       if (key === TICKET_PATTERN_KEY) {

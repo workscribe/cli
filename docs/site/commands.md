@@ -42,6 +42,8 @@ workscribe summary --date 2026-05-20
 workscribe summary --week
 workscribe summary --week --by day
 workscribe summary --fresh
+workscribe summary --all
+workscribe summary --project cli
 workscribe summary --format text
 workscribe summary --slack
 workscribe summary --webhook <url>
@@ -52,11 +54,15 @@ workscribe summary --webhook <url>
 | `--date <YYYY-MM-DD>` | Summarise a specific date instead of today |
 | `--week` | Summarise Mon–today for the current week — the same as [`workscribe week`](#workscribe-week) |
 | `--by <project\|day>` | With `--week`: lay the week out by project then branch (the default), or day by day |
+| `--all` | Show the whole day, not only the work of the directory you are in (see [Scoped to where you are](#scoped-to-where-you-are)) |
+| `--project <name>` | Show one project's work, from anywhere. The name can be its full name (`workscribe/cli`), the part after the slash (`cli`), an alias or the name of its folder; if two projects answer to it, give the full name |
 | `--fresh` | Ignore saved summaries and render the template for every session |
 | `--format <markdown\|json\|text>` | Print in this format, overriding `summary.format`. `text` is ready to paste: see [Plain text](#plain-text) |
 | `--verbose` | Show all captured events, including those left out of the summary. Skipped with `json` and `text` |
 | `--slack` | Post the summary to your configured Slack webhook |
 | `--webhook <url>` | Post the summary to a custom webhook URL |
+
+**Scoped to where you are:** run inside a project, `workscribe summary` shows that project's work; run in a folder above several projects (`~/sandbox/workscribe`), it shows every project under it; in `~`, or in a folder Workscribe has no record of, it shows the whole day, as before. The sections that are shown still say who worked alongside (`Alongside: web`), the time at the end is that of the work shown (`Time worked in workscribe/cli: 1h 5m`), and one line says what was left out: *3 other projects had activity today. Use --all to see them.* When nothing in the scope had activity, it says so and how many other projects did. `--all` shows the whole day, and `summary.scope` set to `all` makes that the default (see [Configuration](/configuration#summary)). Posting with `--slack` or `--webhook` always sends the whole day, and `week` and `export` are not scoped yet. Saved summaries are only hidden, never changed.
 
 **Slack setup:**
 

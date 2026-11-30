@@ -1,4 +1,6 @@
+import path from 'path'
 import { scopeOf, type DirectoryScope, type ProjectPaths } from '../summary/directory-scope'
+import { getProjectNames } from './context-lookup'
 import type { MigrationDatabase } from './migration-types'
 
 // The stored data the directory scope is decided from (WOR-197): every project's paths, and the folders events ran in.
@@ -36,4 +38,48 @@ export function findDirectoryScope(
 ): { scope: DirectoryScope; projects: ProjectPaths[] } {
   const projects = loadProjectPaths(db)
   return { scope: scopeOf({ directory, home, projects, eventFolders: () => loadEventFolders(db) }), projects }
+}
+
+/** A project as the user names it: its id and its full name (`workscribe/cli`). */
+export interface NamedProject {
+  id: number
+  name: string
+}
+
+/** The other names a project answers to: the part of its name after the last `/`, its aliases, the folder name of each path. */
+function otherNamesOf(project: NamedProject, aliases: string[], paths: string[]): string[] {
+  const afterSlash = project.name.slice(project.name.lastIndexOf('/') + 1)
+  return [afterSlash, ...aliases, ...paths.map((folder) => path.basename(folder))].map((name) => name.toLowerCase())
+}
+
+/** Every project, by id, with the name it is shown by. */
+export function listProjects(db: MigrationDatabase): NamedProject[] {
+  const ids = (db.prepare('SELECT id FROM project ORDER BY id').all() as { id: number }[]).map((row) => row.id)
+  const names = getProjectNames(db, ids)
+  return ids.map((id) => ({ id, name: names.get(id) ?? `project ${id}` }))
+}
+
+/**
+ * The projects that answer to a name, whatever its case: for `--project`. A project whose full name is the query is the
+ * answer, whatever else answers to it in part (`api` is the project `api`, not also `acme/api`); else every project
+ * with that name in part. More than one means the name is ambiguous; none means a part of a name, which matches nothing.
+ */
+export function findProjectsByName(db: MigrationDatabase, query: string): NamedProject[] {
+  const wanted = query.trim().toLowerCase()
+  if (wanted === '') return []
+  const aliases = db.prepare('SELECT project_id AS projectId, name FROM project_alias').all() as unknown as {
+    projectId: number
+    name: string
+  }[]
+  const paths = new Map(loadProjectPaths(db).map((project) => [project.id, project.paths]))
+  const projects = listProjects(db)
+  const named = projects.filter((project) => project.name.toLowerCase() === wanted)
+  if (named.length > 0) return named
+  return projects.filter((project) =>
+    otherNamesOf(
+      project,
+      aliases.filter((alias) => alias.projectId === project.id).map((alias) => alias.name),
+      paths.get(project.id) ?? []
+    ).includes(wanted)
+  )
 }
