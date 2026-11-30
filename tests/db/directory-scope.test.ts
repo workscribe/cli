@@ -3,32 +3,15 @@ import { DatabaseSync } from 'node:sqlite'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
-import { applyMigrations } from '../../src/db/migrate'
-import { MIGRATIONS } from '../../src/db/migrations'
-import { findDirectoryScope, loadProjectPaths } from '../../src/db/directory-scope'
+import { findDirectoryScope, findProjectsByName, loadProjectPaths } from '../../src/db/directory-scope'
 import { createScopeMatcher } from '../../src/summary/directory-scope'
+import { addProject, projectsDatabase as database } from '../helpers/projects-db'
 
 // Migration 006 normalises stored events using the user's config — keep it off the real one
 vi.mock('../../src/config', () => ({ readConfig: vi.fn(() => ({ capture: { aiTools: true } })) }))
 vi.mock('../../src/profiles/loader', () => ({ getActiveProfileRules: vi.fn(() => []) }))
 
 const HOME = '/Users/dev'
-
-function database(): DatabaseSync {
-  const db = new DatabaseSync(':memory:')
-  db.exec('PRAGMA foreign_keys = ON')
-  applyMigrations(db, MIGRATIONS)
-  return db
-}
-
-function addProject(db: DatabaseSync, name: string, ...paths: string[]): number {
-  const { id } = db
-    .prepare("INSERT INTO project (identity, kind, name) VALUES (?, 'remote', ?) RETURNING id")
-    .get(`remote:host/${name}`, name) as { id: number }
-  for (const projectPath of paths)
-    db.prepare('INSERT INTO project_path (project_id, path) VALUES (?, ?)').run(id, projectPath)
-  return id
-}
 
 function addEvent(db: DatabaseSync, cwd: string, projectId: number | null = null): void {
   db.prepare(
@@ -123,5 +106,82 @@ describe('findDirectoryScope', () => {
     expect(matcher.isInScope({ project_id: null, cwd: path.join(repo, 'src') })).toBe(true)
     expect(matcher.isInScope({ project_id: cli, cwd: '/anywhere' })).toBe(true)
     expect(matcher.isInScope({ project_id: cli + 1, cwd: path.join(repo, 'src') })).toBe(false)
+  })
+})
+
+describe('findProjectsByName', () => {
+  function named(): { db: DatabaseSync; cli: number; site: number } {
+    const db = database()
+    const cli = addProject(
+      db,
+      'workscribe/cli',
+      '/Users/dev/sandbox/workscribe/workscribe-cli',
+      '/Users/dev/worktrees/cli-fix'
+    )
+    const site = addProject(db, 'workscribe/landing-page', '/Users/dev/sandbox/workscribe/workscribe-landing-page')
+    db.prepare("INSERT INTO project_alias (project_id, name) VALUES (?, 'cli-old')").run(cli)
+    return { db, cli, site }
+  }
+
+  it('matches the full name, the part after the last slash, an alias and the folder name of a path', () => {
+    const { db, cli } = named()
+
+    for (const query of ['workscribe/cli', 'cli', 'cli-old', 'workscribe-cli', 'cli-fix']) {
+      expect(findProjectsByName(db, query), query).toEqual([{ id: cli, name: 'workscribe/cli' }])
+    }
+  })
+
+  it('ignores case and the spaces around the name', () => {
+    const { db, site } = named()
+
+    expect(findProjectsByName(db, '  Landing-Page ')).toEqual([{ id: site, name: 'workscribe/landing-page' }])
+  })
+
+  it('finds nothing for a name that is none of those, and for a part of a name', () => {
+    const { db } = named()
+
+    expect(findProjectsByName(db, 'workscribe')).toEqual([])
+    expect(findProjectsByName(db, 'land')).toEqual([])
+    expect(findProjectsByName(db, '')).toEqual([])
+  })
+
+  it('finds every project that answers to the name, for the caller to say it is ambiguous', () => {
+    const db = database()
+    const first = addProject(db, 'acme/api', '/code/acme-api')
+    const second = addProject(db, 'other/api', '/code/other-api')
+
+    expect(findProjectsByName(db, 'api')).toEqual([
+      { id: first, name: 'acme/api' },
+      { id: second, name: 'other/api' },
+    ])
+  })
+
+  it('prefers the project whose full name is the query over those that only answer to a part of it', () => {
+    const db = database()
+    const plain = addProject(db, 'api', '/code/api')
+    const acme = addProject(db, 'acme/api', '/code/acme-api')
+
+    expect(findProjectsByName(db, 'api')).toEqual([{ id: plain, name: 'api' }])
+    expect(findProjectsByName(db, 'acme/api')).toEqual([{ id: acme, name: 'acme/api' }])
+  })
+
+  it('finds projects that share one full name, which only their ids tell apart', () => {
+    const db = database()
+    const first = addProject(db, 'acme/api', '/code/one')
+    // The same name under another identity: a `local:` project made from a folder
+    const { id: second } = db
+      .prepare(
+        "INSERT INTO project (identity, kind, name) VALUES ('local:/code/two', 'local', 'acme/api') RETURNING id"
+      )
+      .get() as { id: number }
+
+    expect(findProjectsByName(db, 'acme/api').map((project) => project.id)).toEqual([first, second])
+  })
+
+  it('finds a project with no path by its name or alias', () => {
+    const db = database()
+    const gone = addProject(db, 'gone/app')
+
+    expect(findProjectsByName(db, 'app')).toEqual([{ id: gone, name: 'gone/app' }])
   })
 })

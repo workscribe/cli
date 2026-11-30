@@ -78,9 +78,15 @@ function withAlongside(text: string, alongside: string[] = []): string {
   return alongside.length === 0 ? text : `${text}\n${ALONGSIDE_LABEL} ${alongside.join(', ')}`
 }
 
-function joinDay(summaries: string[], sessionPayloads: SessionPayload[], activeMinutes: number): string {
+/** The sections, each with the projects alongside it, then the time worked: `label` says whose, for a scoped view. */
+export function joinDay(
+  summaries: string[],
+  sessionPayloads: SessionPayload[],
+  activeMinutes: number,
+  label = TIME_WORKED_LABEL
+): string {
   const sections = summaries.map((text, index) => withAlongside(text, sessionPayloads[index].alongside))
-  return [...sections, `${TIME_WORKED_LABEL} ${formatDuration(activeMinutes)}`].join('\n\n')
+  return [...sections, `${label} ${formatDuration(activeMinutes)}`].join('\n\n')
 }
 
 /** Each thread's summary for the day. Throws when the writer fails, so the command can say so and stop. */

@@ -3,6 +3,7 @@ import path from 'path'
 import { CONFIG_PATH } from '../utils/paths'
 import { DEFAULT_TICKET_PATTERN } from '../capture/tickets'
 import { DEFAULT_RETENTION, retentionPolicyOf, type RetentionConfig, type RetentionPolicy } from './retention'
+import type { SummaryScope } from './summary-scope'
 
 /**
  * AI provider settings from Workscribe 1.x. 2.0 removed AI providers, so nothing writes these any more — they're
@@ -54,6 +55,8 @@ export interface WorkscribeConfig {
     // Excluded by default: exploring, other, linting.
     // Example: ["linting"] to include lint pass/fail in summaries.
     includeCategories?: string[]
+    // What `summary` shows by default (WOR-198): the work of the directory you are in (`cwd`, the default) or the whole day.
+    scope?: SummaryScope
     // 1.x setting ("template" | "ollama" | "provider"). 2.0 always uses the template; read only to detect
     // old configs (src/summary/legacy-ai.ts).
     engine?: string
@@ -96,6 +99,7 @@ const DEFAULTS: WorkscribeConfig = {
   },
   summary: {
     format: 'markdown',
+    scope: 'cwd',
   },
   tickets: {
     pattern: DEFAULT_TICKET_PATTERN,

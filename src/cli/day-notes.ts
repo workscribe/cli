@@ -7,6 +7,36 @@ import type { WorkscribeConfig } from '../config'
 import type { SessionPayload } from '../ai/types'
 import type { SavedSummary } from '../summary/store'
 
+/** "3 other projects" / "1 other project". */
+function otherProjects(count: number): string {
+  return `${count} other project${count === 1 ? '' : 's'}`
+}
+
+/** "today", or "on 2026-11-20". */
+function whenOf(date: string, today: string): string {
+  return date === today ? 'today' : `on ${date}`
+}
+
+/** One line under a scoped day, when other projects had activity it doesn't show. To the console, never into the text. */
+export function printScopeFooter(hiddenProjects: number, date: string, today: string): void {
+  if (hiddenProjects === 0) return
+  log.plain(
+    chalk.dim(`  ℹ ${otherProjects(hiddenProjects)} had activity ${whenOf(date, today)}. Use --all to see them.`)
+  )
+  log.plain('')
+}
+
+/** What a scope with nothing in it says, in place of an empty day: what it was, and what was hidden. */
+export function describeEmptyScope(label: string, date: string, hiddenProjects: number): string {
+  return `No activity in ${label} on ${date}; ${otherProjects(hiddenProjects)} had activity (--all)`
+}
+
+/** One line when the directory you are in has no recorded work, so the whole day is shown. */
+export function printUnknownDirectoryNote(directory: string): void {
+  log.plain(chalk.dim(`  ℹ Nothing is recorded for ${directory}, so this shows the whole day.`))
+  log.plain('')
+}
+
 export function printExcludedFooter(sessionPayloads: SessionPayload[], excluded: Set<string>): void {
   const excludedCounts = countExcludedEvents(sessionPayloads, excluded)
   if (excludedCounts.size === 0) return

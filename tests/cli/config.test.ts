@@ -33,6 +33,7 @@ import {
 } from '../../src/db/retention-state'
 import { log } from '../../src/utils/logger'
 import { registerConfig } from '../../src/cli/config'
+import { throwOnExit } from '../helpers/process-exit'
 
 const mockReadConfig = readConfig as ReturnType<typeof vi.fn>
 const mockWriteConfig = writeConfig as ReturnType<typeof vi.fn>
@@ -202,6 +203,27 @@ describe('workscribe config', () => {
         makeProgram().parseAsync(['config', 'set', 'tickets.pattern', '[A-Z]+-\\d+'], { from: 'user' })
       ).rejects.toThrow('database is locked')
 
+      expect(mockWriteConfig).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('config set summary.scope (WOR-198)', () => {
+    it.each(['cwd', 'all'])('accepts %s', async (value) => {
+      await makeProgram().parseAsync(['config', 'set', 'summary.scope', value], { from: 'user' })
+
+      expect(mockSetConfigValue).toHaveBeenCalledWith(BASE_CONFIG, 'summary.scope', value)
+      expect(mockWriteConfig).toHaveBeenCalled()
+    })
+
+    it.each(['week', 'directory', 'true', ''])('refuses %j without writing the config', async (value) => {
+      throwOnExit()
+
+      await expect(
+        makeProgram().parseAsync(['config', 'set', 'summary.scope', value], { from: 'user' })
+      ).rejects.toThrow('exit')
+
+      expect(mockLog.error).toHaveBeenCalledWith(expect.stringContaining('summary.scope'))
+      expect(mockLog.error).toHaveBeenCalledWith(expect.stringContaining('cwd'))
       expect(mockWriteConfig).not.toHaveBeenCalled()
     })
   })
