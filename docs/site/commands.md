@@ -228,9 +228,9 @@ EOF
 
 ### Agent skill
 
-Workscribe ships an Agent Skill (the open `SKILL.md` format several coding agents support) so the coding agent you already use can write your summaries. It isn't a command you type: inside the agent, ask in plain language — *"summarize my work today"*, *"write my standup"*, *"what did I do this week?"* — or, in Claude Code, type `/workscribe`. The agent reads `workscribe sessions --json`, writes one summary per session and saves it with `workscribe sessions summary set`.
+Workscribe ships an Agent Skill (the open `SKILL.md` format several coding agents support) so the coding agent you already use can write your summaries. It isn't a command you type: inside the agent, ask in plain language — *"summarize my work today"*, *"write my standup"*, *"what did I do this week?"* — or, in Claude Code, type `/workscribe`. The agent reads `workscribe sessions --json`, writes one summary per session and saves it with `workscribe sessions summary set`. It always covers the whole day across every project, wherever the agent is running; ask about one project (*"what did I do in the api repo today?"*) and it summarises and saves only that project's sessions, and says so. See the result with `workscribe summary --all` — plain `workscribe summary` shows the project of the directory you're in.
 
-`workscribe init` offers to install the skill for each coding agent it finds. To install or update it later, run [`workscribe skill install`](#workscribe-skill), then restart any agent that's already open.
+`workscribe init` offers to install the skill for each coding agent it finds. To install or update it later, run [`workscribe skill install`](#workscribe-skill), then restart any agent that's already open. A Workscribe update doesn't change a skill that's already installed: the first `summary`, `week`, `export`, `events`, `history` or `upgrade` after an update tells you once if your installed skill is out of date, and `workscribe status` always lists it.
 
 Without a coding agent nothing changes — `workscribe summary` keeps working with its offline template engine. Running the skill sends your session data to the agent's model provider; see [Privacy](/privacy).
 
