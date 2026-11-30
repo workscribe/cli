@@ -96,6 +96,21 @@ function makeProgram() {
   return program
 }
 
+describe('parseBullets: a story by branch and by who did the work', () => {
+  it('keeps each line under the heading as one entry: the branch line, a part label and its bullets', () => {
+    const story =
+      '### feat/auth\nClaude Code (7e40d9):\n- Committed: fix: token (385100a)\nYou:\n- Changed README.md (+4 −1)'
+
+    expect(parseBullets(story)).toEqual([
+      '### feat/auth',
+      'Claude Code (7e40d9):',
+      'Committed: fix: token (385100a)',
+      'You:',
+      'Changed README.md (+4 −1)',
+    ])
+  })
+})
+
 describe('parseBullets', () => {
   it('parses - prefixed bullets', () => {
     const text = '- Resolved failing tests\n- Committed authentication fixes'
@@ -382,12 +397,20 @@ describe('workscribe summary (daily)', () => {
               source: 'shell',
             },
           ],
-          commits: [{ hash: null, subject: 'fix: bug', committedAt: '2026-08-17T09:00:00.000Z', branch: 'main' }],
+          commits: [
+            {
+              hash: null,
+              subject: 'fix: bug',
+              committedAt: '2026-08-17T09:00:00.000Z',
+              branch: 'main',
+              source: 'shell',
+            },
+          ],
         },
       ],
     })
     expect(mockSaveThreadSummary).not.toHaveBeenCalled()
-    expect(mockLog.plain).toHaveBeenCalledWith(expect.stringContaining('## my-app (main)\n'))
+    expect(mockLog.plain).toHaveBeenCalledWith(expect.stringContaining('## my-app\n'))
   })
 
   it('names the projects worked alongside under each section, and ends with the time worked', async () => {
@@ -398,8 +421,8 @@ describe('workscribe summary (daily)', () => {
 
     expect(mockLog.plain).toHaveBeenCalledWith(
       [
-        '## my-app (main)\n- Shipped a fix\nAlongside: api',
-        '## api (main)\n- Shipped a fix\nAlongside: my-app',
+        '## my-app\n- Shipped a fix\nAlongside: api',
+        '## api\n- Shipped a fix\nAlongside: my-app',
         'Time worked: 1h',
       ].join('\n\n')
     )
@@ -662,7 +685,7 @@ describe('workscribe summary (daily)', () => {
 
     expect(mockPostToWebhook).toHaveBeenCalledWith(
       'https://example.com/hook',
-      '## my-app (main)\n- Shipped a fix\n\nTime worked: 1h'
+      '## my-app\n- Shipped a fix\n\nTime worked: 1h'
     )
   })
 
@@ -736,7 +759,7 @@ describe('workscribe summary (daily)', () => {
     expect(summarize).toHaveBeenCalledTimes(1)
     expect(summarize.mock.calls[0][0].sessions[0].project).toBe('api')
     expect(mockLog.plain).toHaveBeenCalledWith(
-      '## my-app — 1h\n- From the skill\n\n## api (main)\n- Shipped a fix\n\nTime worked: 1h'
+      '## my-app — 1h\n- From the skill\n\n## api\n- Shipped a fix\n\nTime worked: 1h'
     )
   })
 
@@ -773,7 +796,7 @@ describe('workscribe summary (daily)', () => {
 
     await makeProgram().parseAsync(['summary'], { from: 'user' })
 
-    expect(mockLog.plain).toHaveBeenCalledWith(expect.stringContaining('## /tmp/scripts (main)\n'))
+    expect(mockLog.plain).toHaveBeenCalledWith(expect.stringContaining('## /tmp/scripts\n'))
   })
 
   it('warns when --slack is passed but no Slack webhook is configured', async () => {

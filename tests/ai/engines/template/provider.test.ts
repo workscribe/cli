@@ -8,7 +8,7 @@ describe('TemplateProvider.summarize', () => {
     const payload = { date: '2026-10-20', sessions: [session([event('testing')], { commits: [commit('fix: token')] })] }
 
     expect(await new TemplateProvider().summarize(payload)).toBe(
-      '## api-service (feature/auth)\n- Committed: fix: token\n- Tests passing'
+      '## api-service\n### feature/auth\nYou:\n- Committed: fix: token\n- Tests passing'
     )
   })
 
@@ -22,7 +22,7 @@ describe('TemplateProvider.summarize', () => {
     }
 
     expect(await new TemplateProvider().summarize(payload)).toBe(
-      '## api-service (feature/auth)\n- Committed: fix: token\n- Tests passing\n\n## web\n- Tests passing'
+      '## api-service\n### feature/auth\nYou:\n- Committed: fix: token\n- Tests passing\n\n## web\nYou:\n- Tests passing'
     )
   })
 
@@ -30,7 +30,7 @@ describe('TemplateProvider.summarize', () => {
     const payload = { date: '2026-10-20', sessions: [session([event('linting', {}, 0)])] }
 
     expect(await new TemplateProvider(['linting']).summarize(payload)).toBe(
-      '## api-service (feature/auth)\n- Explored and ran commands'
+      '## api-service\n- Explored and ran commands'
     )
   })
 
@@ -49,7 +49,7 @@ describe('TemplateProvider.summarizeWeek', () => {
     }
 
     expect(await new TemplateProvider().summarizeWeek(payload)).toBe(
-      '## api-service\n\n### feature/auth — Tue 20 Oct\n- Committed: fix: token\n- Tests passing'
+      '## api-service\n\n### feature/auth\nTue 20 Oct\nYou:\n- Committed: fix: token\n- Tests passing'
     )
   })
 

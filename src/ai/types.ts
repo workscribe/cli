@@ -10,6 +10,11 @@ export interface EventPayload {
   /** The file a `code_edit` changed. Local only: the story counts files by it and never prints it. */
   filePath?: string
   /**
+   * The file a `code_edit` changed, as its path in the repository — set only where git said it isn't ignored. The story names
+   * it; an edit without one is only counted. Local only, like `filePath`.
+   */
+  changedPath?: string
+  /**
    * The files and folders an `exploring` command looked at, relative to its repository. Local only, like `filePath`:
    * the story names areas from them and never prints one raw, and no contract carries them. Set only when the caller
    * of `spanToPayload` can tell which paths git ignores.
@@ -38,6 +43,8 @@ export interface AgentRecapPayload {
 export interface AgentSessionPayload {
   id: number
   source: string
+  /** The agent's own session id, whose first characters label the session's part of a story */
+  sessionId?: string
   lastSeenAt: string
   recap: string | null
   /** The turns' recaps of this stretch of work, oldest first; only where recaps are shown (`capture.agentMessages`) */

@@ -20,18 +20,18 @@ Workscribe gives you two ways to get a summary of your work. Neither needs an AI
 
 `workscribe summary`, `workscribe week` and `workscribe export` use the template engine. It's deterministic and instant, and it never sends anything off your machine.
 
-The day is told one section per project thread (each project's work inside a stretch of work, however you switched between repos), headed with that project's active time. When you worked on several projects in the same stretch, each section ends with an `Alongside:` line naming the others, and the day ends with its `Time worked:`, counted once across projects.
+The day is told one section per project thread (each project's work inside a stretch of work, however you switched between repos), headed with the project's name. The heading has no duration: the day's `Time worked:` line is the one time told. When you worked on several projects in the same stretch, each section ends with an `Alongside:` line naming the others, and the day ends with its `Time worked:`, counted once across projects.
 
 Each section reads as a short story of what you did:
 
 - **Your notes** (`workscribe note`) come first.
-- **Then the work on each branch**, in the order you worked on them. A session that touched several branches groups each one under a plain `On <branch>:` line; a session on one branch needs none, since the heading names it. Each branch leads with:
-  1. its commits: the messages Workscribe captured, plus your commits from `git log` in the session's repo, each placed on the branch you were on when you made it. A `git commit` that failed (rejected by a hook, nothing staged) is never listed.
-  2. what changed: "Changed 14 files (+320 −85)", with the editor and each coding agent told apart when both changed files ("…: 9 in the editor (+200 −40), 5 with Claude Code (+120 −45)"). Only counts are stored, never the code, and an edit with no known line count is still a file changed.
-  3. how tests and builds turned out: "Tests now passing" when they went from failing to passing, "Tests failing" when the last run failed. It says what happened, not how many runs there were. A run counts as passed only when its exit code is its own: `npx vitest run | tail` reports `tail`'s code, and `… || true` or `…; echo done` report another command's, so those runs read "Ran tests" (the same for builds and lint), never "Tests passing".
-  4. dependencies added or removed, then releases and pushes. A push that failed (rejected, or no upstream yet) is never listed.
-- **One closing line for how you worked:** "With Claude Code (2 sessions) · 3 file saves in the editor". It names each coding agent and counts its sessions, not its commands, so anything you copy or send by webhook says which tool you used. Agents without session ids are named with no count. Saves are your own in the editor, and need the VS Code extension: files an agent edited count as its work, not as saves. With [`capture.agentMessages`](/configuration#capture) on, each branch also ends with what the agent said it did in the turns made on it (below); a session whose turns were kept before Workscribe stored each turn still shows its latest recap here: "With Claude Code: added auth middleware (2 sessions, 14 files changed)".
-- **What the agent said it did, under each branch:** with `capture.agentMessages` on, a branch's bullets end with up to three of the agent's recaps from the turns made on that branch, oldest first (the latest three, when there were more): "Claude Code: Reworked how retention announces its first removal date. Summaries now stay after their events go". Each is cut to two sentences or 240 characters, with its markdown (headings, tables, bold, links, backticks) gone. The recap of a turn goes with the branch of the session's latest command or edit before it, that day. With the setting off, `workscribe summary` says so in one line under the day, when Claude Code ran: it is not part of the summary text, and `--format json`, `--format text`, `export` and the week never show it.
+- **Then each branch**, in the order you worked on them, as a `### <branch>` line (work outside any branch has none). Under it the work is told **by who did it**: a part for each coding-agent session, and a part for you. An agent session is labelled with the agent's name and the first six characters of its own session id (`Claude Code (7e40d9)`; more characters when two sessions share them, and a short code from its first event's time when the agent sends no id), so the label stays the same across days and points back to the real conversation. Your own work, terminal commands and saves in the editor, is `You:`. Each part tells only what that doer did, in this order:
+  1. what it read: the Read line, below.
+  2. its commits: the messages Workscribe captured, plus your commits from `git log` in the session's repo, each placed on the branch you were on when you made it and under whoever made it (a commit with no agent behind it is yours). A `git commit` that failed (rejected by a hook, nothing staged) is never listed. A commit shows its short hash and what it changed when git can tell: `Committed: fix: token refresh race (385100a, 5 files, +86 −31)`.
+  3. every file it changed, once, with its lines: `Changed src/auth.ts (+12 −3)`. The list is never cut, and shows paths in the repository, never file contents. A file git ignores is never mentioned. Where git can't be asked or can't say (`workscribe context`, or a file outside any repo), the files are counted instead: "Changed 2 files (+9 −2)". These are edits: files created or deleted are told as changed until Workscribe captures them separately.
+  4. how tests and builds turned out: "Tests now passing" when they went from failing to passing, "Tests failing" when the last run failed. It says what happened, not how many runs there were. A run counts as passed only when its exit code is its own: `npx vitest run | tail` reports `tail`'s code, and `… || true` or `…; echo done` report another command's, so those runs read "Ran tests" (the same for builds and lint), never "Tests passing".
+  5. dependencies added or removed, then releases and pushes. A push that failed (rejected, or no upstream yet) is never listed.
+- **What the agent said it did, in its own part:** with [`capture.agentMessages`](/configuration#capture) on, an agent session's part ends with up to three of its recaps from the turns made on that branch, oldest first (the latest three, when there were more): "Claude Code: Reworked how retention announces its first removal date. Summaries now stay after their events go". Each is cut to two sentences or 240 characters, with its markdown (headings, tables, bold, links, backticks) gone. The recap of a turn goes with the branch of the session's latest command or edit before it, that day; a session that kept only one latest recap tells it once, on the branch of its last command. With the setting off, `workscribe summary` says so in one line under the day, when Claude Code ran: it is not part of the summary text, and `--format json`, `--format text` and `export` never show it.
 
 - **Branch moves, in plain language,** after each branch's work, so you can retrace what you did (or undo it) without remembering the commands:
   - "Created feat/x from main" (`git switch -c`, `git checkout -b`)
@@ -39,23 +39,30 @@ Each section reads as a short story of what you did:
   - "Rebased feat/x onto main", "Merged feat/y into feat/x"
   - "Discarded local changes (git reset --hard)", "Discarded changes to files (git checkout -- …)" or "(git restore)", and "Deleted untracked files (git clean)". These are the moves you're most likely to need to retrace, so they're always named.
 
-  A plain switch gets no line of its own: the `On <branch>:` lines already show it. Moves are read from the commands Workscribe stored, so past days get them too. A git command that failed made no move.
+  A plain switch gets no line of its own: the `### <branch>` lines already show it. A move goes in the part of whoever ran it, and a stash nobody restored goes under you. Moves are read from the commands Workscribe stored, so past days get them too. A git command that failed made no move.
 
 Nothing is cut: every commit, outcome and branch move is told, however busy the session, so the summary is a full record you can retrace.
 
 ```
-## api (main, feat/auth)
+## api
 - Note: blocked on staging credentials
-On main:
-- Committed: fix: token refresh race (385100a)
+### main
+Claude Code (7e40d9):
+- Committed: fix: token refresh race (385100a, 2 files, +14 −3)
+- Changed src/auth/refresh.ts (+11 −2)
 - Tests now passing
-On feat/auth:
-- Committed: feat: add auth middleware (c41e9d2)
+### feat/auth
+Claude Code (7e40d9):
+- Committed: feat: add auth middleware (c41e9d2, 4 files, +96 −0)
+- Changed src/auth/middleware.ts (+80 −0)
 - Added dependencies: bcrypt
-With Claude Code (2 sessions) · 3 file saves in the editor
+Claude Code (b6a1f3):
+- Changed src/auth/session.ts (+16 −0)
+You:
+- Changed README.md (+4 −1)
 ```
 
-The session's branch is the latest one it was on, so the heading lists every branch but `workscribe context` and `sessions --json` name the one you finished on.
+`workscribe context` and `sessions --json` name the one branch you finished on.
 
 Looking commits up in git takes at most 3 seconds per `workscribe summary` run, for all your repos together. If git is missing or slow, the summary uses the commits Workscribe captured itself. `workscribe context` never asks git, so the VS Code extension always answers quickly.
 

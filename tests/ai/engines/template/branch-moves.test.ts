@@ -129,6 +129,8 @@ describe('describeBranchMoves', () => {
     ]
 
     expect(storyLines(session(events, { branches: ['main'] }))).toEqual([
+      '### main',
+      'You:',
       '- Tests passing',
       '- Discarded local changes (git reset --hard)',
       '- Discarded local changes (git reset --hard)',
@@ -150,7 +152,7 @@ describe('describeBranchMoves', () => {
     ).toEqual([{ branch: 'main', line: 'Dropped all stashed changes (git stash clear)' }])
   })
 
-  it('gives a plain switch no line: the story says it with "On <branch>:"', () => {
+  it('gives a plain switch no line: the story says it with its `### branch` line', () => {
     expect(describeBranchMoves([git('git switch main', 'main')])).toEqual([])
   })
 })
@@ -166,9 +168,11 @@ describe('storyLines — branch moves', () => {
     ]
 
     expect(storyLines(session(events, { branches: ['main', 'feat/x'] }))).toEqual([
-      'On main:',
+      '### main',
+      'You:',
       '- Tests passing',
-      'On feat/x:',
+      '### feat/x',
+      'You:',
       '- Build passing',
       '- Created feat/x from main',
       '- Moved uncommitted changes from main to feat/x (git stash, then git stash pop)',
@@ -177,6 +181,8 @@ describe('storyLines — branch moves', () => {
 
   it('turns a session that only moved branches into a story, not an "explored" line', () => {
     expect(storyLines(session([git('git reset --hard', 'feature/auth')]))).toEqual([
+      '### feature/auth',
+      'You:',
       '- Discarded local changes (git reset --hard)',
     ])
   })

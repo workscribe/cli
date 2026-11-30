@@ -57,12 +57,68 @@ describe('storyCommitsOf: what a commit changed', () => {
   })
 })
 
+describe('storyCommitsOf: whose commit it was', () => {
+  const agentCommit = (subject: string, overrides = {}) =>
+    capturedRow(`git commit -m "${subject}"`, {
+      source: 'claude-code',
+      agent_session_id: 5,
+      captured_at: '2026-10-25T09:10:30.000Z',
+      ...overrides,
+    })
+
+  it('credits a git commit to the agent session whose own git commit made it', () => {
+    const [commit] = storyCommitsOf([agentCommit('feat: x')], [gitCommit('feat: x', '09:10')])
+
+    expect(commit).toMatchObject({ source: 'claude-code', agentSessionId: 5 })
+  })
+
+  it('credits a commit the developer made by hand to no agent', () => {
+    const [commit] = storyCommitsOf(
+      [agentCommit('feat: x', { source: 'shell', agent_session_id: null })],
+      [gitCommit('feat: x', '09:10')]
+    )
+
+    expect(commit).toMatchObject({ source: 'shell' })
+    expect(commit.agentSessionId ?? null).toBeNull()
+  })
+
+  it('names nobody for a git commit no capture saw', () => {
+    const [commit] = storyCommitsOf([at('09:00', 'main')], [gitCommit('chore: elsewhere', '09:10')])
+
+    expect(commit.source).toBeUndefined()
+    expect(commit.agentSessionId).toBeUndefined()
+  })
+
+  it("credits a commit git did not return to the session that captured it, and an AI session's to its own", () => {
+    const captured = agentCommit('wip')
+    const aiSession = row({
+      category: 'ai_session',
+      metadata: '{"commits":["feat: login"]}',
+      source: 'claude-code',
+      agent_session_id: 8,
+    })
+
+    const commits = storyCommitsOf([captured, aiSession], null)
+
+    expect(commits.map(({ subject, agentSessionId }) => [subject, agentSessionId])).toEqual([
+      ['wip', 5],
+      ['feat: login', 8],
+    ])
+  })
+})
+
 describe('storyCommitsOf', () => {
   it('puts a captured commit under the branch it was captured on', () => {
     const events = [capturedRow('git commit -m "fix: token"', { branch: 'feat/auth' })]
 
     expect(storyCommitsOf(events, [])).toEqual([
-      { hash: null, subject: 'fix: token', committedAt: '2026-10-25T09:00:00.000Z', branch: 'feat/auth' },
+      {
+        hash: null,
+        subject: 'fix: token',
+        committedAt: '2026-10-25T09:00:00.000Z',
+        branch: 'feat/auth',
+        source: 'shell',
+      },
     ])
   })
 

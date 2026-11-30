@@ -4,6 +4,7 @@ import { formatDate } from '../utils/format'
 import { parseMetadata, withoutIntent } from './event-metadata'
 import { storyCommitsOf } from './story-commits'
 import { readsOfRows, type ReadPathResolver } from './event-reads'
+import { editedPathsOfRows } from './event-edits'
 import { isFailedCommand } from './commits'
 import { isShellExpansion, withoutShellExpansions } from '../normalize/dependency-metadata'
 import { reportedExitCode } from '../normalize/exit-evidence'
@@ -208,19 +209,49 @@ function eventsShownIn(context: LocationContext, events: EventPayload[]): EventP
   return context.showAgentRecaps === true ? events : events.map(withoutIntentOf)
 }
 
-/** The rows as payloads, the `exploring` ones carrying what they read when the caller can say which paths git ignores. */
-function eventPayloadsOf(rows: EventRow[], readPaths: ReadPathResolver | undefined): EventPayload[] {
-  const payloads = rows.map(eventRowToPayload)
-  if (readPaths === undefined) return payloads
-  const reads = readsOfRows(rows, readPaths)
-  return payloads.map((payload, index) => (reads.has(index) ? { ...payload, reads: reads.get(index) } : payload))
+/** The rows the story may tell, and the repository path of each edit it may name. */
+interface ToldRows {
+  rows: EventRow[]
+  changedPaths: Map<EventRow, string>
+}
+
+/**
+ * The rows without the edits of files git ignores, so such a file is never mentioned, counted or the reason a branch is
+ * listed; and, for the others, the path each edit may be named by. Without a resolver every row is told and none is named.
+ */
+function toldRowsOf(rows: EventRow[], readPaths: ReadPathResolver | undefined): ToldRows {
+  if (readPaths === undefined) return { rows, changedPaths: new Map() }
+  const verdicts = editedPathsOfRows(rows, readPaths)
+  const told = rows.filter((_row, index) => verdicts.get(index)?.kind !== 'ignored')
+  const changedPaths = new Map(
+    rows.flatMap((row, index) => {
+      const verdict = verdicts.get(index)
+      return verdict?.kind === 'named' ? [[row, verdict.path] as const] : []
+    })
+  )
+  return { rows: told, changedPaths }
+}
+
+/** The rows as payloads: the `exploring` ones carrying what they read, the edits what they changed, where git was asked. */
+function eventPayloadsOf({ rows, changedPaths }: ToldRows, readPaths: ReadPathResolver | undefined): EventPayload[] {
+  const reads = readPaths === undefined ? new Map<number, string[]>() : readsOfRows(rows, readPaths)
+  return rows.map((row, index) => {
+    const payload = eventRowToPayload(row)
+    const changedPath = changedPaths.get(row)
+    return {
+      ...payload,
+      ...(reads.has(index) ? { reads: reads.get(index) } : {}),
+      ...(changedPath === undefined ? {} : { changedPath }),
+    }
+  })
 }
 
 function toAgentSessionPayloads(sessions: AgentSessionInfo[], context: LocationContext): AgentSessionPayload[] {
   const showsRecaps = context.showAgentRecaps === true
-  return sessions.map(({ id, source, lastSeenAt, recap, recaps }) => ({
+  return sessions.map(({ id, source, sessionId, lastSeenAt, recap, recaps }) => ({
     id,
     source,
+    sessionId,
     lastSeenAt,
     recap: showsRecaps ? recap : null,
     ...(showsRecaps ? { recaps } : {}),
@@ -239,17 +270,18 @@ export function spanToPayload(
   date: string,
   { context = DEFAULT_LOCATION_CONTEXT, gitCommits = null, agentSessions = [], readPaths }: SessionPayloadOptions = {}
 ): SessionPayload {
+  const told = toldRowsOf(span.events, readPaths)
   return {
     date,
     project: sessionLocation(span, context),
-    branch: sessionBranch(span.events),
-    branches: branchesOf(span.events),
+    branch: sessionBranch(told.rows),
+    branches: branchesOf(told.rows),
     startTime: formatDate(span.startedAt),
     endTime: formatDate(span.endedAt),
     durationMinutes: span.durationMinutes,
-    events: eventsShownIn(context, eventPayloadsOf(span.events, readPaths)),
+    events: eventsShownIn(context, eventPayloadsOf(told, readPaths)),
     ...(agentSessions.length > 0 ? { agentSessions: toAgentSessionPayloads(agentSessions, context) } : {}),
-    commits: storyCommitsOf(span.events, gitCommits),
+    commits: storyCommitsOf(told.rows, gitCommits),
   }
 }
 

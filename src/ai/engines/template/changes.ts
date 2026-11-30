@@ -135,3 +135,27 @@ function describeOverlap({ total, by }: ChangedFiles): string {
   const both = by.reduce((sum, who) => sum + who.files, 0) - total.files
   return both > 0 ? `; ${pluralize(both, 'file')} changed by both` : ''
 }
+
+/** The edits that were named, by file in the order first seen, with the lines each file changed. */
+function namedFileLines(edits: EventPayload[]): string[] {
+  const byPath = new Map<string, Tally>()
+  for (const edit of edits) {
+    if (edit.changedPath !== undefined)
+      byPath.set(edit.changedPath, withEdit(byPath.get(edit.changedPath) ?? EMPTY_TALLY, edit, edit.changedPath))
+  }
+  return [...byPath].map(([changedPath, tally]) => withLines(`Changed ${changedPath}`, totalsOf(tally)))
+}
+
+/**
+ * What a part of the story changed, file by file: "Changed src/auth.ts (+12 −3)", every file once and none left out. The
+ * files that couldn't be named (git wasn't asked, or can't say whether it ignores them) are counted last: "Changed 2
+ * other files (+5 −1)", or "Changed 2 files" when none could be named. Empty when no edit named a file.
+ */
+export function describeFileLines(events: EventPayload[]): string[] {
+  const edits = events.filter((event) => event.category === 'code_edit')
+  const lines = namedFileLines(edits)
+  const unnamed = changedFilesOf(edits.filter((edit) => edit.changedPath === undefined))
+  if (unnamed === null) return lines
+  const noun = lines.length > 0 ? 'other file' : 'file'
+  return [...lines, withLines(`Changed ${pluralize(unnamed.total.files, noun)}`, unnamed.total)]
+}

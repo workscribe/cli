@@ -21,10 +21,25 @@ export interface CapturedCommit {
   committedAt: string | null
   /** The branch the capture happened on — the commit's branch, for the story */
   branch: string | null
+  /** Who made it, from the capture that recorded it: an agent's source and session, or a person's shell */
+  source?: string
+  agentSessionId?: number
 }
 
 /** What finding an event's commits reads — a stored row, or an event about to be stored. */
-export type CommitSource = Pick<EventRow, 'category' | 'metadata' | 'exit_code' | 'captured_at' | 'branch'>
+export type CommitSource = Pick<EventRow, 'category' | 'metadata' | 'exit_code' | 'captured_at' | 'branch'> &
+  Partial<Pick<EventRow, 'source' | 'agent_session_id'>>
+
+/** Who a capture was by: its source and agent session, when the row says; nothing when there is no capture. */
+export function ownerOf(
+  row: Partial<Pick<EventRow, 'source' | 'agent_session_id'>> | undefined
+): Pick<CapturedCommit, 'source' | 'agentSessionId'> {
+  if (row === undefined) return {}
+  return {
+    ...(row.source ? { source: row.source } : {}),
+    ...(row.agent_session_id == null ? {} : { agentSessionId: row.agent_session_id }),
+  }
+}
 
 /**
  * Commits Workscribe captured itself: `git commit -m` messages, at the time the commit finished, and AI-session
@@ -36,12 +51,12 @@ export function collectCapturedCommits(rows: CommitSource[]): CapturedCommit[] {
   const commits = rows.flatMap((row): CapturedCommit[] => {
     const metadata = parseMetadata(row.metadata)
     if (row.category === 'shipping' && typeof metadata.message === 'string' && !isFailedCommand(row)) {
-      return [{ subject: metadata.message, committedAt: row.captured_at, branch: row.branch }]
+      return [{ subject: metadata.message, committedAt: row.captured_at, branch: row.branch, ...ownerOf(row) }]
     }
     if (row.category === 'ai_session' && Array.isArray(metadata.commits)) {
       return metadata.commits
         .filter((subject): subject is string => typeof subject === 'string')
-        .map((subject) => ({ subject, committedAt: null, branch: row.branch }))
+        .map((subject) => ({ subject, committedAt: null, branch: row.branch, ...ownerOf(row) }))
     }
     return []
   })
@@ -51,10 +66,7 @@ export function collectCapturedCommits(rows: CommitSource[]): CapturedCommit[] {
     const earlier = bySubject.get(commit.subject)
     // An AI session recorded before its `git commit -m` mustn't hide the time (and branch) that capture has
     const isBetterTimed = earlier !== undefined && earlier.committedAt === null && commit.committedAt !== null
-    bySubject.set(
-      commit.subject,
-      isBetterTimed ? { ...earlier, committedAt: commit.committedAt, branch: commit.branch } : (earlier ?? commit)
-    )
+    bySubject.set(commit.subject, isBetterTimed ? commit : (earlier ?? commit))
   }
   return [...bySubject.values()]
 }

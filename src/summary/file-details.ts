@@ -1,5 +1,6 @@
 // What `context --file --json` says about the file itself — for a tooltip about the file rather than the whole
 // session. Pure: the session's events, the commits and how to display a path are passed in.
+import { CODE_EDIT_CATEGORY } from './event-edits'
 import path from 'path'
 import type { EventRow } from '../db/types'
 import type { GitCommit } from './git-commits'
@@ -10,7 +11,6 @@ import type { AgentSessionInfo } from '../db/agent-sessions'
 
 // How many of the session's other files to name; the rest are only counted
 const EDITED_ALONGSIDE_LIMIT = 5
-const CODE_EDIT = 'code_edit'
 
 export interface FileDetails {
   path: string
@@ -77,7 +77,7 @@ function samePathAs(filePath: string): FileMatcher {
 function otherFilesBySaves(sessionEvents: EventRow[], isThisFile: FileMatcher): string[] {
   const saves = new Map<string, { count: number; lastSavedAt: string }>()
   for (const event of sessionEvents) {
-    if (event.category !== CODE_EDIT || !event.file_path || isThisFile(event.file_path)) continue
+    if (event.category !== CODE_EDIT_CATEGORY || !event.file_path || isThisFile(event.file_path)) continue
     const seen = saves.get(event.file_path)
     const editedAt = lastEditTimeOf(event)
     saves.set(event.file_path, {
@@ -143,7 +143,7 @@ function agentSessionsOf(saves: EventRow[], sessions: AgentSessionInfo[], showRe
 /** The session's saves of this file, oldest first. */
 export function savesOf(sessionEvents: EventRow[], isThisFile: FileMatcher): EventRow[] {
   return sessionEvents.filter(
-    (event) => event.category === CODE_EDIT && event.file_path !== null && isThisFile(event.file_path)
+    (event) => event.category === CODE_EDIT_CATEGORY && event.file_path !== null && isThisFile(event.file_path)
   )
 }
 

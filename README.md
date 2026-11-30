@@ -11,15 +11,18 @@
 ```
 $ workscribe summary
 
-## api-service (main, feature/auth)
-On main:
+## api-service
+### main
+Claude Code (7e40d9):
 - Committed: fix token expiry check (385100a)
 - Tests now passing
-On feature/auth:
+### feature/auth
+Claude Code (7e40d9):
 - Committed: add JWT validation middleware (c41e9d2)
 - Added dependencies: bcrypt, jsonwebtoken
 - Pushed to origin/feature/auth
-With Claude Code (2 sessions) · 3 file saves in the editor
+You:
+- Changed README.md (+4 −1)
 
 ## infrastructure
 - Note: staging was flaky after the compose upgrade

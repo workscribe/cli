@@ -12,12 +12,9 @@ describe('formatSessionHeading', () => {
     expect(formatSessionHeading({ project: null, branch: null, branches: [], durationMinutes: 5 })).toBe('## unknown')
   })
 
-  it('names every branch the session touched, in the order first seen', () => {
-    expect(formatSessionHeading({ ...SESSION, branches: ['feat/auth', 'main'] })).toBe('## api (feat/auth, main)')
-  })
-
-  it('names the one branch when that is all the session touched', () => {
-    expect(formatSessionHeading({ ...SESSION, branches: ['main'] })).toBe('## api (main)')
+  it('names the project only: the branches follow as their own lines', () => {
+    expect(formatSessionHeading({ ...SESSION, branches: ['feat/auth', 'main'] })).toBe('## api')
+    expect(formatSessionHeading({ ...SESSION, branches: ['main'] })).toBe('## api')
   })
 
   it('falls back to the branch when the branches are not known', () => {

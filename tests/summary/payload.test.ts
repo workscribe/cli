@@ -274,7 +274,9 @@ describe('spanToPayload', () => {
           source: 'shell',
         },
       ],
-      commits: [{ hash: null, subject: 'fix: bug', committedAt: '2026-08-17T09:00:00.000Z', branch: 'main' }],
+      commits: [
+        { hash: null, subject: 'fix: bug', committedAt: '2026-08-17T09:00:00.000Z', branch: 'main', source: 'shell' },
+      ],
     })
   })
 
@@ -322,7 +324,7 @@ describe('spanToPayload — branch and commits', () => {
     expect(payload.branch).toBe('feat/auth')
     expect(payload.commits).toEqual([
       { hash: 'a1b2c3d', subject: 'feat: add login', committedAt: '2026-08-17T10:40:00+01:00', branch: 'feat/auth' },
-      { hash: null, subject: 'fix: bug', committedAt: '2026-08-17T09:00:00.000Z', branch: 'main' },
+      { hash: null, subject: 'fix: bug', committedAt: '2026-08-17T09:00:00.000Z', branch: 'main', source: 'shell' },
     ])
   })
 })
@@ -558,7 +560,14 @@ describe('spanToPayload: the recaps of each turn', () => {
 
   it('carries every turn with its time when recaps are shown', () => {
     expect(agentSessionsFor(true)).toEqual([
-      { id: 7, source: 'claude-code', lastSeenAt: '2026-08-17T09:50:00.000Z', recap: 'Latest', recaps: session.recaps },
+      {
+        id: 7,
+        source: 'claude-code',
+        sessionId: 'conversation-1',
+        lastSeenAt: '2026-08-17T09:50:00.000Z',
+        recap: 'Latest',
+        recaps: session.recaps,
+      },
     ])
   })
 
@@ -569,5 +578,47 @@ describe('spanToPayload: the recaps of each turn', () => {
       expect(payload.recap).toBeNull()
       expect(payload).not.toHaveProperty('recaps')
     }
+  })
+})
+
+describe('spanToPayload: which files an edit may be named by', () => {
+  const editOf = (filePath: string) =>
+    makeEvent({ id: 3, category: 'code_edit', command: '', cwd: '/repo', file_path: filePath })
+  const checked = (ignored: string[]) => ({
+    repoRootOf: () => '/repo',
+    ignoredAmong: (_root: string, paths: string[]) => new Set(paths.filter((candidate) => ignored.includes(candidate))),
+  })
+
+  it('names an edit by its path in the repository when git was asked', () => {
+    const payload = spanToPayload(makeSpan({ events: [editOf('/repo/src/a.ts')] }), '2026-08-17', {
+      readPaths: checked([]),
+    })
+
+    expect(payload.events[0].changedPath).toBe('src/a.ts')
+  })
+
+  it('leaves an edit of a file git ignores out of the story altogether', () => {
+    const payload = spanToPayload(makeSpan({ events: [editOf('/repo/docs/plan/x.md')] }), '2026-08-17', {
+      readPaths: checked(['docs/plan/x.md']),
+    })
+
+    expect(payload.events).toEqual([])
+  })
+
+  it('does not list a branch, or say anything of a session, whose only work was on files git ignores', () => {
+    const payload = spanToPayload(makeSpan({ events: [editOf('/repo/docs/plan/x.md')] }), '2026-08-17', {
+      readPaths: checked(['docs/plan/x.md']),
+    })
+
+    expect(payload.branches).toEqual([])
+    expect(payload.branch).toBeNull()
+    expect(payload.commits).toEqual([])
+  })
+
+  it('gives an edit no name when git was not asked, as `context` and a payload built from a row alone do', () => {
+    const payload = spanToPayload(makeSpan({ events: [editOf('/repo/src/a.ts')] }), '2026-08-17')
+
+    expect(payload.events[0]).not.toHaveProperty('changedPath')
+    expect(eventRowToPayload(editOf('/repo/src/a.ts'))).not.toHaveProperty('changedPath')
   })
 })

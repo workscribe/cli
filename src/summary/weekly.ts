@@ -3,6 +3,7 @@ import { todayDate, startOfWeek, eachDayOfRange } from '../utils/format'
 import { locationContextFrom, threadRepoCwd, threadToPayload, type LocationContext } from './payload'
 import { postSummary, type WebhookOptions } from './webhook'
 import { DAY_GIT_BUDGET_MS, lookupDayCommits } from './day-commits'
+import { createReadResolver } from './read-resolver'
 import { keepsStdoutClean, type SummaryFormat } from './output-format'
 import { toPlainText } from './plain-text'
 import { weekLayoutOf } from '../ai/engines/template/week'
@@ -60,10 +61,12 @@ function collectWeekDays(
     loadDay(date).flatMap((block) => block.threads.map((thread) => ({ date, thread, block })))
   )
   const commits = weekCommits(threads)
+  // Which repository each edited file is in and which it ignores: the week names files like the day does, within its own budget
+  const readPaths = createReadResolver()
   const days = new Map<string, WeekSummaryPayload['days'][number]>()
   for (const [index, { date, thread, block }] of threads.entries()) {
     const day = days.get(date) ?? { date, sessions: [] }
-    day.sessions.push(threadToPayload(thread, block, { context, gitCommits: commits[index] }))
+    day.sessions.push(threadToPayload(thread, block, { context, gitCommits: commits[index], readPaths }))
     days.set(date, day)
   }
   return [...days.values()]
