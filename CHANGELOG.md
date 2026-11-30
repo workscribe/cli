@@ -1,5 +1,45 @@
 # Changelog
 
+## [3.7.0](https://github.com/workscribe/cli/compare/v3.6.0...v3.7.0) (2026-11-30)
+
+### Features
+
+* **capture:** keep what Claude Code says each command is for ([8d33bc5](https://github.com/workscribe/cli/commit/8d33bc500496fe9194b7058d08b7e58c47be1c79))
+* **cli:** add workscribe retention and tell people at init ([17ef764](https://github.com/workscribe/cli/commit/17ef764718d5ee57ea2766cec6736c8aefc07206))
+* **cli:** remind people before the first removal ([2978c14](https://github.com/workscribe/cli/commit/2978c1479795e09e20f5841a28f3d40bfddfd47a))
+* **cli:** run the removal of old data once a day ([63f1d68](https://github.com/workscribe/cli/commit/63f1d6855b8c8800fef5b6c1ef1826302975888f))
+* **cli:** show the summaries saved for a day whose events were removed ([b000a44](https://github.com/workscribe/cli/commit/b000a44a7078fa12dc471e80d9c1d166c12a2e9d))
+* **config:** add retention settings that fail closed ([50d7d62](https://github.com/workscribe/cli/commit/50d7d624edeb54917f6d14d0a0f553c5695562e2))
+* **db:** clear removed text from the database file ([a14c672](https://github.com/workscribe/cli/commit/a14c67208cf32ce3a5c187e40df4cf29b160fdf9))
+* **db:** keep each turn's recap of an agent session ([e4c7f3b](https://github.com/workscribe/cli/commit/e4c7f3b90928e494071964949c1984276497cc28))
+* **db:** record the day each summary describes ([188a301](https://github.com/workscribe/cli/commit/188a301b03260090c4c7eda0cbdee4edb054f651))
+* **db:** remove backups once they are older than the limit ([fb3050b](https://github.com/workscribe/cli/commit/fb3050bc0eb6b36cde77b67164885eceedf49e3f))
+* **db:** remove events older than the retention limit ([2baa671](https://github.com/workscribe/cli/commit/2baa67160e3d18618acdd5b6d63a69d2c35d61d6))
+* **db:** remove saved summaries on their own limit ([4a3aa6d](https://github.com/workscribe/cli/commit/4a3aa6d6e905100cbc11e91966134fdd737cf8c1))
+* **normalize:** read the paths a read-only command looked at ([13afeca](https://github.com/workscribe/cli/commit/13afeca2b7f35e908fa9ad1a61c1b9582ddbbcfa))
+* **summary:** ask git how much each commit changed ([f9cc6f0](https://github.com/workscribe/cli/commit/f9cc6f0196e5604790734678b9b4ff022b89d931))
+* **summary:** ask git which read paths it ignores ([f48f0c3](https://github.com/workscribe/cli/commit/f48f0c383a83eae057fc360961bdab709888b8d0))
+* **summary:** hint that Claude Code's recaps are off ([18d1074](https://github.com/workscribe/cli/commit/18d107416e56cd8134022593594f0f2b22c2b16e))
+* **summary:** keep a command's intent out of output unless allowed ([f52e0fb](https://github.com/workscribe/cli/commit/f52e0fb3e66fd3fea47e6b627560a9cd0addf5d9))
+* **summary:** say what the agent was doing on a quiet block ([5293137](https://github.com/workscribe/cli/commit/5293137b3bd19f4dde0eeba9ec5a76a77765a841))
+* **summary:** tell commit hashes and drop durations from headings ([8ae99e0](https://github.com/workscribe/cli/commit/8ae99e02fc4566c59c00d016cae1244f4408a8b9))
+* **summary:** tell commit sizes and the scripts that ran after them ([0eda860](https://github.com/workscribe/cli/commit/0eda86040bf93a089b96563c4ad2fa9426675b85))
+* **summary:** tell each branch's work by who did it ([e6f9d3f](https://github.com/workscribe/cli/commit/e6f9d3fd024c92aa0ea6a8208a0657b7f60ebe03))
+* **summary:** tell each turn's recap under its branch ([1de154a](https://github.com/workscribe/cli/commit/1de154a958c7a2ce39a98d312fa74efd86e9c715))
+* **summary:** tell what was read and what a branch is about ([96a7b43](https://github.com/workscribe/cli/commit/96a7b4388abb5ce1a7207bdc98f32280f2275b5f))
+
+### Bug Fixes
+
+* **capture:** keep redact linear on a long run of whitespace ([90ed86f](https://github.com/workscribe/cli/commit/90ed86fb81ffd4c97a27b143814f478d781e6234))
+* **cli:** warn before the VACUUM that upgrade runs with a removal ([2cfc4f0](https://github.com/workscribe/cli/commit/2cfc4f0dd1f3b8982af64751e7147992c31515c5))
+* **config:** remove nothing when the config has lost the limits ([5898e67](https://github.com/workscribe/cli/commit/5898e6754889d97c15da67cd792afb630a81ba4f))
+* **db:** count removal from the newest event, not from the clock alone ([236e905](https://github.com/workscribe/cli/commit/236e905a1e9541304404e85121cfc426883ba2ce))
+* **db:** keep a summary's day when it is saved again ([60fb74d](https://github.com/workscribe/cli/commit/60fb74d93237fa22fe21e0d946b5e65c7393fd75))
+* **db:** move stored stdin scripts out of exploring ([cf4c8de](https://github.com/workscribe/cli/commit/cf4c8de3df65758bfc54ea81b6d72ed78e2a2eec))
+* **normalize:** treat a script read from stdin as a run, not a read ([097bcd6](https://github.com/workscribe/cli/commit/097bcd61757f81bae0bb74639daeaaf74f1e3ed7))
+* **retention:** announce again when the announced date no longer holds ([5eb5b07](https://github.com/workscribe/cli/commit/5eb5b07a265f547c644155d91e307fd54f441fd7))
+* **retention:** tell people once, follow edited limits, and say what happens to summaries ([32526cb](https://github.com/workscribe/cli/commit/32526cb7aa3a9352897dd8d28963961f11c80e24))
+
 ## [3.6.0](https://github.com/workscribe/cli/compare/v3.5.2...v3.6.0) (2026-11-22)
 
 ### Features
