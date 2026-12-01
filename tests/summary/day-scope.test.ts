@@ -10,7 +10,7 @@ vi.mock('../../src/summary/read-resolver', () => ({
 }))
 
 import { renderDay } from '../../src/summary/day'
-import { scopeDay } from '../../src/summary/day-scope'
+import { narrowThread, scopeDay } from '../../src/summary/day-scope'
 import { createScopeMatcher, type DirectoryScope, type ProjectPaths } from '../../src/summary/directory-scope'
 import { block, row, thread } from './contract/fixtures'
 import type { SummaryRow } from '../../src/db/summary-store'
@@ -330,5 +330,25 @@ describe('scopeDay: what it hides', () => {
     const { view } = await scoped(inProject(CLI), 'cli')
 
     expect(view.hiddenProjects).toBe(2)
+  })
+})
+
+describe('narrowThread', () => {
+  const matcher = createScopeMatcher(inProject(CLI), PROJECTS, sameSpelling)
+
+  it('gives a thread whose events are all in scope as it is', () => {
+    expect(narrowThread(CLI_THREAD, matcher)).toBe(CLI_THREAD)
+  })
+
+  it('gives nothing for a thread with no event in scope', () => {
+    expect(narrowThread(VSCODE_THREAD, matcher)).toBeNull()
+  })
+
+  it('gives a thread that is partly in scope with only its events in scope, from the first to the last of them', () => {
+    const narrowed = narrowThread(ELSEWHERE_THREAD, matcher)
+
+    expect(narrowed?.events.map((event) => event.id)).toEqual([5])
+    expect(narrowed?.startedAt).toBe(narrowed?.events[0].captured_at)
+    expect(narrowed?.endedAt).toBe(narrowed?.events[0].captured_at)
   })
 })

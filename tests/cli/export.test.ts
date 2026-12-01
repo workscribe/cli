@@ -14,7 +14,10 @@ vi.mock('../../src/config', () => ({
 }))
 
 // The db module would load node:sqlite
-vi.mock('../../src/db', () => ({}))
+vi.mock('../../src/db', () => ({ getDb: vi.fn(() => ({})) }))
+
+// Which part of the day is exported is decided by `chooseDayScope` (tested on its own): the whole day unless a test says otherwise
+vi.mock('../../src/cli/day-scope', () => ({ chooseDayScope: vi.fn(), summaryScopeSetting: vi.fn(() => 'cwd') }))
 
 vi.mock('../../src/cli/kept-day', () => ({ keptSummariesOf: vi.fn(() => []) }))
 
@@ -32,6 +35,7 @@ vi.mock('fs', () => ({
   default: {
     existsSync: vi.fn(),
     mkdirSync: vi.fn(),
+    readFileSync: vi.fn(),
     writeFileSync: vi.fn(),
   },
 }))
@@ -42,6 +46,9 @@ import fs from 'fs'
 import { Command } from 'commander'
 import { loadDayThreads, requireThreadData } from '../../src/cli/thread-day'
 import { keptSummariesOf } from '../../src/cli/kept-day'
+import { chooseDayScope } from '../../src/cli/day-scope'
+import { throwOnExit } from '../helpers/process-exit'
+import { chosenProject, WHOLE_DAY } from '../helpers/scope'
 import { block, row, thread } from '../summary/contract/fixtures'
 import { createSummaryWriter } from '../../src/summary/writer'
 import { readConfig } from '../../src/config'
@@ -94,9 +101,13 @@ function makeProgram() {
 
 beforeEach(() => {
   mockReadConfig.mockReturnValue(BASE_CONFIG)
+  vi.mocked(chooseDayScope).mockReturnValue(WHOLE_DAY)
   mockFs.existsSync.mockReturnValue(true)
   mockFs.mkdirSync.mockReturnValue(undefined)
   mockFs.writeFileSync.mockReturnValue(undefined)
+  mockFs.readFileSync.mockImplementation(() => {
+    throw new Error('ENOENT')
+  })
 })
 
 describe('workscribe export', () => {
@@ -313,5 +324,210 @@ describe('workscribe export', () => {
 
       expect(mockLog.notice).not.toHaveBeenCalled()
     })
+  })
+})
+
+describe('workscribe export: the scope (WOR-199)', () => {
+  const MYAPP = 4
+  const WEB = 5
+  const commitIn = (id: number, repoName: string, projectId: number) =>
+    row({
+      id,
+      category: 'shipping',
+      captured_at: '2026-05-28T09:00:00Z',
+      command: 'git commit',
+      cwd: `/Users/dev/${repoName}`,
+      repo_name: repoName,
+      project_id: projectId,
+      branch: 'main',
+      metadata: JSON.stringify({ message: `fix: ${repoName}` }),
+    })
+  const threadIn = (id: number, repoName: string, projectId: number) =>
+    thread([commitIn(id, repoName, projectId)], {
+      id,
+      projectId,
+      repoName,
+      key: `${repoName}|2026-05-28T09:00:00Z`,
+      startedAt: '2026-05-28T09:00:00Z',
+      endedAt: '2026-05-28T09:30:00Z',
+    })
+  const inMyapp = chosenProject({
+    projectId: MYAPP,
+    directory: '/Users/dev/myapp',
+    label: 'myapp',
+    projects: [
+      { id: MYAPP, paths: ['/Users/dev/myapp'] },
+      { id: WEB, paths: ['/Users/dev/web'] },
+    ],
+  })
+
+  function twoProjects() {
+    mockLoadDayThreads.mockReturnValue([
+      block([threadIn(1, 'myapp', MYAPP), threadIn(2, 'web', WEB)], { date: '2026-05-28', activeSlots: 6 }),
+    ])
+    mockCreateSummaryWriter.mockReturnValue(new TemplateProvider())
+  }
+
+  const exported = () => mockFs.writeFileSync.mock.calls[0] as [string, string]
+
+  it('takes --all and --project, and chooses the scope as `summary` does', async () => {
+    twoProjects()
+
+    await makeProgram().parseAsync(['export', '--date', '2026-05-28', '--project', 'myapp'], { from: 'user' })
+    await makeProgram().parseAsync(['export', '--date', '2026-05-28', '--all'], { from: 'user' })
+
+    expect(chooseDayScope).toHaveBeenNthCalledWith(1, expect.anything(), expect.objectContaining({ project: 'myapp' }))
+    expect(chooseDayScope).toHaveBeenNthCalledWith(2, expect.anything(), expect.objectContaining({ all: true }))
+  })
+
+  it("exports only the project's day, in a file and a title that name it", async () => {
+    twoProjects()
+    vi.mocked(chooseDayScope).mockReturnValue(inMyapp)
+
+    await makeProgram().parseAsync(['export', '--date', '2026-05-28'], { from: 'user' })
+
+    const [path, content] = exported()
+    expect(path).toContain('workscribe-2026-05-28-myapp.md')
+    expect(content).toMatch(/^# Work Summary — 2026-05-28 \(myapp\)\n\n## myapp/)
+    expect(content).toContain('fix: myapp')
+    // Who worked alongside is still told, as in `summary`; the other project's own work is not
+    expect(content).not.toContain('fix: web')
+  })
+
+  it('says on the console what it left out, never in the file', async () => {
+    twoProjects()
+    vi.mocked(chooseDayScope).mockReturnValue(inMyapp)
+
+    await makeProgram().parseAsync(['export', '--date', '2026-05-28'], { from: 'user' })
+
+    expect(mockLog.plain).toHaveBeenCalledWith(expect.stringContaining('1 other project had activity on 2026-05-28'))
+    expect(exported()[1]).not.toContain('other project')
+  })
+
+  it('keeps the whole day in the file it always wrote with --all', async () => {
+    twoProjects()
+
+    await makeProgram().parseAsync(['export', '--date', '2026-05-28', '--all'], { from: 'user' })
+
+    const [path, content] = exported()
+    expect(path).toContain('workscribe-2026-05-28.md')
+    expect(path).not.toContain('myapp')
+    expect(content).toMatch(/^# Work Summary — 2026-05-28\n\n/)
+    expect(content).toContain('fix: web')
+  })
+
+  it('writes where --output says, with the scope still in the title', async () => {
+    twoProjects()
+    vi.mocked(chooseDayScope).mockReturnValue(inMyapp)
+
+    await makeProgram().parseAsync(['export', '--date', '2026-05-28', '--output', '/tmp/standup.md'], { from: 'user' })
+
+    expect(exported()[0]).toBe('/tmp/standup.md')
+    expect(exported()[1]).toContain('(myapp)')
+  })
+
+  it('writes no file when nothing in the scope had activity, and says so', async () => {
+    mockLoadDayThreads.mockReturnValue([block([threadIn(2, 'web', WEB)], { date: '2026-05-28' })])
+    mockCreateSummaryWriter.mockReturnValue(new TemplateProvider())
+    vi.mocked(chooseDayScope).mockReturnValue(inMyapp)
+
+    await makeProgram().parseAsync(['export', '--date', '2026-05-28'], { from: 'user' })
+
+    expect(mockFs.writeFileSync).not.toHaveBeenCalled()
+    expect(mockLog.plain).toHaveBeenCalledWith(
+      'No activity in myapp on 2026-05-28; 1 other project had activity (--all)'
+    )
+  })
+
+  it('exports the summaries kept for a day whose events were removed, whatever the scope', async () => {
+    mockLoadDayThreads.mockReturnValue([])
+    vi.mocked(keptSummariesOf).mockReturnValue(['## api (main) — 1h\n\nFixed the refresh race.'])
+    vi.mocked(chooseDayScope).mockReturnValue(inMyapp)
+
+    await makeProgram().parseAsync(['export', '--date', '2026-05-28'], { from: 'user' })
+
+    expect(exported()[0]).toContain('workscribe-2026-05-28.md')
+    expect(exported()[1]).toContain('Fixed the refresh race.')
+  })
+
+  it('tells the user the kept summaries are the whole day when a scope was asked for', async () => {
+    mockLoadDayThreads.mockReturnValue([])
+    vi.mocked(keptSummariesOf).mockReturnValue(['## api (main) — 1h\n\nFixed the refresh race.'])
+    vi.mocked(chooseDayScope).mockReturnValue(inMyapp)
+
+    await makeProgram().parseAsync(['export', '--date', '2026-05-28'], { from: 'user' })
+
+    expect(mockLog.plain).toHaveBeenCalledWith(expect.stringContaining('summaries kept for the whole day'))
+  })
+
+  it('says nothing of a scope for kept summaries when the whole day was asked for', async () => {
+    mockLoadDayThreads.mockReturnValue([])
+    vi.mocked(keptSummariesOf).mockReturnValue(['## api (main) — 1h\n\nFixed the refresh race.'])
+
+    await makeProgram().parseAsync(['export', '--date', '2026-05-28'], { from: 'user' })
+
+    expect(mockLog.plain).not.toHaveBeenCalledWith(expect.stringContaining('summaries kept for the whole day'))
+  })
+
+  it('says why the whole day is exported when nothing is recorded for the directory', async () => {
+    twoProjects()
+    vi.mocked(chooseDayScope).mockReturnValue({ ...WHOLE_DAY, scope: { kind: 'all', reason: 'unknown' } })
+
+    await makeProgram().parseAsync(['export', '--date', '2026-05-28'], { from: 'user' })
+
+    expect(mockLog.plain).toHaveBeenCalledWith(expect.stringContaining('so this shows the whole day'))
+  })
+
+  describe('when two scopes have the same file name', () => {
+    const rival = { ...inMyapp, label: 'my-app' }
+    const takenBy = (firstLine: string) => {
+      mockFs.existsSync.mockImplementation((target: string) =>
+        String(target).endsWith('workscribe-2026-05-28-my-app.md')
+      )
+      mockFs.readFileSync.mockReturnValue(`${firstLine}\n\nsomething else\n`)
+    }
+
+    it("goes on to the next name rather than replace another scope's export", async () => {
+      twoProjects()
+      vi.mocked(chooseDayScope).mockReturnValue({ ...rival, label: 'my_app' })
+      takenBy('# Work Summary — 2026-05-28 (my-app)')
+
+      await makeProgram().parseAsync(['export', '--date', '2026-05-28'], { from: 'user' })
+
+      expect(exported()[0]).toContain('workscribe-2026-05-28-my-app-2.md')
+    })
+
+    it("replaces the scope's own earlier export of the day", async () => {
+      twoProjects()
+      vi.mocked(chooseDayScope).mockReturnValue(rival)
+      takenBy('# Work Summary — 2026-05-28 (my-app)')
+
+      await makeProgram().parseAsync(['export', '--date', '2026-05-28'], { from: 'user' })
+
+      expect(exported()[0]).toContain('workscribe-2026-05-28-my-app.md')
+    })
+
+    it('does not look for another name when --output says where', async () => {
+      twoProjects()
+      vi.mocked(chooseDayScope).mockReturnValue({ ...rival, label: 'my_app' })
+      takenBy('# Work Summary — 2026-05-28 (my-app)')
+
+      await makeProgram().parseAsync(['export', '--date', '2026-05-28', '--output', '/tmp/standup.md'], {
+        from: 'user',
+      })
+
+      expect(exported()[0]).toBe('/tmp/standup.md')
+    })
+  })
+
+  it('says why and writes nothing when the scope cannot be chosen', async () => {
+    twoProjects()
+    vi.mocked(chooseDayScope).mockReturnValue({ ok: false, message: 'No project named "x". Known projects: myapp' })
+    throwOnExit()
+
+    await expect(makeProgram().parseAsync(['export', '--project', 'x'], { from: 'user' })).rejects.toThrow('exit')
+
+    expect(mockLog.error).toHaveBeenCalledWith('No project named "x". Known projects: myapp')
+    expect(mockFs.writeFileSync).not.toHaveBeenCalled()
   })
 })

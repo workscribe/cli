@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach, onTestFinished } from 'vitest'
 
-vi.mock('../../src/db', () => ({}))
+vi.mock('../../src/db', () => ({ getDb: vi.fn(() => ({})) }))
+// Which part of the week is told is decided by `chooseDayScope` (tested on its own): everything unless a test says otherwise
+vi.mock('../../src/cli/day-scope', () => ({ chooseDayScope: vi.fn(), summaryScopeSetting: vi.fn(() => 'cwd') }))
 vi.mock('../../src/cli/thread-day', () => ({ requireThreadData: vi.fn(), loadDayThreads: vi.fn() }))
 vi.mock('../../src/summary/writer', () => ({ createSummaryWriter: vi.fn() }))
 vi.mock('../../src/config', () => ({ readConfig: vi.fn() }))
@@ -34,6 +36,9 @@ vi.mock('../../src/utils/format', async (importOriginal) => ({
 import { Command } from 'commander'
 import fs from 'fs'
 import { loadDayThreads, requireThreadData } from '../../src/cli/thread-day'
+import { chooseDayScope } from '../../src/cli/day-scope'
+import { throwOnExit } from '../helpers/process-exit'
+import { chosenProject, WHOLE_DAY } from '../helpers/scope'
 import { block, row, thread } from '../summary/contract/fixtures'
 import { createSummaryWriter } from '../../src/summary/writer'
 import { readConfig } from '../../src/config'
@@ -73,6 +78,7 @@ function makeProgram() {
 
 beforeEach(() => {
   mockReadConfig.mockReturnValue(BASE_CONFIG)
+  vi.mocked(chooseDayScope).mockReturnValue(WHOLE_DAY)
   vi.mocked(loadDayThreads).mockReturnValue(DAY)
   mockCreateSummaryWriter.mockReturnValue({
     summarizeWeek: vi.fn().mockResolvedValue('# Week summary\n- Shipped a fix'),
@@ -370,5 +376,105 @@ describe('workscribe week', () => {
     expect(days.map((day: { date: string }) => day.date)).toEqual(['2026-08-17', '2026-08-18'])
     expect(subjectsOf(days[0])).toEqual([['fix: monday']])
     expect(subjectsOf(days[1])).toEqual([['fix: tuesday api'], ['fix: tuesday web']])
+  })
+})
+
+describe('workscribe week: the scope (WOR-199)', () => {
+  const API = 4
+  const WEB = 5
+  const eventIn = (repoName: string, projectId: number) =>
+    row({
+      category: 'shipping',
+      metadata: `{"message":"feat: ${repoName}"}`,
+      repo_name: repoName,
+      cwd: `/Users/dev/${repoName}`,
+      project_id: projectId,
+      branch: 'main',
+    })
+  const threadIn = (repoName: string, projectId: number, id: number) =>
+    thread([eventIn(repoName, projectId)], {
+      id,
+      projectId,
+      repoName,
+      startedAt: '2026-08-17T09:00:00.000Z',
+      endedAt: '2026-08-17T10:00:00.000Z',
+    })
+  const inApi = chosenProject({
+    projectId: API,
+    directory: '/Users/dev/api',
+    label: 'api',
+    projects: [
+      { id: API, paths: ['/Users/dev/api'] },
+      { id: WEB, paths: ['/Users/dev/web'] },
+    ],
+  })
+  const sessionsOf = (call: unknown[]) =>
+    (call[0] as { days: { sessions: { project: string }[] }[] }).days.flatMap((day) =>
+      day.sessions.map((session) => session.project)
+    )
+
+  function twoProjects() {
+    vi.mocked(eachDayOfRange).mockReturnValue(['2026-08-17'])
+    vi.mocked(loadDayThreads).mockReturnValue([
+      block([threadIn('api', API, 1), threadIn('web', WEB, 2)], { date: '2026-08-17' }),
+    ])
+    const summarizeWeek = vi.fn().mockResolvedValue('# Week summary')
+    mockCreateSummaryWriter.mockReturnValue({ summarizeWeek })
+    return summarizeWeek
+  }
+
+  it('takes --all and --project, and chooses the scope as `summary` does', async () => {
+    await makeProgram().parseAsync(['week', '--project', 'api'], { from: 'user' })
+    await makeProgram().parseAsync(['week', '--all'], { from: 'user' })
+
+    expect(chooseDayScope).toHaveBeenNthCalledWith(1, expect.anything(), expect.objectContaining({ project: 'api' }))
+    expect(chooseDayScope).toHaveBeenNthCalledWith(2, expect.anything(), expect.objectContaining({ all: true }))
+  })
+
+  it('says why and tells nothing when the scope cannot be chosen', async () => {
+    vi.mocked(chooseDayScope).mockReturnValue({ ok: false, message: 'No project named "x". Known projects: api' })
+    throwOnExit()
+    const summarizeWeek = vi.fn()
+    mockCreateSummaryWriter.mockReturnValue({ summarizeWeek })
+
+    await expect(makeProgram().parseAsync(['week', '--project', 'x'], { from: 'user' })).rejects.toThrow('exit')
+
+    expect(mockLog.error).toHaveBeenCalledWith('No project named "x". Known projects: api')
+    expect(summarizeWeek).not.toHaveBeenCalled()
+  })
+
+  it("tells only the project's week from inside it", async () => {
+    const summarizeWeek = twoProjects()
+    vi.mocked(chooseDayScope).mockReturnValue(inApi)
+
+    await makeProgram().parseAsync(['week'], { from: 'user' })
+
+    expect(summarizeWeek).toHaveBeenCalledOnce()
+    expect(sessionsOf(summarizeWeek.mock.calls[0])).toEqual(['api'])
+    expect(mockLog.plain).toHaveBeenCalledWith(expect.stringContaining('1 other project had activity this week'))
+  })
+
+  it('posts the whole week from inside a project, and shows the project', async () => {
+    const summarizeWeek = twoProjects()
+    vi.mocked(chooseDayScope).mockReturnValue(inApi)
+
+    await makeProgram().parseAsync(['week', '--webhook', 'https://hooks.example.com/abc'], { from: 'user' })
+
+    expect(summarizeWeek).toHaveBeenCalledTimes(2)
+    expect(sessionsOf(summarizeWeek.mock.calls[0])).toEqual(['api'])
+    expect(sessionsOf(summarizeWeek.mock.calls[1])).toEqual(['api', 'web'])
+    expect(mockPostToWebhook).toHaveBeenCalledOnce()
+  })
+
+  it("posts only the project's week with --project", async () => {
+    const summarizeWeek = twoProjects()
+    vi.mocked(chooseDayScope).mockReturnValue(inApi)
+
+    await makeProgram().parseAsync(['week', '--project', 'api', '--webhook', 'https://hooks.example.com/abc'], {
+      from: 'user',
+    })
+
+    expect(summarizeWeek).toHaveBeenCalledOnce()
+    expect(mockPostToWebhook).toHaveBeenCalledOnce()
   })
 })

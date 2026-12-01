@@ -77,6 +77,7 @@ import { keptSummariesOf } from '../../src/cli/kept-day'
 import { loadDayThreads, requireThreadData } from '../../src/cli/thread-day'
 import { chooseDayScope } from '../../src/cli/day-scope'
 import { throwOnExit } from '../helpers/process-exit'
+import { chosenProject, WHOLE_DAY } from '../helpers/scope'
 import { postToWebhook } from '../../src/integrations/webhook'
 import { isSlackWebhookUrl } from '../../src/integrations/slack'
 import { log } from '../../src/utils/logger'
@@ -155,6 +156,7 @@ describe('parseBullets', () => {
 describe('workscribe summary --week', () => {
   beforeEach(() => {
     mockReadConfig.mockReturnValue(BASE_CONFIG)
+    vi.mocked(chooseDayScope).mockReturnValue(WHOLE_DAY)
     vi.mocked(loadDayThreads).mockReturnValue([
       block([thread([row({ category: 'shipping', repo_name: 'my-app' })], { repoName: 'my-app' })], {
         date: '2026-08-17',
@@ -168,6 +170,13 @@ describe('workscribe summary --week', () => {
 
   it('generates and outputs a weekly summary', async () => {
     await makeProgram().parseAsync(['summary', '--week'], { from: 'user' })
+    expect(mockLog.plain).toHaveBeenCalledWith(expect.stringContaining('Week summary'))
+  })
+
+  it('takes --all and --project, and chooses the scope as the day does', async () => {
+    await makeProgram().parseAsync(['summary', '--week', '--project', 'api'], { from: 'user' })
+
+    expect(chooseDayScope).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ project: 'api' }))
     expect(mockLog.plain).toHaveBeenCalledWith(expect.stringContaining('Week summary'))
   })
 
@@ -303,13 +312,6 @@ describe('workscribe summary (daily)', () => {
     return summarize
   }
 
-  const WHOLE_DAY = {
-    ok: true as const,
-    scope: { kind: 'all' as const, reason: 'requested' as const },
-    projects: [],
-    label: '',
-  }
-
   beforeEach(() => {
     mockReadConfig.mockReturnValue(BASE_CONFIG)
     vi.mocked(chooseDayScope).mockReturnValue(WHOLE_DAY)
@@ -317,12 +319,12 @@ describe('workscribe summary (daily)', () => {
   })
 
   describe('the scope (WOR-198)', () => {
-    const inMyApp = {
-      ok: true as const,
-      scope: { kind: 'project' as const, projectId: 4, directory: '/Users/dev/my-app' },
-      projects: [{ id: 4, paths: ['/Users/dev/my-app'] }],
+    const inMyApp = chosenProject({
+      projectId: 4,
+      directory: '/Users/dev/my-app',
       label: 'workscribe/my-app',
-    }
+      projects: [{ id: 4, paths: ['/Users/dev/my-app'] }],
+    })
     // MY_APP is project 4 and API project 5, as the fixtures above build them; their events carry the project they belong to
     const twoProjects = () => {
       const mine = {
@@ -507,7 +509,7 @@ describe('workscribe summary (daily)', () => {
       expect(printed()).toContain('so this shows the whole day')
     })
 
-    it('posts the whole day, whatever the scope', async () => {
+    it('posts the whole day from inside a project, however it is shown', async () => {
       twoProjects()
       mockSummarize()
       vi.mocked(chooseDayScope).mockReturnValue(inMyApp)
@@ -515,17 +517,48 @@ describe('workscribe summary (daily)', () => {
       await makeProgram().parseAsync(['summary', '--webhook', 'https://example.com/hook'], { from: 'user' })
 
       const [, posted] = vi.mocked(postToWebhook).mock.calls[0]
+      expect(String(posted)).toContain('## my-app')
       expect(String(posted)).toContain('## api')
       expect(String(posted)).toContain('Time worked: ')
+      expect(printed()).not.toContain('## api')
     })
 
-    it('refuses `--all` or `--project` with `--week`', async () => {
-      throwOnExit()
+    it("posts only the project's day with `--project`, as it is shown", async () => {
+      twoProjects()
+      mockSummarize()
+      vi.mocked(chooseDayScope).mockReturnValue(inMyApp)
 
-      await expect(makeProgram().parseAsync(['summary', '--week', '--all'], { from: 'user' })).rejects.toThrow()
-      await expect(
-        makeProgram().parseAsync(['summary', '--week', '--project', 'api'], { from: 'user' })
-      ).rejects.toThrow()
+      await makeProgram().parseAsync(['summary', '--project', 'my-app', '--webhook', 'https://example.com/hook'], {
+        from: 'user',
+      })
+
+      const [, posted] = vi.mocked(postToWebhook).mock.calls[0]
+      expect(String(posted)).toContain('## my-app')
+      expect(String(posted)).not.toContain('## api')
+      expect(String(posted)).toContain('Time worked in workscribe/my-app:')
+    })
+
+    it('posts everything with `--all`', async () => {
+      twoProjects()
+      mockSummarize()
+
+      await makeProgram().parseAsync(['summary', '--all', '--webhook', 'https://example.com/hook'], { from: 'user' })
+
+      const [, posted] = vi.mocked(postToWebhook).mock.calls[0]
+      expect(String(posted)).toContain('## my-app')
+      expect(String(posted)).toContain('## api')
+    })
+
+    it('posts nothing for `--project` when the project had no activity that day', async () => {
+      dayOf([API])
+      mockSummarize()
+      vi.mocked(chooseDayScope).mockReturnValue({ ...inMyApp, projects: [{ id: 99, paths: ['/Users/dev/nothing'] }] })
+
+      await makeProgram().parseAsync(['summary', '--project', 'my-app', '--webhook', 'https://example.com/hook'], {
+        from: 'user',
+      })
+
+      expect(postToWebhook).not.toHaveBeenCalled()
     })
   })
 
@@ -684,6 +717,33 @@ describe('workscribe summary (daily)', () => {
       expect(printed).toContain('has been removed')
       expect(printed).not.toContain('No activity captured')
       expect(summarize).not.toHaveBeenCalled()
+    })
+
+    const inAnApp = chosenProject({
+      projectId: 4,
+      directory: '/Users/dev/my-app',
+      label: 'my-app',
+      projects: [{ id: 4, paths: ['/Users/dev/my-app'] }],
+    })
+
+    it('says the summaries kept are the whole day when a scope was asked for', async () => {
+      vi.mocked(loadDayThreads).mockReturnValue([])
+      vi.mocked(keptSummariesOf).mockReturnValue(KEPT)
+      vi.mocked(chooseDayScope).mockReturnValue(inAnApp)
+
+      await makeProgram().parseAsync(['summary', '--date', '2026-08-01'], { from: 'user' })
+
+      expect(mockLog.plain).toHaveBeenCalledWith(expect.stringContaining('summaries kept for the whole day'))
+    })
+
+    it('keeps JSON to the document even when a scope was asked for', async () => {
+      vi.mocked(loadDayThreads).mockReturnValue([])
+      vi.mocked(keptSummariesOf).mockReturnValue(KEPT)
+      vi.mocked(chooseDayScope).mockReturnValue(inAnApp)
+
+      await makeProgram().parseAsync(['summary', '--date', '2026-08-01', '--format', 'json'], { from: 'user' })
+
+      expect(mockLog.plain).toHaveBeenCalledTimes(1)
     })
 
     it('still says there was no activity for a day that never had any', async () => {

@@ -1,6 +1,6 @@
 // A day's summary narrowed to a directory's scope (WOR-198), derived from the whole day's render: `renderDay` picks the
 // saved summaries on whole blocks and tells every thread, and this step only chooses among its sections, so no saved
-// summary changes, none is written and `export` and posting keep the whole day. Only a thread with no project that is
+// summary changes, none is written, and a post of the whole day uses the whole render as it is. Only a thread with no project that is
 // partly in scope is told again, from the events that are. Everything here is read-only.
 import { DAY_GIT_BUDGET_MS, lookupDayCommits } from './day-commits'
 import { joinDay, type RenderedDay } from './day'
@@ -57,6 +57,16 @@ function decide(thread: DayThread, matcher: ScopeMatcher): Decision {
   const events = matcher.eventsInScope(thread.events)
   if (events.length === 0) return { kind: 'hidden' }
   return events.length === thread.events.length ? { kind: 'whole' } : { kind: 'partly', events }
+}
+
+/**
+ * The thread as the scope shows it, for a view told from payloads (the week): whole when all its events are in scope,
+ * without the others when only some are, and nothing when none is. Its block, so who worked alongside, is not narrowed.
+ */
+export function narrowThread(thread: DayThread, matcher: ScopeMatcher): DayThread | null {
+  const decision = decide(thread, matcher)
+  if (decision.kind === 'hidden') return null
+  return decision.kind === 'whole' ? thread : trimThreadTo(thread, decision.events)
 }
 
 function slotBoundsOf(date: string, config: WorkscribeConfig): SlotBounds {
