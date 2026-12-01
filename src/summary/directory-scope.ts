@@ -12,6 +12,12 @@ export interface ProjectPaths {
   paths: string[]
 }
 
+/** What a document says of the scope: its kind, and the name of what it is when it isn't the whole day. */
+export interface ScopeJson {
+  kind: DirectoryScope['kind']
+  name?: string
+}
+
 /** What a directory stands for. `all` is today's behaviour: the whole day. */
 export type DirectoryScope =
   /**

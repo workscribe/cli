@@ -5,6 +5,7 @@ import { runWeeklySummary, type WeeklySummaryOptions } from '../summary/weekly'
 import { createSummaryWriter } from '../summary/writer'
 import { printLegacyAiNotice } from './notices'
 import { loadDayThreads, requireThreadData } from './thread-day'
+import { addScopeOptions, chooseScopeFor, weekScopeOf, type ScopeOptions } from './scope-options'
 import { fail } from './fail'
 import type { WeekLayout } from '../ai/types'
 
@@ -37,16 +38,18 @@ export function parseSummaryFormat(value: string | undefined): SummaryFormat | u
 
 /** `week` and `summary --week`: one handler, so both print the same thing for the same options. */
 export async function runWeekCommand(
-  options: Omit<WeeklySummaryOptions, 'by' | 'format'> & { by?: string; format?: string }
+  options: Omit<WeeklySummaryOptions, 'by' | 'format'> & ScopeOptions & { by?: string; format?: string }
 ): Promise<void> {
   const by = parseWeekLayout(options.by)
   const format = parseSummaryFormat(options.format)
   const config = readConfig()
   printLegacyAiNotice(config)
   requireThreadData()
+  const choice = chooseScopeFor(options, config)
   try {
     await runWeeklySummary({
       options: { ...options, by, format },
+      scope: weekScopeOf(choice, options),
       config,
       provider: createSummaryWriter(config),
       loadDay: loadDayThreads,
@@ -63,5 +66,6 @@ export function registerWeek(program: Command): void {
     .option('--fresh', 'accepted for 1.x scripts — the week is always rendered fresh')
     .option('--slack', 'post to Slack webhook from config')
     .option('--webhook <url>', 'post to a custom webhook URL')
+  addScopeOptions(weekCommand)
   addSummaryFormatOption(addWeekLayoutOption(weekCommand)).action(runWeekCommand)
 }

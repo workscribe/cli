@@ -62,7 +62,7 @@ workscribe summary --webhook <url>
 | `--slack` | Post the summary to your configured Slack webhook |
 | `--webhook <url>` | Post the summary to a custom webhook URL |
 
-**Scoped to where you are:** run inside a project, `workscribe summary` shows that project's work; run in a folder above several projects (`~/sandbox/workscribe`), it shows every project under it; in `~`, or in a folder Workscribe has no record of, it shows the whole day, as before. The sections that are shown still say who worked alongside (`Alongside: web`), the time at the end is that of the work shown (`Time worked in workscribe/cli: 1h 5m`), and one line says what was left out: *3 other projects had activity today. Use --all to see them.* When nothing in the scope had activity, it says so and how many other projects did. `--all` shows the whole day, and `summary.scope` set to `all` makes that the default (see [Configuration](/configuration#summary)). Posting with `--slack` or `--webhook` always sends the whole day, and `week` and `export` are not scoped yet. Saved summaries are only hidden, never changed.
+**Scoped to where you are:** run inside a project, `workscribe summary` shows that project's work; run in a folder above several projects (`~/sandbox/workscribe`), it shows every project under it; in `~`, or in a folder Workscribe has no record of, it shows the whole day, as before. The sections that are shown still say who worked alongside (`Alongside: web`), the time at the end is that of the work shown (`Time worked in workscribe/cli: 1h 5m`), and one line says what was left out: *3 other projects had activity today. Use --all to see them.* When nothing in the scope had activity, it says so and how many other projects did. `--all` shows the whole day, and `summary.scope` set to `all` makes that the default (see [Configuration](/configuration#summary)). `workscribe week`, `summary --week` and `workscribe export` follow the same scope and take the same `--all` and `--project`. Posting with `--slack` or `--webhook` sends the whole day (or week) whichever directory you run it in, so a standup posted from inside one repo is never partial; add `--project <name>` to post only that project. Saved summaries are only hidden, never changed.
 
 **Slack setup:**
 
@@ -150,10 +150,14 @@ workscribe week --webhook <url>
 | Option | Description |
 |---|---|
 | `--by <project\|day>` | Each project then each branch (the default), or day by day |
+| `--all` | Tell the whole week, not only the work of the directory you are in |
+| `--project <name>` | Tell one project's week, from anywhere (and post only that project with `--slack` or `--webhook`) |
 | `--format <markdown\|json\|text>` | Print in this format, overriding `summary.format`. See [Plain text](#plain-text) |
 | `--fresh` | Accepted for 1.x scripts — the week is always rendered fresh |
-| `--slack` | Post the week to your configured Slack webhook |
-| `--webhook <url>` | Post the week to a custom webhook URL |
+| `--slack` | Post the week to your configured Slack webhook. Sends the whole week, unless `--project` is given |
+| `--webhook <url>` | Post the week to a custom webhook URL. Sends the whole week, unless `--project` is given |
+
+The week follows the directory you are in, as [`workscribe summary`](#workscribe-summary) does: inside a project it tells that project's week, above several projects those projects', and from `~` or an unknown folder everything. One line says how many other projects had activity this week and `--all` shows them. With `--format json` the document also carries `scope` and `hidden`.
 
 ```markdown
 ## workscribe/cli
@@ -436,6 +440,8 @@ workscribe export
 workscribe export --date 2026-05-20
 workscribe export --output ~/Desktop/standup.md
 workscribe export --fresh
+workscribe export --all
+workscribe export --project cli
 ```
 
 | Option | Description |
@@ -443,6 +449,10 @@ workscribe export --fresh
 | `--date <YYYY-MM-DD>` | Export a specific date |
 | `--output <path>` | Custom output path (default: `~/.workscribe/exports/workscribe-<date>.md`) |
 | `--fresh` | Ignore saved summaries and write the template's summary for every session |
+| `--all` | Export the whole day, not only the work of the directory you are in |
+| `--project <name>` | Export one project's day, from anywhere |
+
+**Scoped like `summary`:** inside a project `workscribe export` writes that project's day, to `workscribe-<date>-<project>.md` with the project in the title (`# Work Summary — 2026-11-30 (workscribe/cli)`), so it never replaces an export of the whole day. The whole day (`--all`, `~`, or `summary.scope` set to `all`) keeps `workscribe-<date>.md`. **If a script runs `workscribe export` from inside a repo and reads `workscribe-<date>.md`, add `--all` or `--output`.** If two scopes would share a file name (`acme/api` and `acme-api`), the later one gets `-2`, so an export never replaces another scope's. What was left out is told on the console, never in the file, and when nothing in the scope had activity no file is written. A day whose events were removed exports the summaries kept for it, which are the whole day's; with a scope asked for, a note says so.
 
 For a day whose events were removed (see [How long data is kept](/privacy#how-long-data-is-kept)), `workscribe summary --date` and `export --date` show the summaries saved for it, with a note that the activity is gone; with `--format json` that is one document with `activityRemoved: true` and `keptSummaries`. A day that never had activity still says so.
 

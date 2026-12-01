@@ -1,22 +1,17 @@
-import os from 'os'
 import { Command } from 'commander'
 import chalk from 'chalk'
 import { readConfig } from '../config'
-import { getDb } from '../db'
 import { log } from '../utils/logger'
-import { todayDate, parseDate } from '../utils/format'
+import { todayDate } from '../utils/format'
 import { currentDirectory } from '../utils/working-directory'
-import type { AIProvider, SessionPayload } from '../ai/types'
+import type { SessionPayload } from '../ai/types'
 import type { WorkscribeConfig } from '../config'
-import type { DayBlock } from '../db/day-threads'
 import { buildExcludedSet } from '../summary/exclusions'
 import { formatSessionLabel } from '../summary/heading'
 import { createSummaryWriter } from '../summary/writer'
 import { printLegacyAiNotice } from './notices'
 import { postSummary } from '../summary/webhook'
-import { renderDay, type RenderedDay } from '../summary/day'
-import { scopeDay, type ScopedDay } from '../summary/day-scope'
-import { createScopeMatcher, type DirectoryScope } from '../summary/directory-scope'
+import type { ScopedDay } from '../summary/day-scope'
 import { keepsStdoutClean, type SummaryFormat } from '../summary/output-format'
 import { toPlainText } from '../summary/plain-text'
 import { renderKeptDayAs } from '../summary/kept'
@@ -24,14 +19,19 @@ import { keptSummariesOf } from './kept-day'
 import {
   describeEmptyScope,
   printExcludedFooter,
+  printKeptDayNote,
   printRecapsOffHint,
   printSavedNote,
   printScopeFooter,
   printUnknownDirectoryNote,
 } from './day-notes'
-import { chooseDayScope, summaryScopeSetting, type ChosenScope } from './day-scope'
+import type { ChosenScope } from './day-scope'
+import { addScopeOptions, chooseScopeFor, isUnknownDirectory, scopeJsonOf } from './scope-options'
+import type { ScopeJson } from '../summary/directory-scope'
+import { renderViews } from './scoped-day'
 import { loadDayThreads, requireThreadData } from './thread-day'
 import { addSummaryFormatOption, addWeekLayoutOption, parseSummaryFormat, runWeekCommand } from './week'
+import { dateOf } from './date-option'
 import { fail } from './fail'
 
 interface SessionSummaryJson {
@@ -56,16 +56,6 @@ export function parseBullets(text: string): string[] {
 
 function stripHeading(summary: string): string {
   return summary.replace(/^## .+\n/, '')
-}
-
-/** What the document says of the scope: its kind, and the name of what it is when it isn't the whole day. */
-interface ScopeJson {
-  kind: DirectoryScope['kind']
-  name?: string
-}
-
-function scopeJsonOf({ scope, label }: ChosenScope): ScopeJson {
-  return scope.kind === 'all' ? { kind: 'all' } : { kind: scope.kind, name: label }
 }
 
 function toJsonOutput(day: ScopedDay, date: string, scope: ScopeJson): string {
@@ -96,49 +86,6 @@ function printCapturedEvents(sessionPayloads: SessionPayload[], excluded: Set<st
   log.plain('')
 }
 
-/** The day with no scope: every section shown, nothing hidden. */
-function wholeDay(day: RenderedDay): ScopedDay {
-  return { ...day, hiddenProjects: 0 }
-}
-
-interface ScopedViewInput {
-  choice: ChosenScope
-  date: string
-  blocks: DayBlock[]
-  config: WorkscribeConfig
-  provider: AIProvider
-}
-
-/** The day as the scope shows it: the whole day when the scope is the whole day. */
-async function scopedView(day: RenderedDay, { choice, ...options }: ScopedViewInput): Promise<ScopedDay> {
-  if (choice.scope.kind === 'all') return wholeDay(day)
-  const matcher = createScopeMatcher(choice.scope, choice.projects)
-  return scopeDay(day, { ...options, scope: { matcher, label: choice.label } })
-}
-
-/** The date asked for, or today; says why and stops when it can't be read. */
-function dateOf(option: string | undefined): string {
-  if (!option) return todayDate()
-  try {
-    return parseDate(option)
-  } catch (error) {
-    return fail((error as Error).message)
-  }
-}
-
-/** The whole day, rendered once (posting sends it), and the scope's view of it. */
-async function renderViews(
-  input: ScopedViewInput & { fresh?: boolean }
-): Promise<{ day: RenderedDay; view: ScopedDay }> {
-  const { date, blocks, config, provider, fresh } = input
-  try {
-    const day = await renderDay({ date, blocks, config, provider, fresh })
-    return { day, view: await scopedView(day, input) }
-  } catch (error) {
-    return fail(`Summary failed: ${(error as Error).message}`)
-  }
-}
-
 interface PrintContext {
   choice: ChosenScope
   date: string
@@ -153,7 +100,7 @@ function printMarkdownDay(view: ScopedDay, { choice, date, config }: PrintContex
   log.plain('')
   printSavedNote(view.saved)
   printScopeFooter(view.hiddenProjects, date, todayDate())
-  if (choice.scope.kind === 'all' && choice.scope.reason === 'unknown') printUnknownDirectoryNote(currentDirectory())
+  if (isUnknownDirectory(choice)) printUnknownDirectoryNote(currentDirectory())
   if (view.needsGeneration) {
     printExcludedFooter(view.sessionPayloads, buildExcludedSet(config.summary?.includeCategories ?? []))
     printRecapsOffHint(view.sessionPayloads, config)
@@ -182,13 +129,9 @@ export function registerSummary(program: Command): void {
     .option('--verbose', 'show all captured events, including those left out of the summary')
     .option('--slack', 'post summary to Slack webhook from config')
     .option('--webhook <url>', 'post summary to a custom webhook URL')
-    .option('--all', "show the whole day, not only the current directory's work")
-    .option('--project <name>', "show one project's work")
+  addScopeOptions(summaryCommand)
   addSummaryFormatOption(addWeekLayoutOption(summaryCommand)).action(async (options) => {
     if (options.by !== undefined && !options.week) fail('--by only applies to --week')
-    if (options.week && (options.all || options.project !== undefined)) {
-      fail('--all and --project apply to a day: `week` follows the scope in a later release')
-    }
     const formatOption = parseSummaryFormat(options.format)
     // ── Weekly branch: the same handler as `workscribe week` ──────────────────
     if (options.week) {
@@ -204,14 +147,7 @@ export function registerSummary(program: Command): void {
 
     // ── Daily branch ─────────────────────────────────────────────────────────
     const date = dateOf(options.date)
-    const choice = chooseDayScope(getDb(), {
-      all: options.all,
-      project: options.project,
-      setting: summaryScopeSetting(config),
-      directory: currentDirectory(),
-      home: os.homedir(),
-    })
-    if (!choice.ok) fail(choice.message)
+    const choice = chooseScopeFor(options, config)
 
     const blocks = loadDayThreads(date)
     const format = formatOption ?? config.summary?.format
@@ -219,8 +155,12 @@ export function registerSummary(program: Command): void {
     if (blocks.length === 0) {
       // A day whose events were removed (WOR-179) still has the summaries saved for it
       const kept = keptSummariesOf(date)
-      if (kept.length === 0) log.plain(`No activity captured for ${date}`)
-      else log.plain(renderKeptDayAs(format, date, kept))
+      if (kept.length === 0) {
+        log.plain(`No activity captured for ${date}`)
+      } else {
+        log.plain(renderKeptDayAs(format, date, kept))
+        if (choice.scope.kind !== 'all' && !keepsStdoutClean(format)) printKeptDayNote()
+      }
       return
     }
 
@@ -232,7 +172,10 @@ export function registerSummary(program: Command): void {
     }
     printDay(view, { choice, date, config, format })
 
-    // Posting sends the whole day, whatever the scope
-    await postSummary({ options, config, summary: day.fullSummary, statusToStderr: keepsStdoutToOutput })
+    // A post sends the whole day, so a standup posted from inside one repo is never partial; `--project` names what to post
+    const isProjectPost = options.project !== undefined
+    if (isProjectPost && view.sessionPayloads.length === 0) return
+    const posted = isProjectPost ? view : day
+    await postSummary({ options, config, summary: posted.fullSummary, statusToStderr: keepsStdoutToOutput })
   })
 }

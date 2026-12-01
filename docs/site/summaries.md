@@ -20,7 +20,7 @@ Workscribe gives you two ways to get a summary of your work. Neither needs an AI
 
 `workscribe summary`, `workscribe week` and `workscribe export` use the template engine. It's deterministic and instant, and it never sends anything off your machine.
 
-`workscribe summary` tells the day for the directory you are in (see [Scoped to where you are](/commands#workscribe-summary)); `--all` tells it whole. The day is told one section per project thread (each project's work inside a stretch of work, however you switched between repos), headed with the project's name. The heading has no duration: the day's `Time worked:` line is the one time told. When you worked on several projects in the same stretch, each section ends with an `Alongside:` line naming the others, and the day ends with its `Time worked:`, counted once across projects.
+`workscribe summary` tells the day for the directory you are in (see [Scoped to where you are](/commands#workscribe-summary)); `--all` tells it whole. `workscribe week` and `workscribe export` follow the same scope. The day is told one section per project thread (each project's work inside a stretch of work, however you switched between repos), headed with the project's name. The heading has no duration: the day's `Time worked:` line is the one time told. When you worked on several projects in the same stretch, each section ends with an `Alongside:` line naming the others, and the day ends with its `Time worked:`, counted once across projects.
 
 Each section reads as a short story of what you did:
 
