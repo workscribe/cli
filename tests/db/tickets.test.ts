@@ -38,7 +38,7 @@ function capture(db: DatabaseSync, overrides: Partial<NewEvent> = {}): number {
     metadata: null,
     source: null,
     file_path: null,
-    dimensions: { project: CLI, branch: BRANCH, file: null },
+    dimensions: { project: CLI, branch: BRANCH, files: [] },
     tickets: { branch: ['WOR-123'], commits: [] },
     ...overrides,
   })
@@ -72,9 +72,9 @@ describe('ticket refs', () => {
 
   it('links no branch ticket for an event linked to no branch, and nothing for an event outside any project', () => {
     const db = database()
-    capture(db, { dimensions: { project: CLI, branch: null, file: null } })
+    capture(db, { dimensions: { project: CLI, branch: null, files: [] } })
     capture(db, {
-      dimensions: { project: null, branch: null, file: null },
+      dimensions: { project: null, branch: null, files: [] },
       tickets: { branch: [], commits: ['WOR-9'] },
     })
 

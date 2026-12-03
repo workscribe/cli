@@ -404,3 +404,25 @@ describe('buildSessionsJson / buildEventsJson', () => {
     })
   })
 })
+
+describe('eventToJson: a renamed or deleted file (WOR-175)', () => {
+  it('never says where a renamed file was, or any path, even for a category opted in', () => {
+    const rename = capturedRow('src/new.ts', {
+      category: 'file_rename',
+      file_path: '/Users/dev/api/src/new.ts',
+      metadata: '{"from":"/Users/dev/api/src/old.ts"}',
+    })
+    const deleted = capturedRow('src/gone.ts', {
+      category: 'file_delete',
+      file_path: '/Users/dev/api/src/gone.ts',
+      metadata: null,
+    })
+
+    const json = JSON.stringify([eventToJson(rename), eventToJson(deleted)])
+
+    expect(json).not.toContain('old.ts')
+    expect(json).not.toContain('/Users/dev/api')
+    expect(json).toContain('file_rename')
+    expect(json).toContain('file_delete')
+  })
+})

@@ -20,7 +20,7 @@ function database(): DatabaseSync {
 const linked = (identity: string): EventDimensions => ({
   project: { identity, kind: 'git-remote', name: identity, root: `/code/${identity}` },
   branch: 'main',
-  file: null,
+  files: [],
 })
 
 function event(command: string, capturedAt: string, dimensions: EventDimensions | undefined): NewEvent {

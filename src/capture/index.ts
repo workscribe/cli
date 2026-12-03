@@ -23,8 +23,15 @@ import { effectiveDirectory } from '../normalize/git-directory'
 import { readCommitMessageFile } from './commit-message-file'
 import { eventDimensions, fileEventDimensions, projectRecord } from './dimensions'
 import { attributeCommand, type Attribution } from './attribution'
+import { commandFileLinks } from './file-links'
 import type { AgentSessionRef } from '../db/agent-sessions'
-import type { EventDimensions } from '../db/dimensions'
+import {
+  FILE_CREATE_ACTION,
+  FILE_DELETE_CATEGORY,
+  FILE_RENAME_CATEGORY,
+  fileActionOfEvent,
+  type EventDimensions,
+} from '../db/dimensions'
 import type { TicketKeys } from '../db/tickets'
 import type { WorkscribeConfig } from '../config'
 import { ticketKeysOf, ticketPatternOf } from './tickets'
@@ -58,6 +65,19 @@ function redactedHeadSubject(category: string, workDirectory: string, extraRedac
   if (category !== 'shipping') return null
   const subject = latestCommitSubject(workDirectory)
   return subject === null ? null : redact(subject, extraRedactions)
+}
+
+interface IdeMetadataInput {
+  type: string
+  counts: EditCounts
+  isCreate: boolean
+  from: string | undefined
+}
+
+/** What an editor event stores beside its file: an edit's line counts (and that it created the file), a rename's old path. */
+function ideEventMetadata({ type, counts, isCreate, from }: IdeMetadataInput): string | null {
+  if (type === 'code_edit') return editMetadata(counts, isCreate ? FILE_CREATE_ACTION : undefined)
+  return type === FILE_RENAME_CATEGORY && from ? JSON.stringify({ from }) : null
 }
 
 interface AttributionContext {
@@ -97,6 +117,10 @@ export function captureCommand(opts: {
   source?: string
   type?: string
   file?: string
+  /** What a `code_edit` did to its file: `create`. Anything else, or nothing, is an edit */
+  action?: string
+  /** Where a renamed file was before, for `file_rename` */
+  from?: string
   /** A `code_edit`'s line counts; missing means unknown */
   linesAdded?: number | null
   linesRemoved?: number | null
@@ -117,19 +141,24 @@ export function captureCommand(opts: {
 
   // An excluded folder is never recorded: dropped like a pause, before anything is looked up or stored
   if (isExcluded({ cwd, file: opts.file, command: opts.command }, config.capture.excludePaths)) return
+  if (opts.from && isExcluded({ cwd, file: opts.from }, config.capture.excludePaths)) return
 
   // ─── IDE event path ──────────────────────────────────────────────────────────
   // When --type is provided, the caller has already classified the event.
   // Skip normalization and noise filtering — these are first-party signals.
   if (opts.type) {
     const isEdit = opts.type === 'code_edit'
+    // A delete or a rename is about a file: with none named there is nothing to record
+    if ((opts.type === FILE_DELETE_CATEGORY || opts.type === FILE_RENAME_CATEGORY) && !opts.file) return
+    const isCreate = isEdit && opts.action === FILE_CREATE_ACTION
     const counts: EditCounts = { linesAdded: opts.linesAdded ?? null, linesRemoved: opts.linesRemoved ?? null }
     const capturedAt = new Date().toISOString()
 
     // Repeated edits of a file from the same source and agent session within 30 s add their line counts to the first
     // one, so a burst of auto-saves or agent edits is one event that still adds up to the real change
+    // (a create is a file of its own: it never adds to an earlier edit of the same path)
     const repeatableEdit =
-      isEdit && opts.file
+      isEdit && opts.file && !isCreate
         ? {
             filePath: opts.file,
             cwd,
@@ -156,6 +185,7 @@ export function captureCommand(opts: {
       opts.command === undefined ? (opts.file ?? opts.type) : boundedCommand(redact(opts.command, config.redact.extra))
     const context = getRepoContext(cwd, config)
     const { repoName, branch } = context
+    const metadata = ideEventMetadata({ type: opts.type, counts, isCreate, from: opts.from })
     const ideEvent = {
       captured_at: capturedAt,
       command,
@@ -165,11 +195,18 @@ export function captureCommand(opts: {
       repo_name: repoName,
       branch,
       category: opts.type,
-      metadata: isEdit ? editMetadata(counts) : null,
+      metadata,
       source: opts.source ?? null,
       file_path: opts.file ?? null,
     }
-    const dimensions = opts.file ? fileEventDimensions(context, opts.file, config) : eventDimensions(context)
+    const dimensions = opts.file
+      ? fileEventDimensions({
+          context,
+          filePath: opts.file,
+          config,
+          action: fileActionOfEvent({ category: opts.type, metadata }),
+        })
+      : eventDimensions(context)
     // Only a hook passes an agent session, so an agent's edit belongs to its conversation and an editor save to none
     insertEvent({
       ...ideEvent,
@@ -264,7 +301,8 @@ export function captureCommand(opts: {
     source: opts.source ?? null,
     file_path: null,
   }
-  const dimensions = eventDimensions(context)
+  const files = commandFileLinks({ command: safeCommand, cwd, exitCode: storedExitCode, context, config })
+  const dimensions = { ...eventDimensions(context), files }
   insertEvent({
     ...shellEvent,
     dimensions,

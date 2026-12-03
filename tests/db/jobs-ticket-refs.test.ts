@@ -43,7 +43,7 @@ function captureHistory(db: DatabaseSync, event: { branch: string; message?: str
     metadata: event.message ? JSON.stringify({ message: event.message }) : null,
     source: null,
     file_path: null,
-    dimensions: { project: CLI, branch: event.branch, file: null },
+    dimensions: { project: CLI, branch: event.branch, files: [] },
   })
 }
 

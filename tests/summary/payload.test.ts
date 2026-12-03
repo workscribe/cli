@@ -721,3 +721,40 @@ describe('spanToPayload: which files an edit may be named by', () => {
     expect(eventRowToPayload(editOf('/repo/src/a.ts'))).not.toHaveProperty('changedPath')
   })
 })
+
+describe('eventRowToPayload: the files an event created, deleted or renamed (WOR-175)', () => {
+  it('never carries the old path of a rename, nor any file path for a delete or a rename', () => {
+    const rename = makeEvent({
+      category: 'file_rename',
+      file_path: '/repo/src/new.ts',
+      metadata: '{"from":"/repo/src/old.ts"}',
+    })
+    const deleted = makeEvent({ category: 'file_delete', file_path: '/repo/src/gone.ts', metadata: null })
+
+    const payloads = [eventRowToPayload(rename), eventRowToPayload(deleted)]
+
+    expect(JSON.stringify(payloads)).not.toContain('/repo/src')
+    expect(payloads[0]).not.toHaveProperty('filePath')
+    expect(payloads[1]).not.toHaveProperty('filePath')
+    expect(payloads[0].metadata).toEqual({})
+  })
+
+  it('keeps the path of an edit, and the action of a create, as before', () => {
+    const created = eventRowToPayload(
+      makeEvent({
+        category: 'code_edit',
+        file_path: '/repo/src/new.ts',
+        metadata: '{"linesAdded":3,"linesRemoved":0,"action":"create"}',
+      })
+    )
+
+    expect(created.filePath).toBe('/repo/src/new.ts')
+    expect(created.metadata).toEqual({ linesAdded: 3, linesRemoved: 0, action: 'create' })
+  })
+
+  it('keeps a from that is not a rename’s old path', () => {
+    expect(eventRowToPayload(makeEvent({ category: 'versioning', metadata: '{"from":"main"}' })).metadata).toEqual({
+      from: 'main',
+    })
+  })
+})

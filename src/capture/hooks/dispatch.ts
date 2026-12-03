@@ -9,6 +9,7 @@ import { PAUSE_FLAG_PATH } from '../../utils/paths'
 import { containsSecrets } from '../detect-secrets'
 import { storableAgentMessage, storableEndReason, storableIntent } from '../agent-messages'
 import { insertAlert } from '../../db/alerts'
+import { FILE_CREATE_ACTION } from '../../db/dimensions'
 import { recordAgentSessionEnding, recordAgentSessionMessage } from '../../db'
 import type { AgentSessionRef } from '../../db/agent-sessions'
 import { exitCodeOf, type HookEvent } from './event'
@@ -50,6 +51,7 @@ function handleEdit(event: Of<'edit'>, source: string | undefined, integration: 
     source,
     linesAdded: event.linesAdded,
     linesRemoved: event.linesRemoved,
+    ...(event.isNew ? { action: FILE_CREATE_ACTION } : {}),
     agentSession: agentSessionOf(event.sessionId, source),
     overlaps: integration.overlaps ?? {},
   })

@@ -3,7 +3,7 @@ import type { MigrationDatabase } from '../migration-types'
 import type { DirectoryProbe } from '../../capture/git'
 import { projectIdentity, type ProjectIdentity } from '../../capture/project-identity'
 import { withImmediateTransaction, withReadTransaction } from '../transaction'
-import { FILE_SAVE_ACTION, linkEventFile, upsertBranch, upsertFile, upsertProject } from '../dimensions'
+import { fileActionOfEvent, linkEventFile, upsertBranch, upsertFile, upsertProject } from '../dimensions'
 import { relativeInside } from '../../utils/working-directory'
 import { deleteMetaValue, getMetaValue, setMetaValue } from './store'
 import { foldersToProbe, loadProbes, saveProbe } from './directory-probes'
@@ -30,6 +30,9 @@ interface EventToLink {
   branch: string | null
   file_path: string | null
   project_id: number | null
+  /** What the event did to its file: a create, delete or rename is told by these two */
+  category: string
+  metadata: string | null
 }
 
 /** A pair's project as stored in `project_resolution`. */
@@ -152,7 +155,7 @@ function unplacedSaveIssues(
     .sort(([first], [second]) => first.localeCompare(second))
     .map(([folder, count]) => ({
       reference: folder,
-      reason: `${count} saved file${count === 1 ? '' : 's'} here, in no repo git could find`,
+      reason: `${count} file${count === 1 ? '' : 's'} here, in no repo git could find`,
     }))
 }
 
@@ -190,7 +193,7 @@ function linkEvent(db: MigrationDatabase, event: EventToLink, context: BatchCont
   // A save that can't be placed is recorded once per folder, by the first batch
   if (file === null) return
   const fileId = upsertFile(db, file.projectId, file.relativePath)
-  linkEventFile(db, { eventId: event.id, fileId, action: FILE_SAVE_ACTION })
+  linkEventFile(db, { eventId: event.id, fileId, action: fileActionOfEvent(event) })
 }
 
 /**
@@ -215,7 +218,9 @@ function finishProjects(db: MigrationDatabase): void {
 
 function runBatch(db: MigrationDatabase, afterId: number, limit: number): BatchResult {
   const events = db
-    .prepare('SELECT id, cwd, repo_name, branch, file_path, project_id FROM events WHERE id > ? ORDER BY id LIMIT ?')
+    .prepare(
+      'SELECT id, cwd, repo_name, branch, file_path, project_id, category, metadata FROM events WHERE id > ? ORDER BY id LIMIT ?'
+    )
     .all(afterId, limit) as EventToLink[]
   if (events.length === 0) {
     finishProjects(db)
@@ -238,10 +243,13 @@ export function createProjectDimensionsJob(options: ProjectDimensionsOptions): D
     name: 'project-dimensions',
     version: 1,
     description: 'Link stored events to their project, branch and file',
-    // Batches rewrite every link up to the gather mark, so only the work tables go; the probes stay, so a rerun never
-    // asks git again
+    // Batches rewrite every link of an event with a file path up to the gather mark, so those go, with the work tables;
+    // the probes stay, so a rerun never asks git again. A command's links (it has no file path to rebuild them from) stay
     prepare: (db) => {
-      db.exec('DELETE FROM event_file; DELETE FROM project_resolution;')
+      db.exec(
+        `DELETE FROM event_file WHERE event_id IN (SELECT id FROM events WHERE file_path IS NOT NULL);
+         DELETE FROM project_resolution;`
+      )
       deleteMetaValue(db, GATHER_MARK_KEY)
     },
     gather: (db, { isOverBudget }): GatherOutcome => {

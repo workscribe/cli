@@ -39,3 +39,24 @@ describe('countExcludedEvents', () => {
     expect(countExcludedEvents([session(['linting'])], buildExcludedSet(['linting'])).size).toBe(0)
   })
 })
+
+describe('the events of a deleted or renamed file (WOR-175)', () => {
+  it('are left out of the summary by default, and counted for its footer', () => {
+    const excluded = buildExcludedSet()
+
+    expect(excluded.has('file_delete')).toBe(true)
+    expect(excluded.has('file_rename')).toBe(true)
+    expect(
+      countExcludedEvents([session(['file_delete', 'file_rename', 'file_delete', 'code_edit'])], excluded)
+    ).toEqual(
+      new Map([
+        ['file_delete', 2],
+        ['file_rename', 1],
+      ])
+    )
+  })
+
+  it('can be opted in like any category', () => {
+    expect(buildExcludedSet(['file_delete']).has('file_delete')).toBe(false)
+  })
+})

@@ -3,7 +3,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { applyMigrations } from '../../src/db/migrate'
 import { MIGRATIONS } from '../../src/db/migrations'
 import { insertEventRecord, type NewEvent } from '../../src/db/event-writer'
-import type { EventDimensions, ProjectRecord } from '../../src/db/dimensions'
+import { fileActionOfEvent, type EventDimensions, type ProjectRecord } from '../../src/db/dimensions'
 
 // Migration 006 normalises stored events using the user's config — keep it off the real one
 vi.mock('../../src/config', () => ({ readConfig: vi.fn(() => ({ capture: { aiTools: true } })) }))
@@ -36,7 +36,7 @@ function event(overrides: Partial<NewEvent> = {}): NewEvent {
 }
 
 function linked(project: ProjectRecord, overrides: Partial<EventDimensions> = {}): EventDimensions {
-  return { project, branch: 'main', file: null, ...overrides }
+  return { project, branch: 'main', files: [], ...overrides }
 }
 
 const rows = (db: DatabaseSync, sql: string) => db.prepare(sql).all()
@@ -86,7 +86,7 @@ describe('insertEventRecord', () => {
       event({
         category: 'code_edit',
         file_path: '/code/api/src/index.ts',
-        dimensions: linked(API, { file: { relativePath: 'src/index.ts', action: 'save' } }),
+        dimensions: linked(API, { files: [{ relativePath: 'src/index.ts', action: 'save' }] }),
       })
     )
 
@@ -104,7 +104,7 @@ describe('insertEventRecord', () => {
 
     insertEventRecord(
       db,
-      event({ dimensions: linked(API, { file: { relativePath: 'src/index.ts', action: 'save' } }) })
+      event({ dimensions: linked(API, { files: [{ relativePath: 'src/index.ts', action: 'save' }] }) })
     )
 
     expect(rows(db, 'SELECT command, project_id FROM events')).toEqual([{ command: 'git status', project_id: null }])
@@ -117,5 +117,78 @@ describe('insertEventRecord', () => {
     insertEventRecord(db, event({ repo_name: null, branch: null, dimensions: linked(API, { project: null }) }))
 
     expect(rows(db, 'SELECT project_id, branch_id FROM events')).toEqual([{ project_id: null, branch_id: null }])
+  })
+})
+
+describe('fileActionOfEvent', () => {
+  it('is a delete or a rename by the category of its own event', () => {
+    expect(fileActionOfEvent({ category: 'file_delete', metadata: null })).toBe('delete')
+    expect(fileActionOfEvent({ category: 'file_rename', metadata: '{"from":"/code/api/a.ts"}' })).toBe('rename')
+  })
+
+  it('is a create for an edit whose metadata says so, and a save for any other edit', () => {
+    expect(fileActionOfEvent({ category: 'code_edit', metadata: '{"action":"create","linesAdded":3}' })).toBe('create')
+    expect(fileActionOfEvent({ category: 'code_edit', metadata: '{"linesAdded":3,"linesRemoved":1}' })).toBe('save')
+    expect(fileActionOfEvent({ category: 'code_edit', metadata: null })).toBe('save')
+  })
+
+  it('stays a save for an action it does not know, or metadata that is not JSON', () => {
+    expect(fileActionOfEvent({ category: 'code_edit', metadata: '{"action":"explode"}' })).toBe('save')
+    expect(fileActionOfEvent({ category: 'code_edit', metadata: 'not json' })).toBe('save')
+    expect(fileActionOfEvent({ category: 'code_edit', metadata: '{"action":null}' })).toBe('save')
+  })
+
+  it("does not read a command's own metadata as a file action", () => {
+    expect(fileActionOfEvent({ category: 'files', metadata: '{"action":"create"}' })).toBe('save')
+  })
+})
+
+describe('writing the files an event links to', () => {
+  it('links every file with its own action, creating each file once', () => {
+    const db = database()
+
+    insertEventRecord(
+      db,
+      event({
+        command: 'rm a.ts b.ts',
+        dimensions: linked(API, {
+          files: [
+            { relativePath: 'src/a.ts', action: 'delete' },
+            { relativePath: 'src/b.ts', action: 'delete' },
+            { relativePath: 'src/c.ts', action: 'rename' },
+          ],
+        }),
+      })
+    )
+
+    expect(
+      rows(
+        db,
+        `SELECT file.relative_path, event_file.action FROM event_file JOIN file ON file.id = file_id
+         ORDER BY file.relative_path`
+      )
+    ).toEqual([
+      { relative_path: 'src/a.ts', action: 'delete' },
+      { relative_path: 'src/b.ts', action: 'delete' },
+      { relative_path: 'src/c.ts', action: 'rename' },
+    ])
+  })
+
+  it('links the same file once when a command names it twice', () => {
+    const db = database()
+
+    insertEventRecord(
+      db,
+      event({
+        dimensions: linked(API, {
+          files: [
+            { relativePath: 'src/a.ts', action: 'delete' },
+            { relativePath: 'src/a.ts', action: 'rename' },
+          ],
+        }),
+      })
+    )
+
+    expect(rows(db, 'SELECT action FROM event_file')).toEqual([{ action: 'delete' }])
   })
 })

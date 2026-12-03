@@ -52,6 +52,26 @@ describe('workscribe _capture', () => {
       })
     })
 
+    it('passes the action of a file, and where a renamed file came from', async () => {
+      await makeProgram().parseAsync(
+        ['_capture', '--type', 'code_edit', '--file', 'a.ts', '--action', 'create', '--cwd', '/repo'],
+        { from: 'user' }
+      )
+      await makeProgram().parseAsync(
+        ['_capture', '--type', 'file_rename', '--file', 'b.ts', '--from', 'a.ts', '--cwd', '/repo'],
+        { from: 'user' }
+      )
+
+      expect(mockCaptureCommand).toHaveBeenNthCalledWith(
+        1,
+        expect.objectContaining({ type: 'code_edit', action: 'create' })
+      )
+      expect(mockCaptureCommand).toHaveBeenNthCalledWith(
+        2,
+        expect.objectContaining({ type: 'file_rename', file: 'b.ts', from: 'a.ts' })
+      )
+    })
+
     it('passes null for optional numeric args when omitted', async () => {
       await makeProgram().parseAsync(['_capture', '--cmd', 'ls', '--cwd', '/'], { from: 'user' })
       expect(mockCaptureCommand).toHaveBeenCalledWith({

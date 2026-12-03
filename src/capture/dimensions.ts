@@ -1,7 +1,13 @@
 import fs from 'fs'
 import path from 'path'
 import { getRepoContext, type RepoContext, type RepoNamingConfig } from './git'
-import { FILE_SAVE_ACTION, type EventDimensions, type ProjectRecord } from '../db/dimensions'
+import {
+  FILE_SAVE_ACTION,
+  type EventDimensions,
+  type FileAction,
+  type FileLink,
+  type ProjectRecord,
+} from '../db/dimensions'
 import { pathInsideRoot } from '../utils/working-directory'
 
 /** The project row a repo context stands for, null outside a repo. */
@@ -13,7 +19,7 @@ export function projectRecord(context: RepoContext): ProjectRecord | null {
 /** What an event links to, from the repo context capture already found for it. */
 export function eventDimensions(context: RepoContext): EventDimensions {
   const project = projectRecord(context)
-  return { project, branch: project === null ? null : context.branch, file: null }
+  return { project, branch: project === null ? null : context.branch, files: [] }
 }
 
 /**
@@ -31,15 +37,37 @@ function isInNestedRepo(filePath: string, relativePath: string): boolean {
 }
 
 /**
+ * The file as the repo of this context holds it: its path from the repo's root. Null when the file is outside that repo,
+ * or inside a repo of its own (a nested repo or submodule).
+ */
+export function fileLinkInRepo(context: RepoContext, filePath: string, action: FileAction): FileLink | null {
+  const relativePath = context.root === null ? null : pathInsideRoot(filePath, context.root)
+  if (relativePath === null || !context.project || isInNestedRepo(filePath, relativePath)) return null
+  return { relativePath, action }
+}
+
+export interface FileEventInput {
+  /** The repo of the folder the event was captured in */
+  context: RepoContext
+  filePath: string
+  config: RepoNamingConfig
+  /** What the event did to the file; a save when nothing says more */
+  action?: FileAction
+}
+
+/**
  * What a save links to. The project is the file's own repo, which may not be the folder the editor has open (a
  * workspace above several repos, or a nested repo or submodule inside the open one): git is asked again only then.
  * The branch is the open folder's, so it's only kept when the file is in that repo.
  */
-export function fileEventDimensions(context: RepoContext, filePath: string, config: RepoNamingConfig): EventDimensions {
-  const pathInWorkspaceRepo = context.root === null ? null : pathInsideRoot(filePath, context.root)
-  if (pathInWorkspaceRepo !== null && context.project && !isInNestedRepo(filePath, pathInWorkspaceRepo)) {
-    return { ...eventDimensions(context), file: { relativePath: pathInWorkspaceRepo, action: FILE_SAVE_ACTION } }
-  }
+export function fileEventDimensions({
+  context,
+  filePath,
+  config,
+  action = FILE_SAVE_ACTION,
+}: FileEventInput): EventDimensions {
+  const linkInWorkspaceRepo = fileLinkInRepo(context, filePath, action)
+  if (linkInWorkspaceRepo !== null) return { ...eventDimensions(context), files: [linkInWorkspaceRepo] }
   const fileContext = getRepoContext(path.dirname(filePath), config)
   const project = projectRecord(fileContext)
   if (project === null || fileContext.root === null) return eventDimensions(context)
@@ -47,6 +75,6 @@ export function fileEventDimensions(context: RepoContext, filePath: string, conf
   return {
     project,
     branch: null,
-    file: relativePath === null ? null : { relativePath, action: FILE_SAVE_ACTION },
+    files: relativePath === null ? [] : [{ relativePath, action }],
   }
 }

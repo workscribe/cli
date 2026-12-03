@@ -5,6 +5,7 @@
 import type { MigrationDatabase } from './migration-types'
 import type { NewEvent } from './event-writer'
 import { upsertAgentSession } from './agent-sessions'
+import { FILE_CREATE_ACTION, type FileAction } from './dimensions'
 import { normalizeForFilter } from '../capture/filter'
 import { mergedEditMetadata, type EditCounts } from '../capture/edit-counts'
 import { parseMetadata } from '../summary/event-metadata'
@@ -80,7 +81,7 @@ function adopt(
   db: MigrationDatabase,
   survivor: StoredEvent,
   event: NewEvent,
-  changes: { command?: string; metadata?: string | null } = {}
+  changes: { command?: string; metadata?: string | null; fileAction?: FileAction } = {}
 ): void {
   const agentSessionId = event.agentSession
     ? upsertAgentSession(db, { ...event.agentSession, cwd: event.cwd, capturedAt: event.captured_at })
@@ -97,6 +98,9 @@ function adopt(
     changes.metadata === undefined ? survivor.metadata : changes.metadata,
     survivor.id
   )
+  // The row's link said what its first event did to the file; the agent knows the file was created
+  if (changes.fileAction)
+    db.prepare('UPDATE event_file SET action = ? WHERE event_id = ?').run(changes.fileAction, survivor.id)
 }
 
 /** A person's shell row for what an agent already stored: the row gains the shell's real exit code and duration. */
@@ -171,6 +175,22 @@ function countsOf(metadata: string | null): EditCounts {
   }
 }
 
+/**
+ * What the row of the editor's save becomes when it adopts an agent's edit: the edit's counts if the save had none, and,
+ * for an edit that created the file, the create on its metadata and on its link (the save never knew).
+ */
+function adoptedChanges(save: StoredEvent, edit: NewEvent): { metadata: string | null; fileAction?: FileAction } {
+  // The save has no line counts of its own to lose; the edit's become the event's, and `lastEditAt` its time
+  const metadata = knownCounts(save.metadata)
+    ? save.metadata
+    : mergedEditMetadata(save.metadata, countsOf(edit.metadata), edit.captured_at)
+  if (parseMetadata(edit.metadata).action !== FILE_CREATE_ACTION) return { metadata }
+  return {
+    metadata: JSON.stringify({ ...parseMetadata(metadata), action: FILE_CREATE_ACTION }),
+    fileAction: FILE_CREATE_ACTION,
+  }
+}
+
 /** An agent's edit for the save it caused (stored first) or for the imported hook's copy of the same edit. */
 function mergeAgentEdit(
   db: MigrationDatabase,
@@ -186,11 +206,7 @@ function mergeAgentEdit(
     latest.agentSessionId === null &&
     isWithin(latest.capturedAt, event.captured_at, SAVE_MERGE_WINDOW_MS)
   if (isSaveOfThisEdit) {
-    // The save has no line counts of its own to lose; the edit's become the event's, and `lastEditAt` its time
-    const metadata = knownCounts(latest.metadata)
-      ? latest.metadata
-      : mergedEditMetadata(latest.metadata, countsOf(event.metadata), event.captured_at)
-    adopt(db, latest, event, { metadata })
+    adopt(db, latest, event, adoptedChanges(latest, event))
     return true
   }
   const isRecent = isWithin(editTimeOf(latest), event.captured_at, AGENT_MERGE_WINDOW_MS)

@@ -85,7 +85,7 @@ export function verifyProjectDimensions(db: MigrationDatabase, mark: GatherMark 
   const removedEvents = (mark?.events ?? 0) - keptEvents
   const notes = methodNotes(db)
   if (unlinkedSaves > 0) {
-    notes.push(`${unlinkedSaves} saved file${unlinkedSaves === 1 ? ' is' : 's are'} in no repo git could find`)
+    notes.push(`${unlinkedSaves} file${unlinkedSaves === 1 ? ' is' : 's are'} in no repo git could find`)
   }
   if (removedEvents > 0) notes.push(`${eventCount(removedEvents)} removed while the upgrade ran (undo or clear)`)
   return {

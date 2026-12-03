@@ -20,6 +20,18 @@ describe('parseClaudeHook over the recorded payloads', () => {
     }
   )
 
+  it('carries a created file to the hook event, and none of the other edits', () => {
+    const created = parseClaudeHook(read(FIXTURES, 'write-new-file.json'), 'PostToolUse')
+    const overwritten = parseClaudeHook(read(FIXTURES, 'write-overwrite-file.json'), 'PostToolUse')
+
+    expect(created).toMatchObject({ kind: 'edit', isNew: true })
+    expect(overwritten).toMatchObject({ kind: 'edit' })
+    expect(overwritten).not.toHaveProperty('isNew')
+    for (const name of ['edit.json', 'edit-replace-all.json', 'notebook-edit-replace.json']) {
+      expect(parseClaudeHook(read(FIXTURES, name), 'PostToolUse')).not.toHaveProperty('isNew')
+    }
+  })
+
   it("reads Stop and PostCompact as the agent's words, and SessionEnd as how the session ended", () => {
     expect(parseClaudeHook(read(FIXTURES, 'stop.json'), 'Stop')).toMatchObject({
       kind: 'message',

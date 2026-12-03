@@ -12,6 +12,7 @@ import { gitMovesOf, type GitMove } from '../normalize/git-move'
 import { mentionsStdinInterpreter, stdinScriptCount } from '../normalize/stdin-scripts'
 import type { AgentSessionPayload, EventPayload, SessionPayload } from '../ai/types'
 import type { AgentSessionInfo } from '../db/agent-sessions'
+import { FILE_RENAME_CATEGORY } from '../db/dimensions'
 import type { EventRow } from '../db/types'
 import type { WorkscribeConfig } from '../config'
 import type { GitCommit } from './git-commits'
@@ -90,9 +91,17 @@ function scriptsField(row: EventRow): Pick<EventPayload, 'scripts'> {
   return scripts > 0 ? { scripts } : {}
 }
 
-/** Package names stored before WOR-196 can hold shell expansions (`$(cat list.txt)` stored as two words). */
+/**
+ * What an event stores beside its category, as a payload carries it. A rename's old path is a path, and no path of a
+ * renamed or deleted file goes anywhere yet (WOR-175): it is dropped here, so no contract or prompt can have it.
+ * Package names stored before WOR-196 can hold shell expansions (`$(cat list.txt)` stored as two words).
+ */
 function metadataOf(row: EventRow): Record<string, unknown> {
   const metadata = parseMetadata(row.metadata)
+  if (row.category === FILE_RENAME_CATEGORY) {
+    const { from: _from, ...rest } = metadata
+    return rest
+  }
   if (row.category !== 'dependencies' || !Array.isArray(metadata.packages)) return metadata
   const names = metadata.packages.filter((name): name is string => typeof name === 'string')
   return { ...metadata, packages: withoutShellExpansions(names) }

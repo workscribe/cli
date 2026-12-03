@@ -71,6 +71,28 @@ describe('parseAntigravityHook: edits', () => {
     })
   })
 
+  it('marks a file written without Overwrite as new, and an overwrite as an edit', () => {
+    expect(parseAntigravityHook(read('write-new-file.json'), 'PostToolUse')).toMatchObject({ isNew: true })
+    expect(parseAntigravityHook(read('write-overwrite-file.json'), 'PostToolUse')).not.toHaveProperty('isNew')
+  })
+
+  it('marks it new for an explicit Overwrite: false, and an edit for any other value', () => {
+    const withOverwrite = (value: unknown) => {
+      const payload = JSON.parse(read('write-new-file.json')) as { toolCall: { args: Record<string, unknown> } }
+      payload.toolCall.args.Overwrite = value
+      return JSON.stringify(payload)
+    }
+
+    expect(parseAntigravityHook(withOverwrite(false), 'PostToolUse')).toMatchObject({ isNew: true })
+    expect(parseAntigravityHook(withOverwrite('true'), 'PostToolUse')).not.toHaveProperty('isNew')
+    expect(parseAntigravityHook(withOverwrite(1), 'PostToolUse')).not.toHaveProperty('isNew')
+    expect(parseAntigravityHook(withOverwrite(null), 'PostToolUse')).not.toHaveProperty('isNew')
+  })
+
+  it('never marks an edit_file as new: it never creates a file', () => {
+    expect(parseAntigravityHook(read('edit-file.json'), 'PostToolUse')).not.toHaveProperty('isNew')
+  })
+
   it('leaves the removed lines unknown for an overwrite, which does not say what it replaced', () => {
     expect(parseAntigravityHook(read('write-overwrite-file.json'), 'PostToolUse')).toMatchObject({
       kind: 'edit',

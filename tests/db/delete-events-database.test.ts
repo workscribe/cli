@@ -191,7 +191,7 @@ describe('deleting events with their ticket links', () => {
       dimensions: {
         project: { identity: 'remote:github.com/acme/api', kind: 'remote', name: 'api', root: '/repo' },
         branch: 'feat/WOR-123-x',
-        file: null,
+        files: [],
       },
       tickets: { branch: ['WOR-123'], commits: ['WOR-7'] },
     })
