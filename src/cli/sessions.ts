@@ -25,7 +25,7 @@ function createThreadGitLookup(): (thread: DayThread) => SessionGitInfo {
   const emailOf = memoize(getUserEmail)
   const othersSubjectsOf = memoize((repoPath) => getOthersSubjects(repoPath, emailOf(repoPath)))
   return (thread) => {
-    const cwd = threadRepoCwd(thread.events)
+    const cwd = threadRepoCwd(thread)
     const repoPath = cwd ? repoRootOf(cwd) : null
     if (!repoPath) return { repoPath: null, commits: [], othersSubjects: [] }
     const author = emailOf(repoPath)

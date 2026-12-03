@@ -3,7 +3,13 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import { canonicalPath } from '../../src/capture/excluded-paths'
-import { createScopeMatcher, scopeOf, type ProjectPaths } from '../../src/summary/directory-scope'
+import {
+  attributableProject,
+  createScopeMatcher,
+  projectHolding,
+  scopeOf,
+  type ProjectPaths,
+} from '../../src/summary/directory-scope'
 
 const HOME = '/Users/dev'
 const CLI = { id: 1, paths: ['/Users/dev/sandbox/workscribe/workscribe-cli'] }
@@ -311,5 +317,52 @@ describe('with real folders', () => {
     )
 
     expect(scope).toMatchObject({ kind: 'directory', projectIds: [] })
+  })
+})
+
+describe('projectHolding: the project a folder belongs to, by the paths as stored', () => {
+  it('is the project whose folder holds it, at the root and at any depth', () => {
+    expect(projectHolding('/Users/dev/sandbox/workscribe/workscribe-cli', PROJECTS, HOME)).toBe(1)
+    expect(projectHolding('/Users/dev/sandbox/workscribe/workscribe-cli/docs/x', PROJECTS, HOME)).toBe(1)
+  })
+
+  it('is none for a folder above a project, beside it or with a shared prefix', () => {
+    expect(projectHolding('/Users/dev/sandbox/workscribe', PROJECTS, HOME)).toBeNull()
+    expect(projectHolding('/Users/dev/sandbox/workscribe/docs/marketing', PROJECTS, HOME)).toBeNull()
+    expect(projectHolding('/Users/dev/sandbox/workscribe/workscribe-cli-old', PROJECTS, HOME)).toBeNull()
+  })
+
+  it('takes the deepest project, and the lower id on a tie', () => {
+    const outer = { id: 7, paths: ['/Users/dev/sandbox/workscribe'] }
+    expect(projectHolding('/Users/dev/sandbox/workscribe/workscribe-cli/src', [outer, ...PROJECTS], HOME)).toBe(1)
+    const twin = { id: 0, paths: [CLI.paths[0]] }
+    expect(projectHolding(CLI.paths[0], [CLI, twin], HOME)).toBe(0)
+  })
+
+  it('does not let a project at ~ or / hold everything below it', () => {
+    expect(projectHolding('/Users/dev/anywhere', [{ id: 9, paths: [HOME] }], HOME)).toBeNull()
+    expect(projectHolding('/anywhere', [{ id: 9, paths: ['/'] }], HOME)).toBeNull()
+  })
+})
+
+describe('attributableProject: the one project some folders lead to', () => {
+  const projectOf = (directory: string) => projectHolding(directory, PROJECTS, HOME)
+
+  it('is the project when every folder in a project leads to it, ignoring folders in none', () => {
+    expect(attributableProject(['/Users/dev/sandbox/workscribe/workscribe-cli'], projectOf)).toBe(1)
+    expect(
+      attributableProject(['/Users/dev/sandbox/workscribe/workscribe-cli/src', '/Users/dev/elsewhere'], projectOf)
+    ).toBe(1)
+  })
+
+  it('is none when two projects are named, or none is', () => {
+    expect(
+      attributableProject(
+        ['/Users/dev/sandbox/workscribe/workscribe-cli', '/Users/dev/sandbox/workscribe/workscribe-landing-page'],
+        projectOf
+      )
+    ).toBeNull()
+    expect(attributableProject(['/Users/dev/elsewhere'], projectOf)).toBeNull()
+    expect(attributableProject([], projectOf)).toBeNull()
   })
 })

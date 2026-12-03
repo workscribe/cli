@@ -11,7 +11,7 @@ export interface DayStamp {
   groupingVersion: number
   idleMs: number
   eventCount: number
-  /** `SUM(project_id × id)`: weighted by the event, so two events swapping projects still changes it */
+  /** `SUM(project × id)`, the project being the event's own or the one it was attributed to: weighted by the event, so two events swapping projects still changes it */
   linkChecksum: number
   /**
    * `SUM(project_id² × id)`, each term reduced by a prime modulus so it can't overflow. Squaring isn't linear, so changes that cancel out in
@@ -64,8 +64,8 @@ const SPREAD_MODULUS = 1_000_000_007
 export function currentDayStamp(db: MigrationDatabase, range: DayRange, basis: GroupingBasis): DayStamp {
   const row = db
     .prepare(
-      `SELECT COUNT(*) AS eventCount, COALESCE(SUM(COALESCE(project_id, 0) * id), 0) AS linkChecksum,
-              COALESCE(SUM(COALESCE(project_id, 0) * COALESCE(project_id, 0) % ${SPREAD_MODULUS}
+      `SELECT COUNT(*) AS eventCount, COALESCE(SUM(COALESCE(project_id, attributed_project_id, 0) * id), 0) AS linkChecksum,
+              COALESCE(SUM(COALESCE(project_id, attributed_project_id, 0) * COALESCE(project_id, attributed_project_id, 0) % ${SPREAD_MODULUS}
                            * (id % ${SPREAD_MODULUS}) % ${SPREAD_MODULUS}), 0) AS linkSpread,
               MAX(id) AS maxEventId
        FROM events WHERE ${IN_DAY}`

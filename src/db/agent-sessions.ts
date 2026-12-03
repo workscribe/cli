@@ -158,7 +158,7 @@ export interface AgentRecap {
   text: string
 }
 
-/** What `sessions --json` says about an agent session: never its working folder. */
+/** An agent session as read for a thread. `sessions --json` is built from it field by field, and never says where it started. */
 export interface AgentSessionInfo {
   id: number
   source: string
@@ -166,6 +166,8 @@ export interface AgentSessionInfo {
   startedAt: string
   lastSeenAt: string
   endedAt: string | null
+  /** The folder of the session's first captured event: where an agent's hook said it was (null for a session stored without one). Never in a contract. */
+  cwd: string | null
   /** The agent's latest recap; stored only with `capture.agentMessages`. Never in a contract unless asked for. */
   recap: string | null
   /** The recaps of the turns whose work these events were, oldest first — see `recapsOfEvents` */
@@ -206,7 +208,7 @@ export function getAgentSessionsOfEvents(db: MigrationDatabase, eventIds: number
   const sessions = db
     .prepare(
       `SELECT id, source, session_id AS sessionId, started_at AS startedAt, last_seen_at AS lastSeenAt,
-              ended_at AS endedAt, recap FROM agent_sessions
+              ended_at AS endedAt, cwd, recap FROM agent_sessions
        WHERE id IN (SELECT agent_session_id FROM events WHERE id IN (SELECT value FROM json_each(?)))
        ORDER BY started_at, id`
     )

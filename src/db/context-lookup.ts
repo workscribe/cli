@@ -80,16 +80,32 @@ export function findLatestFileSave(db: MigrationDatabase, filePath: string): Eve
   return latestOf([latestSaveByPath(db, filePath), latestSaveByProjectFile(db, filePath)])
 }
 
-/** The latest event of the project with this identity (`idx_events_project_time`). Null when it has none. */
-export function findLatestProjectEvent(db: MigrationDatabase, identity: string): EventPoint | null {
+/** One project column's latest event, by the index on it. */
+function latestEventBy(
+  db: MigrationDatabase,
+  column: 'project_id' | 'attributed_project_id',
+  identity: string
+): EventPoint | null {
   const row = db
     .prepare(
       `SELECT events.id, events.captured_at AS capturedAt FROM events
-       WHERE events.project_id = (SELECT id FROM project WHERE identity = ?)
+       WHERE events.${column} = (SELECT id FROM project WHERE identity = ?)
        ORDER BY events.captured_at DESC, events.id DESC LIMIT 1`
     )
     .get(identity) as EventPoint | undefined
   return row ?? null
+}
+
+/**
+ * The latest event of the project with this identity, its own (`idx_events_project_time`) or attributed to it
+ * (`idx_events_attributed_project_time`), whichever is later. Null when it has none.
+ */
+export function findLatestProjectEvent(db: MigrationDatabase, identity: string): EventPoint | null {
+  const candidates = [latestEventBy(db, 'project_id', identity), latestEventBy(db, 'attributed_project_id', identity)]
+  const found = candidates.filter((point): point is EventPoint => point !== null)
+  return (
+    found.sort((first, second) => second.capturedAt.localeCompare(first.capturedAt) || second.id - first.id)[0] ?? null
+  )
 }
 
 export function getWorkBlock(db: MigrationDatabase, blockId: number): WorkBlockRow | null {

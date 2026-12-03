@@ -1,4 +1,5 @@
 import type { EventRow } from '../db/types'
+import { projectOfEvent } from '../db/event-project'
 import { LONG_RUNNING_THRESHOLD_MS, splitByIdleGap } from './grouper'
 
 // A day's work as work blocks, project threads and activity slots (pure). A block is an idle-gap stretch of every
@@ -60,7 +61,7 @@ export function toActiveMinutes(activeSlots: number): number {
 }
 
 function projectOf(event: EventRow): number | null {
-  return event.project_id ?? null
+  return projectOfEvent(event)
 }
 
 /**

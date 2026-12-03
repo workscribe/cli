@@ -383,3 +383,28 @@ describe('the project-dimensions job', () => {
     expect(db.prepare('SELECT name FROM project_alias').all()).toEqual([{ name: 'cli' }])
   })
 })
+
+describe('the project-dimensions job: a project only an attributed event references (WOR-201)', () => {
+  it('keeps the project, instead of failing on the attributed event that still points to it', () => {
+    const db = database([{ cwd: CLI_ROOT, repo: 'cli', branch: 'main' }])
+    const projectId = Number(
+      db
+        .prepare(
+          "INSERT INTO project (identity, kind, name) VALUES ('remote:github.com/workscribe/demo', 'remote', 'demo')"
+        )
+        .run().lastInsertRowid
+    )
+    insertEvent(db, { cwd: '/s/workscribe', repo: null })
+    db.prepare("UPDATE events SET attributed_project_id = ? WHERE cwd = '/s/workscribe'").run(projectId)
+
+    const [result] = run(db, createProjectDimensionsJob({ probeDirectory: fakeProbe() })).jobs
+
+    expect(result.outcome).toBe('done')
+    expect(db.prepare('SELECT identity FROM project WHERE id = ?').get(projectId)).toEqual({
+      identity: 'remote:github.com/workscribe/demo',
+    })
+    expect(
+      db.prepare('SELECT attributed_project_id AS id FROM events WHERE attributed_project_id IS NOT NULL').all()
+    ).toEqual([{ id: projectId }])
+  })
+})

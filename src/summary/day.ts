@@ -14,6 +14,7 @@ import type { DayBlock, DayThread } from '../db/day-threads'
 import type { GitCommit } from './git-commits'
 
 const ALONGSIDE_LABEL = 'Alongside:'
+const STARTED_IN_LABEL = 'Started in:'
 const TIME_WORKED_LABEL = 'Time worked:'
 
 export interface RenderDayOptions {
@@ -65,7 +66,7 @@ function savedSummariesOf(blocks: DayBlock[]): (SavedSummary | null)[] {
 function gitCommitsFor(threads: DayThread[], saved: (SavedSummary | null)[]): (GitCommit[] | null)[] {
   const toRender = threads.filter((_thread, index) => saved[index] === null)
   const windows = toRender.map((thread) => ({
-    cwd: threadRepoCwd(thread.events),
+    cwd: threadRepoCwd(thread),
     startedAt: thread.startedAt,
     endedAt: thread.endedAt,
   }))
@@ -74,8 +75,16 @@ function gitCommitsFor(threads: DayThread[], saved: (SavedSummary | null)[]): (G
   return threads.map((thread) => commitsByThread.get(thread) ?? null)
 }
 
-function withAlongside(text: string, alongside: string[] = []): string {
-  return alongside.length === 0 ? text : `${text}\n${ALONGSIDE_LABEL} ${alongside.join(', ')}`
+/** The section with what it adds under it, told or saved alike: where its sessions started, then who worked alongside. */
+function withNotes(
+  text: string,
+  { startedIn = [], alongside = [] }: Pick<SessionPayload, 'startedIn' | 'alongside'>
+): string {
+  const lines = [
+    ...(startedIn.length === 0 ? [] : [`${STARTED_IN_LABEL} ${startedIn.join(', ')}`]),
+    ...(alongside.length === 0 ? [] : [`${ALONGSIDE_LABEL} ${alongside.join(', ')}`]),
+  ]
+  return [text, ...lines].join('\n')
 }
 
 /** The sections, each with the projects alongside it, then the time worked: `label` says whose, for a scoped view. */
@@ -85,7 +94,7 @@ export function joinDay(
   activeMinutes: number,
   label = TIME_WORKED_LABEL
 ): string {
-  const sections = summaries.map((text, index) => withAlongside(text, sessionPayloads[index].alongside))
+  const sections = summaries.map((text, index) => withNotes(text, sessionPayloads[index]))
   return [...sections, `${label} ${formatDuration(activeMinutes)}`].join('\n\n')
 }
 

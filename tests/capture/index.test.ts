@@ -871,3 +871,103 @@ describe('captureCommand — excluded folders', () => {
     expect(mockInsertEvent).toHaveBeenCalledTimes(2)
   })
 })
+
+// WOR-201: an agent's hook reports the folder its session started in, so a `cd <repo> && …` has no project of its own
+describe('captureCommand — an agent command run from a folder above its repo', () => {
+  const CONVERSATION = { source: 'claude-code', sessionId: 'conversation-1' }
+  const API = { identity: 'remote:github.com/acme/api', kind: 'remote' as const }
+  const OUTSIDE = { repoName: null, branch: null, root: null, remote: null, project: null }
+  const inApi = { repoName: 'api', branch: 'main', root: '/Users/dev/api', remote: null, project: API }
+
+  /** Git knows `/Users/dev/api` and nothing else, as with a session started in `/Users/dev`. */
+  function parentFolderWithOneRepo() {
+    mockGetRepoContext.mockImplementation((directory: string) => (directory === '/Users/dev/api' ? inApi : OUTSIDE))
+  }
+  const run = (command: string, options: Record<string, unknown> = {}) =>
+    captureCommand({ command, cwd: '/Users/dev', exitCode: 0, durationMs: 10, agentSession: CONVERSATION, ...options })
+
+  it("attributes the command to the repo it went into, and leaves the event's own links alone", () => {
+    parentFolderWithOneRepo()
+
+    run('cd /Users/dev/api && npm test')
+
+    const [event] = mockInsertEvent.mock.calls[0]
+    expect(event.attributedProject).toEqual({
+      identity: API.identity,
+      kind: 'remote',
+      name: 'api',
+      root: '/Users/dev/api',
+    })
+    expect(event).toMatchObject({ repo_name: null, branch: null, cwd: '/Users/dev' })
+    expect(event.dimensions.project).toBeNull()
+  })
+
+  it('reads the tickets its commit message names, as for any event', () => {
+    parentFolderWithOneRepo()
+    mockNormalize.mockReturnValue({ category: 'shipping', metadata: { message: 'WOR-9 tidy' } })
+
+    run('cd /Users/dev/api && git commit -m "WOR-9 tidy"')
+
+    expect(mockInsertEvent.mock.calls[0][0].tickets).toEqual({ branch: [], commits: ['WOR-9'] })
+  })
+
+  it('asks git once for a folder the command goes into more than once', () => {
+    parentFolderWithOneRepo()
+
+    run('cd /Users/dev/api && make && cd /Users/dev/api && make')
+
+    const asked = mockGetRepoContext.mock.calls.filter(([directory]) => directory === '/Users/dev/api')
+    expect(asked).toHaveLength(1)
+  })
+
+  it('does not attribute a command that names two repos', () => {
+    mockGetRepoContext.mockImplementation((directory: string) =>
+      directory === '/Users/dev/api'
+        ? inApi
+        : directory === '/Users/dev/web'
+          ? { ...inApi, project: { ...API, identity: 'remote:github.com/acme/web' } }
+          : OUTSIDE
+    )
+
+    run('cd /Users/dev/api && make && cd /Users/dev/web && make')
+
+    expect(mockInsertEvent.mock.calls[0][0].attributedProject).toBeUndefined()
+  })
+
+  it('does not attribute a command that does not change folder, or one in a folder that is no repo', () => {
+    parentFolderWithOneRepo()
+
+    run('npm test')
+    run('cd /tmp && ls')
+
+    expect(mockInsertEvent.mock.calls.map(([event]) => event.attributedProject)).toEqual([undefined, undefined])
+  })
+
+  it('never attributes an event that is not an agent’s', () => {
+    parentFolderWithOneRepo()
+
+    run('cd /Users/dev/api && npm test', { agentSession: undefined })
+
+    expect(mockInsertEvent.mock.calls[0][0].attributedProject).toBeUndefined()
+  })
+
+  it('leaves alone an event whose own folder is in a repo', () => {
+    mockGetRepoContext.mockReturnValue(inApi)
+
+    run('cd /Users/dev/api && npm test', { cwd: '/Users/dev/api' })
+
+    expect(mockInsertEvent.mock.calls[0][0].attributedProject).toBeUndefined()
+  })
+
+  it('drops the event when the folder it went into is excluded from capture', () => {
+    parentFolderWithOneRepo()
+    mockReadConfig.mockReturnValue({
+      ...BASE_CONFIG,
+      capture: { ...BASE_CONFIG.capture, excludePaths: ['/Users/dev/api'] },
+    })
+
+    run('cd /Users/dev/api && npm test')
+
+    expect(mockInsertEvent).not.toHaveBeenCalled()
+  })
+})

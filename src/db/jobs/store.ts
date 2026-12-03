@@ -108,3 +108,8 @@ export function failJob(db: MigrationDatabase, job: DataJob, error: string): voi
      ON CONFLICT (name) DO UPDATE SET status = 'failed', error = excluded.error`
   ).run({ name: job.name, version: job.version, error })
 }
+
+/** The number a `SELECT COUNT(*) AS count …` gives: what a job's verification reports. */
+export function countOf(db: MigrationDatabase, sql: string): number {
+  return (db.prepare(sql).get() as { count: number }).count
+}

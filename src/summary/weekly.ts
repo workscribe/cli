@@ -68,7 +68,7 @@ interface PayloadContext {
 /** git's commits for every thread: one `git log` per repo over the week, within one budget. */
 function commitsOfThreads(threads: DayThread[]): ReturnType<typeof lookupDayCommits> {
   const windows = threads.map((thread) => ({
-    cwd: threadRepoCwd(thread.events),
+    cwd: threadRepoCwd(thread),
     startedAt: thread.startedAt,
     endedAt: thread.endedAt,
   }))

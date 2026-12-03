@@ -76,6 +76,21 @@ Lint runs and commands that only read are left out by default: `cat`, `grep`, `f
 workscribe config set summary.includeCategories '["linting"]'
 ```
 
+### Work run from a folder above your repos
+
+A coding agent started in a folder above several repos (Claude Code in `~/sandbox/workscribe`) reports that folder for every command, so `cd workscribe-cli && npm test` would be told under a section named after the folder, and `workscribe summary` from inside `workscribe-cli/` would hide it. Workscribe reads the folder a command went into instead: a `cd <path>` or `git -C <path>` to one repo (an absolute path, or `~/…`), or an edit of a file inside one, counts as that repo's work and is told in its section, once. A command that names two repos, a `cd $DIR` or a relative `cd` it can't follow, and your own notes and docs in the parent folder stay with the parent. The section says where the session began:
+
+```markdown
+## workscribe/cli
+### main
+Claude Code (7e40d9):
+- Ran tests
+Started in: workscribe/
+Alongside: workscribe/vscode
+```
+
+Only an agent's commands are read this way; what you type in a terminal already reports the folder you ended up in. New work is attributed as it is captured. The first data command after upgrading attributes your history once, and you can see it as work moving from the parent folder's section into the repo's: a summary the agent skill saved for the parent folder's own section can lose its place if its first event moved, and falls back to the template; summaries saved for a repo are unaffected.
+
 ### Scripts and commit sizes
 
 A commit says its short hash and how much it changed when git can tell: `Committed: fix: token refresh race (385100a, 5 files, +86 −31)`. A commit git doesn't return, such as one amended or rebased away, or any commit when git isn't asked (no committer email, the time budget spent, or `workscribe context`, which never asks git), is told by its subject alone. A session's heading names its project and branches but not how long it took: the day's `Time worked:` line is the one time told. Workscribe asks git for each day's commits once per repository, within the same time budget as the commits themselves, and tells a commit it can't size, like a merge, by its subject alone. The week's commit lines carry sizes too.

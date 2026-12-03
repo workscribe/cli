@@ -194,13 +194,14 @@ function linkEvent(db: MigrationDatabase, event: EventToLink, context: BatchCont
 }
 
 /**
- * After the last batch: projects no event links to any more go, and each project takes the name of its newest event
+ * After the last batch: projects no event links to any more, or was attributed to, go, and each project takes the name of its newest event
  * stored under one of its own names — never a `git -C` event's name for another repo.
  */
 function finishProjects(db: MigrationDatabase): void {
   db.exec(`
     DELETE FROM project
     WHERE id NOT IN (SELECT project_id FROM events WHERE project_id IS NOT NULL)
+      AND id NOT IN (SELECT attributed_project_id FROM events WHERE attributed_project_id IS NOT NULL)
       AND id NOT IN (SELECT project_id FROM project_resolution WHERE project_id IS NOT NULL);
     UPDATE project SET name = COALESCE(
       (SELECT repo_name FROM events

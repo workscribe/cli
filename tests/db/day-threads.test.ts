@@ -80,6 +80,7 @@ describe('readDayThreads', () => {
         startedAt: '2026-10-28T12:09:00.000Z',
         lastSeenAt: '2026-10-28T12:09:00.000Z',
         endedAt: null,
+        cwd: '/repo',
         recap: null,
         recaps: [],
       },
@@ -182,5 +183,27 @@ describe('isReadyForThreads', () => {
     markDone(db, 'project-dimensions')
 
     expect(isReadyForThreads(db, [job('project-dimensions')])).toBe(false)
+  })
+})
+
+describe("readDayThreads: the folders of a thread's project (WOR-201)", () => {
+  it("gives each thread its project's folders, every checkout and worktree, and none for work in no project", () => {
+    const db = database()
+    const addPath = db.prepare('INSERT INTO project_path (project_id, path) VALUES (?, ?)')
+    addPath.run(CLI, '/s/cli')
+    addPath.run(CLI, '/s/cli-worktree')
+    addPath.run(SITE, '/s/landing-page')
+    insertEvent(db, { capturedAt: '2026-10-28T12:09:00.000Z', projectId: CLI })
+    insertEvent(db, { capturedAt: '2026-10-28T12:30:00.000Z', projectId: SITE })
+    insertEvent(db, { capturedAt: '2026-10-28T12:40:00.000Z', projectId: null })
+    build(db)
+
+    const [block] = readDayThreads(db, DATE)
+
+    expect(block.threads.map((thread) => thread.projectPaths)).toEqual([
+      ['/s/cli', '/s/cli-worktree'],
+      ['/s/landing-page'],
+      [],
+    ])
   })
 })
