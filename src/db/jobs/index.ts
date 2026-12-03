@@ -10,6 +10,7 @@ import { readOnlyCommandsJob } from './read-only-commands'
 import { npxFlagCommandsJob } from './npx-flag-commands'
 import { summaryDaysJob } from './summary-days'
 import { stdinScriptCommandsJob } from './stdin-script-commands'
+import { languageCommandsJob } from './language-commands'
 import { createParentDirectoryProjectsJob } from './parent-directory-projects'
 
 // Ordered list — append only. Jobs run in this order and a job only starts once every job before it is done, so a
@@ -31,5 +32,6 @@ export const JOBS: DataJob[] = [
   summaryDaysJob,
   stdinScriptCommandsJob,
   createParentDirectoryProjectsJob({ homeDir: os.homedir() }),
+  languageCommandsJob,
   dropOldSessionsJob,
 ]

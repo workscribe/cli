@@ -15,6 +15,8 @@ const FLAGS_WITH_VALUE = new Set([
   '--prefix',
   '--tag',
   '--cwd',
+  '--version',
+  '--group',
 ])
 
 export const INSTALL_WORDS = ['install', 'i', 'add']

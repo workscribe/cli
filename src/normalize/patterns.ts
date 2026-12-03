@@ -6,6 +6,9 @@ import { commitMessageOf } from './commit-message'
 import { dependencyMetadata, extractPackages, INSTALL_WORDS, REMOVE_WORDS } from './dependency-metadata'
 import { withoutGitGlobalOptions } from './git-invocation'
 import { withoutNpxBooleanFlags } from './npx-invocation'
+import { LANGUAGE_RULES } from './languages'
+import { dependencyRule, makeRule } from './rule'
+import type { Rule, RuleContext } from './rule'
 import { isReadOnlyCommand, READ_ONLY_CATEGORY, readOnlyMetadata } from './read-only'
 import { SCRIPT_SHELLS, stdinScriptInterpreters } from './stdin-scripts'
 
@@ -14,37 +17,6 @@ export interface NormalizedEvent {
   metadata: Record<string, unknown>
   /** The step that set the category, as written (or the whole command) — for capture, never stored */
   matchedStep?: string
-}
-
-/** What a rule can read besides the one-line command it matched: the step as written, and the whole command. */
-interface RuleContext {
-  /** The step with its line breaks and quoting — `-m "$(cat <<'EOF' …)"` survives here */
-  raw: string
-  /** The whole captured command, where heredoc bodies (`-F - <<EOF`) still are */
-  original: string
-}
-
-interface Rule {
-  match(cmd: string, context: RuleContext): NormalizedEvent | null
-}
-
-function makeRule(
-  pattern: RegExp,
-  category: string,
-  extract: (match: RegExpMatchArray, cmd: string, context: RuleContext) => Record<string, unknown> = () => ({})
-): Rule {
-  return {
-    match(cmd, context) {
-      const m = cmd.match(pattern)
-      if (!m) return null
-      return { category, metadata: extract(m, cmd, context) }
-    },
-  }
-}
-
-/** A package-manager rule: `tool`'s packages after one of `commandWords`, with `action: 'remove'` for removals. */
-function dependencyRule(pattern: RegExp, tool: string, commandWords: string[], action?: 'remove'): Rule {
-  return makeRule(pattern, 'dependencies', (_match, command) => dependencyMetadata(tool, command, commandWords, action))
 }
 
 // Nx targets → categories: `nx build app`, `nx run app:test`, `nx run-many -t lint`, `nx affected --target=e2e`
@@ -214,6 +186,9 @@ const BASE_RULES: Rule[] = [
   // ─── Nx (before the package-manager rules, which would read `pnpm nx` as `pnpm`) ─
   nxRule,
 
+  // ─── Language tools (before the generic mvn/gradle and python rules below) ──
+  ...LANGUAGE_RULES,
+
   // ─── Tests ────────────────────────────────────────────────────────────────
   makeRule(/^npm\s+(test|run\s+test)\b/, 'testing', () => ({ tool: 'npm' })),
   makeRule(/^yarn\s+test\b/, 'testing', () => ({ tool: 'yarn' })),
@@ -246,7 +221,6 @@ const BASE_RULES: Rule[] = [
     tool: 'bun',
     script: cmd.split(/\s+/)[2],
   })),
-  makeRule(/^python\s+.*manage\.py\s+runserver\b/, 'running', () => ({ tool: 'django' })),
 
   // ─── Infrastructure ───────────────────────────────────────────────────────
   makeRule(/^ssh\b/, 'infrastructure', (_m, cmd) => {
