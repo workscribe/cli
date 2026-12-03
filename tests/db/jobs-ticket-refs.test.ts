@@ -107,3 +107,43 @@ describe('ticket-refs', () => {
     expect(keys(dropped)).toEqual(['WOR-8'])
   })
 })
+
+describe('ticket-refs: an event attributed to a project (WOR-201)', () => {
+  function attributedCommit(db: DatabaseSync, message: string): void {
+    insertEventRecord(db, {
+      captured_at: '2026-10-28T12:00:00.000Z',
+      command: `git commit -m "${message}"`,
+      cwd: '/code',
+      exit_code: 0,
+      duration_ms: null,
+      repo_name: null,
+      branch: null,
+      category: 'shipping',
+      metadata: JSON.stringify({ message }),
+      source: 'claude-code',
+      file_path: null,
+    })
+    const projectId = Number(
+      db
+        .prepare(
+          "INSERT INTO project (identity, kind, name) VALUES ('remote:github.com/workscribe/cli', 'remote', 'cli')"
+        )
+        .run().lastInsertRowid
+    )
+    db.prepare('UPDATE events SET attributed_project_id = ?').run(projectId)
+  }
+
+  it('links the ticket its commit names, counts it as checked, and rebuilds it on a rerun', () => {
+    const db = database()
+    attributedCommit(db, 'WOR-9 run from the parent')
+
+    const [result] = run(db).jobs
+    expect(keys(db)).toEqual(['WOR-9'])
+    expect(result.verification).toMatchObject({ checked: 1, hasPassed: true })
+
+    requestTicketRelink(db, 'WOR-\\d+')
+    run(db)
+
+    expect(keys(db)).toEqual(['WOR-9'])
+  })
+})

@@ -134,6 +134,73 @@ describe('renderDay', () => {
     expect(day.summaries.join('\n')).not.toMatch(/Alongside:|Time worked:/)
   })
 
+  describe('where the sessions of a thread started (WOR-201)', () => {
+    const agentSession = (cwd: string | null) => ({
+      id: 1,
+      source: 'claude-code',
+      sessionId: 'abc123',
+      startedAt: '2026-10-28T12:09:00.000Z',
+      lastSeenAt: '2026-10-28T13:48:00.000Z',
+      endedAt: null,
+      cwd,
+      recap: null,
+      recaps: [],
+    })
+    const startedFromParent = thread(CLI_THREAD.events, {
+      ...CLI_THREAD,
+      projectPaths: ['/Users/dev/cli'],
+      agentSessions: [agentSession('/Users/dev/sandbox/workscribe')],
+    })
+    const startedInside = { ...startedFromParent, agentSessions: [agentSession('/Users/dev/cli')] }
+    const dayWith = (member: typeof CLI_THREAD, summaries: SummaryRow[] = []) => [
+      block([member, VSCODE_THREAD], { id: 5, activeSlots: 18, summaries }),
+    ]
+
+    it('says it under a told section, before who worked alongside, and only for the thread that has it', async () => {
+      const day = await renderDay({
+        date: '2026-10-28',
+        blocks: dayWith(startedFromParent),
+        config: CONFIG,
+        provider: templateProvider(),
+      })
+
+      expect(day.fullSummary).toContain('## cli\n- From the template\nStarted in: workscribe/\nAlongside: vscode')
+      expect(day.fullSummary).toContain('## vscode\n- From the template\nAlongside: cli')
+      expect(day.fullSummary).not.toContain('Started in: workscribe/\nAlongside: cli')
+    })
+
+    it('says it under a saved summary too, as Alongside is, and not in the text itself', async () => {
+      const saved = summaryRow({
+        project_id: CLI,
+        first_event_id: 1,
+        last_event_id: 5,
+        text: '## cli — 1h\n- Fixed the race',
+        source_key: 'cli|2026-10-28T12:09:00.000Z',
+      })
+
+      const day = await renderDay({
+        date: '2026-10-28',
+        blocks: dayWith(startedFromParent, [saved]),
+        config: CONFIG,
+        provider: templateProvider(),
+      })
+
+      expect(day.fullSummary).toContain('## cli — 1h\n- Fixed the race\nStarted in: workscribe/\nAlongside: vscode')
+      expect(day.summaries[0]).not.toContain('Started in:')
+    })
+
+    it('says nothing when the session started in the project', async () => {
+      const day = await renderDay({
+        date: '2026-10-28',
+        blocks: dayWith(startedInside),
+        config: CONFIG,
+        provider: templateProvider(),
+      })
+
+      expect(day.fullSummary).not.toContain('Started in:')
+    })
+  })
+
   it("counts time worked from the blocks, never the sum of the threads'", async () => {
     const second = block([thread([event(9, 300, 'cli')], { id: 20, activeSlots: 3 })], { id: 6, activeSlots: 3 })
 

@@ -115,7 +115,7 @@ async function tellPartly(thread: DayThread, events: EventRow[], options: TellPa
   const { date, block, config, provider, bounds } = options
   const trimmed = trimThreadTo(thread, events)
   const [gitCommits] = lookupDayCommits(
-    [{ cwd: threadRepoCwd(events), startedAt: trimmed.startedAt, endedAt: trimmed.endedAt }],
+    [{ cwd: threadRepoCwd(trimmed), startedAt: trimmed.startedAt, endedAt: trimmed.endedAt }],
     { budgetMs: DAY_GIT_BUDGET_MS }
   )
   const payload = {

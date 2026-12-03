@@ -1,9 +1,10 @@
 import fs from 'fs'
+import os from 'os'
 import { insertEvent, getLastEvent, mergeRecentEdit, getLastEventForCwd } from '../db'
 import { editMetadata, type EditCounts } from './edit-counts'
 import { redact } from './redact'
 import { commandHint } from './hint'
-import { getRepoContext } from './git'
+import { getRepoContext, type RepoContext } from './git'
 import { getCommitsSince, latestCommitSubject } from './git-snapshot'
 import { exitCodeAfterCommitCheck } from './commit-check'
 import { readLastAiderPrompt } from './aider'
@@ -20,7 +21,8 @@ import { PAUSE_FLAG_PATH } from '../utils/paths'
 import { loadAIToolRegistry } from '../config/registry'
 import { effectiveDirectory } from '../normalize/git-directory'
 import { readCommitMessageFile } from './commit-message-file'
-import { eventDimensions, fileEventDimensions } from './dimensions'
+import { eventDimensions, fileEventDimensions, projectRecord } from './dimensions'
+import { attributeCommand, type Attribution } from './attribution'
 import type { AgentSessionRef } from '../db/agent-sessions'
 import type { EventDimensions } from '../db/dimensions'
 import type { TicketKeys } from '../db/tickets'
@@ -56,6 +58,34 @@ function redactedHeadSubject(category: string, workDirectory: string, extraRedac
   if (category !== 'shipping') return null
   const subject = latestCommitSubject(workDirectory)
   return subject === null ? null : redact(subject, extraRedactions)
+}
+
+interface AttributionContext {
+  agentSession: AgentSessionRef | undefined
+  context: RepoContext
+  command: string
+  config: WorkscribeConfig
+}
+
+/**
+ * An agent's hook reports the folder its session started in for every command, so `cd <repo> && npm test` from a folder
+ * above the repo has no project (WOR-201). Only such an event is read by the folders its command went into; a person's
+ * shell already reports where the shell ended up.
+ */
+function attributionOf({ agentSession, context, command, config }: AttributionContext): Attribution {
+  if (!agentSession || context.project) return { kind: 'none' }
+  // Git is asked once for a folder the command goes into more than once
+  const projects = new Map<string, ReturnType<typeof projectRecord>>()
+  const projectAt = (directory: string) => {
+    if (!projects.has(directory)) projects.set(directory, projectRecord(getRepoContext(directory, config)))
+    return projects.get(directory) ?? null
+  }
+  return attributeCommand({
+    command,
+    home: os.homedir(),
+    projectAt,
+    isExcludedFolder: (directory) => isExcluded({ cwd: directory }, config.capture.excludePaths),
+  })
 }
 
 export function captureCommand(opts: {
@@ -179,6 +209,8 @@ export function captureCommand(opts: {
   // `git -C <excluded> …` run from elsewhere worked in the excluded folder
   if (workDirectory !== cwd && isExcluded({ cwd: workDirectory }, config.capture.excludePaths)) return
   const context = getRepoContext(workDirectory, config)
+  const attribution = attributionOf({ agentSession: opts.agentSession, context, command: safeCommand, config })
+  if (attribution.kind === 'excluded') return
   const { repoName, branch } = context
   const metadata: Record<string, unknown> = {
     ...withMessageFromFile(normalizedMetadata, workDirectory, config.redact.extra),
@@ -236,6 +268,7 @@ export function captureCommand(opts: {
   insertEvent({
     ...shellEvent,
     dimensions,
+    ...(attribution.kind === 'project' ? { attributedProject: attribution.project } : {}),
     tickets: ticketsOf(shellEvent, dimensions, config),
     agentSession: opts.agentSession,
     merge,

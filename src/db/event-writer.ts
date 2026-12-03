@@ -1,6 +1,6 @@
 import type { MigrationDatabase } from './migration-types'
 import { isDatabaseLocked, withImmediateTransaction } from './transaction'
-import { writeEventDimensions, type EventDimensions } from './dimensions'
+import { upsertProject, writeEventDimensions, type EventDimensions, type ProjectRecord } from './dimensions'
 import { upsertAgentSession, type AgentSessionRef } from './agent-sessions'
 import { linkEventTickets, type TicketKeys } from './tickets'
 import { mergeIntoRecentEvent } from './event-merge'
@@ -21,6 +21,8 @@ export interface NewEvent {
   file_path: string | null
   /** What the event links to. The text columns above are stored exactly as given either way */
   dimensions?: EventDimensions
+  /** The project an agent's command was attributed to, when its own folder gave none (WOR-201): stored apart from the links */
+  attributedProject?: ProjectRecord
   /** The agent conversation a hook event came from */
   agentSession?: AgentSessionRef
   /** The ticket keys it names, linked along with its project (`ticketKeysOf`) */
@@ -30,7 +32,14 @@ export interface NewEvent {
 }
 
 function insertEventRow(db: MigrationDatabase, event: NewEvent, agentSessionId: number | null = null): number {
-  const { dimensions: _dimensions, agentSession: _agentSession, tickets: _tickets, merge: _merge, ...columns } = event
+  const {
+    dimensions: _dimensions,
+    attributedProject: _attributedProject,
+    agentSession: _agentSession,
+    tickets: _tickets,
+    merge: _merge,
+    ...columns
+  } = event
   const result = db
     .prepare(
       `INSERT INTO events (captured_at, command, cwd, exit_code, duration_ms, repo_name, branch, category, metadata, source, file_path, agent_session_id)
@@ -50,6 +59,23 @@ function insertLinkedEvent(db: MigrationDatabase, event: NewEvent): void {
   const eventId = insertEventRow(db, event, agentSessionId)
   const links = event.dimensions?.project ? writeEventDimensions(db, eventId, event.dimensions) : null
   if (links && event.tickets) linkEventTickets(db, { eventId, branchId: links.branchId, keys: event.tickets })
+  if (event.attributedProject) {
+    attributeEvent(db, { eventId, project: event.attributedProject, tickets: event.tickets })
+  }
+}
+
+interface Attribution {
+  eventId: number
+  project: ProjectRecord
+  /** The ticket keys its text names */
+  tickets?: TicketKeys
+}
+
+/** Records the project an agent's command was attributed to, and the tickets its text names; its own links stay empty. */
+function attributeEvent(db: MigrationDatabase, { eventId, project, tickets }: Attribution): void {
+  const projectId = upsertProject(db, project)
+  db.prepare('UPDATE events SET attributed_project_id = ? WHERE id = ?').run(projectId, eventId)
+  if (tickets) linkEventTickets(db, { eventId, branchId: null, keys: tickets })
 }
 
 /**

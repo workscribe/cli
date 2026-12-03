@@ -64,6 +64,8 @@ export interface SessionPayload {
   activeMinutes?: number
   /** For a thread: the names of the other projects worked in its block, in block order */
   alongside?: string[]
+  /** For a thread: where its agent sessions started when that is outside its project (`workscribe/`, `~/`), so the story says where the work began */
+  startedIn?: string[]
   /** For a thread: its project's id, so the week groups projects by identity; null outside any project */
   projectId?: number | null
   events: EventPayload[]

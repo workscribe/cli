@@ -5,6 +5,7 @@ import path from 'path'
 import { isInsideFolder } from '../capture/merge-rules'
 import { canonicalPath } from '../capture/excluded-paths'
 import { memoize } from '../utils/memoize'
+import { projectOfEvent, type ProjectLinked } from '../db/event-project'
 
 /** A project and every folder it was captured in: one path per checkout or worktree, as git gave them. */
 export interface ProjectPaths {
@@ -119,8 +120,7 @@ export function scopeOf(input: ScopeInput, canonical: Canonical = memoize(canoni
  * What the matcher needs of an event: where it ran, and its project if capture or an upgrade linked one. `project_id` keeps
  * the name of the `events` column, so an `EventRow` can be given as it is.
  */
-export interface ScopedEvent {
-  project_id?: number | null
+export interface ScopedEvent extends ProjectLinked {
   cwd: string
 }
 
@@ -178,8 +178,10 @@ export function createScopeMatcher(
   // A folder with no project holds its events whatever project they were linked to
   const holdsByFolderOnly = scope.kind === 'directory' && scope.projectIds.length === 0
 
-  const isInScope = (event: ScopedEvent): boolean =>
-    event.project_id == null || holdsByFolderOnly ? holdsFolder(event.cwd) : holdsProject(event.project_id)
+  const isInScope = (event: ScopedEvent): boolean => {
+    const projectId = projectOfEvent(event)
+    return projectId === null || holdsByFolderOnly ? holdsFolder(event.cwd) : holdsProject(projectId)
+  }
 
   return {
     isInScope,
@@ -187,4 +189,23 @@ export function createScopeMatcher(
     threadIsInScope: (thread) =>
       (thread.projectId !== null && holdsProject(thread.projectId)) || thread.events.some(isInScope),
   }
+}
+
+/**
+ * The project whose folder holds `directory`, by the paths as stored (no symlink resolution, so a job that never reads the
+ * disk can use it): the deepest folder, the lower id on a tie, and a project at `~` or `/` holds nothing in particular.
+ */
+export function projectHolding(directory: string, projects: ProjectPaths[], home: string): number | null {
+  const sameSpelling: Canonical = (target) => path.normalize(target)
+  const input: ScopeInput = { directory, home, projects, eventFolders: () => [] }
+  return innermostHolding(sameSpelling(directory), input, sameSpelling)?.projectId ?? null
+}
+
+/** The one project folders lead to: folders in no project are ignored; none for no project, or for more than one. */
+export function attributableProject(
+  directories: string[],
+  projectOf: (directory: string) => number | null
+): number | null {
+  const projectIds = new Set(directories.flatMap((directory) => projectOf(directory) ?? []))
+  return projectIds.size === 1 ? ([...projectIds][0] ?? null) : null
 }

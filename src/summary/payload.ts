@@ -18,6 +18,7 @@ import type { GitCommit } from './git-commits'
 import type { DayBlock, DayThread } from '../db/day-threads'
 import { minutesBetween } from '../sessions/grouper'
 import { toActiveMinutes } from '../sessions/blocks'
+import { isInsideFolder } from '../capture/merge-rules'
 import { UNKNOWN_LOCATION } from './heading'
 
 /** What sessionLocation needs to name a session that isn't in a git repo. */
@@ -159,13 +160,27 @@ export function mostFrequentCwd(work: Pick<WorkEvents, 'events'>): string | null
   return mostFrequentCwdOf(work.events)
 }
 
+/** What `threadRepoCwd` reads of a thread: its events, and the folders of its project (none for work in no project). */
+export interface ThreadFolders {
+  events: EventRow[]
+  projectPaths?: string[]
+}
+
 /**
- * A directory inside a thread's repo, for git lookups: the most-used one among its events captured inside a repo,
- * else its most-used one. It doesn't match `repo_name` against a name — a project's name can differ from the text
- * its events were stored under. (Agents often run `cd repo && …` from a parent folder, so the most-used folder
- * overall can miss the repo.)
+ * A directory inside a thread's repo, for git lookups. For a project's thread, the most-used folder among its events that is
+ * inside one of the project's folders, else the most-used among the events its own folder gave the project (a symlinked
+ * spelling, or a repo moved since), else a folder of the project: an agent run from a folder above the repo keeps that
+ * folder for events attributed to the repo (WOR-201), and git must be asked in the repo. Without a project's folders, the
+ * most-used one among its events captured inside a repo, else its most-used one. It doesn't match `repo_name` against a
+ * name — a project's name can differ from the text its events were stored under. (Agents often run `cd repo && …` from a
+ * parent folder, so the most-used folder overall can miss the repo.)
  */
-export function threadRepoCwd(events: EventRow[]): string | null {
+export function threadRepoCwd({ events, projectPaths = [] }: ThreadFolders): string | null {
+  if (projectPaths.length > 0) {
+    const inside = events.filter((event) => projectPaths.some((root) => isInsideFolder(event.cwd, root)))
+    const ownFolders = events.filter((event) => event.project_id != null)
+    return mostFrequentCwdOf(inside) ?? mostFrequentCwdOf(ownFolders) ?? projectPaths[0]
+  }
   return mostFrequentCwdOf(events.filter((event) => event.repo_name !== null)) ?? mostFrequentCwdOf(events)
 }
 
@@ -258,6 +273,32 @@ function toAgentSessionPayloads(sessions: AgentSessionInfo[], context: LocationC
   }))
 }
 
+const HOME_FOLDER_LABEL = '~/'
+
+/** A folder as a story names it: its own name, or `~/` for the home folder. */
+function folderLabel(folder: string, homeDir: string): string {
+  if (folder === homeDir) return HOME_FOLDER_LABEL
+  if (folder === path.parse(folder).root) return folder
+  return `${path.basename(folder)}/`
+}
+
+/**
+ * Where the agent sessions of a thread started, when that is outside the thread's project (WOR-201): an agent run from a
+ * folder above the repo has its work attributed to the repo, and the story says where the session began. A session with
+ * no folder says nothing, and neither does work in no project, which is already named by its folder.
+ */
+export function startedInOf(
+  agentSessions: Pick<AgentSessionInfo, 'cwd'>[],
+  projectPaths: string[],
+  homeDir: string
+): string[] {
+  if (projectPaths.length === 0) return []
+  const outside = agentSessions.flatMap(({ cwd }) =>
+    cwd !== null && path.isAbsolute(cwd) && !projectPaths.some((root) => isInsideFolder(cwd, root)) ? [cwd] : []
+  )
+  return [...new Set(outside.map((folder) => folderLabel(folder, homeDir)))]
+}
+
 /** A stretch of work as the template tells it: the thread `context` answers with, or a thread of the day. */
 export interface PayloadSpan extends WorkEvents {
   startedAt: string
@@ -292,10 +333,16 @@ export function threadToPayload(
   options: SessionPayloadOptions = {}
 ): SessionPayload {
   const durationMinutes = minutesBetween(thread.startedAt, thread.endedAt)
+  const startedIn = startedInOf(
+    thread.agentSessions,
+    thread.projectPaths,
+    (options.context ?? DEFAULT_LOCATION_CONTEXT).homeDir
+  )
   return {
     ...spanToPayload({ ...thread, durationMinutes }, block.date, { ...options, agentSessions: thread.agentSessions }),
     activeMinutes: toActiveMinutes(thread.activeSlots),
     projectId: thread.projectId,
+    ...(startedIn.length > 0 ? { startedIn } : {}),
     alongside: block.threads
       .filter((other) => other.id !== thread.id)
       .map((other) => sessionLocation(other, options.context) ?? UNKNOWN_LOCATION),

@@ -21,6 +21,19 @@ export function loadProjectPaths(db: MigrationDatabase): ProjectPaths[] {
   return [...byProject].map(([id, paths]) => ({ id, paths }))
 }
 
+/** The folders of these projects, by project: a moved repo and each worktree are further folders of one project. */
+export function getProjectPaths(db: MigrationDatabase, projectIds: number[]): Map<number, string[]> {
+  const rows = db
+    .prepare(
+      `SELECT project_id AS projectId, path FROM project_path
+       WHERE project_id IN (SELECT value FROM json_each(?)) ORDER BY project_id, path`
+    )
+    .all(JSON.stringify(projectIds)) as unknown as ProjectPathRow[]
+  const byProject = new Map<number, string[]>()
+  for (const { projectId, path } of rows) byProject.set(projectId, [...(byProject.get(projectId) ?? []), path])
+  return byProject
+}
+
 /**
  * Every folder an event was stored in, once. A scan, since no index leads with `cwd`: asked only for a directory no
  * project settles, and the distinct folders are few.

@@ -4,7 +4,8 @@ import { getRepoContext, type RepoContext, type RepoNamingConfig } from './git'
 import { FILE_SAVE_ACTION, type EventDimensions, type ProjectRecord } from '../db/dimensions'
 import { pathInsideRoot } from '../utils/working-directory'
 
-function projectRecord(context: RepoContext): ProjectRecord | null {
+/** The project row a repo context stands for, null outside a repo. */
+export function projectRecord(context: RepoContext): ProjectRecord | null {
   if (!context.project) return null
   return { ...context.project, name: context.repoName, root: context.root }
 }

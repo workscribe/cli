@@ -10,11 +10,14 @@ import {
   sessionBranch,
   spanToPayload,
   sessionLocation,
+  startedInOf,
   threadRepoCwd,
+  threadToPayload,
   type PayloadSpan,
 } from '../../src/summary/payload'
 import { eventToJson } from '../../src/summary/contract/build'
 import type { EventRow } from '../../src/db/types'
+import { block, thread } from './contract/fixtures'
 
 function makeEvent(overrides: Partial<EventRow> = {}): EventRow {
   return {
@@ -417,17 +420,113 @@ describe('threadRepoCwd', () => {
       makeEvent({ repo_name: 'movies', cwd: '/Users/dev/movies' }),
     ]
 
-    expect(threadRepoCwd(events)).toBe('/Users/dev/movies')
+    expect(threadRepoCwd({ events })).toBe('/Users/dev/movies')
   })
 
   it('falls back to the most-used directory when no event was captured inside a repo', () => {
     const events = [makeEvent({ repo_name: null, cwd: '/tmp/scripts' }), makeEvent({ repo_name: null, cwd: '/tmp' })]
 
-    expect(threadRepoCwd(events)).toBe('/tmp/scripts')
+    expect(threadRepoCwd({ events })).toBe('/tmp/scripts')
   })
 
   it('is null for no events', () => {
-    expect(threadRepoCwd([])).toBeNull()
+    expect(threadRepoCwd({ events: [] })).toBeNull()
+  })
+
+  describe("with the folders of the thread's project (WOR-201)", () => {
+    const projectPaths = ['/Users/dev/sandbox/workscribe/workscribe-cli']
+
+    it('takes the most-used folder inside the project, though more events ran from the folder above it', () => {
+      const events = [
+        makeEvent({ cwd: '/Users/dev/sandbox/workscribe' }),
+        makeEvent({ cwd: '/Users/dev/sandbox/workscribe' }),
+        makeEvent({ cwd: '/Users/dev/sandbox/workscribe/workscribe-cli/src' }),
+      ]
+
+      expect(threadRepoCwd({ events, projectPaths })).toBe('/Users/dev/sandbox/workscribe/workscribe-cli/src')
+    })
+
+    it('takes a folder of the project when every event ran from the folder above it', () => {
+      const events = [makeEvent({ repo_name: null, cwd: '/Users/dev/sandbox/workscribe' })]
+
+      expect(threadRepoCwd({ events, projectPaths })).toBe('/Users/dev/sandbox/workscribe/workscribe-cli')
+    })
+
+    it("takes the folder of an event the project's own folder gave, when no event ran inside a stored folder", () => {
+      // A symlinked spelling, or a repo moved since: the stored folders no longer match, but git was asked there then
+      const events = [
+        makeEvent({ project_id: 4, cwd: '/private/tmp/workscribe-cli' }),
+        makeEvent({ project_id: null, attributed_project_id: 4, cwd: '/Users/dev/sandbox/workscribe' }),
+        makeEvent({ project_id: null, attributed_project_id: 4, cwd: '/Users/dev/sandbox/workscribe' }),
+      ]
+
+      expect(threadRepoCwd({ events, projectPaths })).toBe('/private/tmp/workscribe-cli')
+    })
+
+    it('is not fooled by a folder that only shares the start of the name', () => {
+      const events = [makeEvent({ cwd: '/Users/dev/sandbox/workscribe/workscribe-cli-old' })]
+
+      expect(threadRepoCwd({ events, projectPaths })).toBe('/Users/dev/sandbox/workscribe/workscribe-cli')
+    })
+  })
+})
+
+describe('startedInOf: where the agent sessions of a thread started (WOR-201)', () => {
+  const HOME = '/Users/dev'
+  const projectPaths = ['/Users/dev/sandbox/workscribe/workscribe-cli']
+  const session = (cwd: string | null) => ({ cwd })
+
+  it('names the folder a session started in when that is outside the project', () => {
+    expect(startedInOf([session('/Users/dev/sandbox/workscribe')], projectPaths, HOME)).toEqual(['workscribe/'])
+  })
+
+  it('says nothing for a session that started in the project, at its root or below it', () => {
+    expect(startedInOf([session(projectPaths[0]), session(`${projectPaths[0]}/src`)], projectPaths, HOME)).toEqual([])
+  })
+
+  it('names the home folder as ~/ and the root as /', () => {
+    expect(startedInOf([session(HOME), session('/')], projectPaths, HOME)).toEqual(['~/', '/'])
+  })
+
+  it('names each folder once, in the order the sessions came', () => {
+    const sessions = [session('/Users/dev/b'), session('/Users/dev/a'), session('/Users/dev/b')]
+
+    expect(startedInOf(sessions, projectPaths, HOME)).toEqual(['b/', 'a/'])
+  })
+
+  it('says nothing for a session with no folder, or for work in no project', () => {
+    expect(startedInOf([session(null)], projectPaths, HOME)).toEqual([])
+    expect(startedInOf([session('/Users/dev/sandbox/workscribe')], [], HOME)).toEqual([])
+  })
+})
+
+describe('threadToPayload: where its sessions started', () => {
+  const projectPaths = ['/Users/dev/workscribe-cli']
+  const agentSession = (cwd: string | null) => ({
+    id: 1,
+    source: 'claude-code',
+    sessionId: 's',
+    startedAt: '2026-08-17T09:00:00.000Z',
+    lastSeenAt: '2026-08-17T09:30:00.000Z',
+    endedAt: null,
+    cwd,
+    recap: null,
+    recaps: [],
+  })
+  const payloadFor = (cwd: string | null) =>
+    threadToPayload(
+      thread([makeEvent({ cwd: '/Users/dev' })], { projectPaths, agentSessions: [agentSession(cwd)] }),
+      block([]),
+      { context: { projects: {}, homeDir: '/Users/dev' } }
+    )
+
+  it('says where the session started when that is outside the project', () => {
+    expect(payloadFor('/Users/dev/workscribe').startedIn).toEqual(['workscribe/'])
+  })
+
+  it('says nothing when it started in the project, or in no known folder', () => {
+    expect(payloadFor('/Users/dev/workscribe-cli').startedIn).toBeUndefined()
+    expect(payloadFor(null).startedIn).toBeUndefined()
   })
 })
 

@@ -35,6 +35,7 @@ export function thread(events: EventRow[], overrides: Partial<DayThread> = {}): 
     projectId: 4,
     key: 'api|2026-10-25T09:00:00.000Z',
     repoName: 'api',
+    projectPaths: [],
     startedAt: '2026-10-25T09:00:00.000Z',
     endedAt: '2026-10-25T10:00:00.000Z',
     eventCount: events.length,

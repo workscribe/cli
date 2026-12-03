@@ -188,6 +188,21 @@ describe('workscribe sessions --json', () => {
     vi.mocked(getOthersSubjects).mockReturnValue([])
   })
 
+  it("names the project's folder as repoPath for work an agent ran from a folder above it (WOR-201)", async () => {
+    const fromParent = thread([row({ id: 40, cwd: '/Users/dev', repo_name: null, attributed_project_id: 4 })], {
+      id: 7,
+      projectId: 4,
+      repoName: 'cli',
+      projectPaths: ['/Users/dev/sandbox/workscribe-cli'],
+      key: 'cli|2026-10-28T12:09:00.000Z',
+    })
+    vi.mocked(readDayThreads).mockReturnValue([block([fromParent])])
+
+    await makeProgram().parseAsync(['sessions', '--json', '--date', '2026-10-28'], { from: 'user' })
+
+    expect(printedJson().sessions[0].repoPath).toBe('/Users/dev/sandbox/workscribe-cli')
+  })
+
   it('prints version 2: a session per thread, each naming the others alongside, and the block', async () => {
     await makeProgram().parseAsync(['sessions', '--json', '--date', '2026-10-28'], { from: 'user' })
 
