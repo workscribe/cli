@@ -1,5 +1,26 @@
 # Changelog
 
+## [4.0.0](https://github.com/workscribe/cli/compare/v3.7.0...v4.0.0) (2026-12-03)
+
+### ⚠ BREAKING CHANGES
+
+* **summary:** run inside a project, export writes that project's
+day to workscribe-<date>-<project>.md instead of
+workscribe-<date>.md, and week tells only that project. A script that
+reads the old file name or wants the whole week needs --all or
+--output.
+
+Closes WOR-199
+
+### Features
+
+* **capture:** record files created, deleted and renamed ([2acd59e](https://github.com/workscribe/cli/commit/2acd59e46f5db5306939eeb87ec7f1289fb3a0f7))
+* **skill:** cover the whole day, and tell users when their skill is old ([d43ec67](https://github.com/workscribe/cli/commit/d43ec6794f5bf00ef41331a824a77ffb903b09f6))
+* **summary:** attribute work run from a parent folder to its repo ([08c7e22](https://github.com/workscribe/cli/commit/08c7e22d712b62a5f05c04edc22497b73fe29132))
+* **summary:** resolve the current directory to a scope of projects ([a39e591](https://github.com/workscribe/cli/commit/a39e5917ce1e44569566f3c231d247a5cd3ebd09))
+* **summary:** scope week and export; --project posts only that project ([828d270](https://github.com/workscribe/cli/commit/828d270a334589602af170627e407652ea31cbe1))
+* **summary:** show the current directory's work, --all and --project ([062ec6e](https://github.com/workscribe/cli/commit/062ec6e4dc799f2b109bf3e5a91c548d4b7002f7))
+
 ## [3.7.0](https://github.com/workscribe/cli/compare/v3.6.0...v3.7.0) (2026-11-30)
 
 ### Features

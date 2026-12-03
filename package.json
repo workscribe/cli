@@ -1,6 +1,6 @@
 {
   "name": "@workscribe/cli",
-  "version": "3.7.0",
+  "version": "4.0.0",
   "description": "Passive developer work journal — automatic terminal activity summaries",
   "homepage": "https://workscribe.co",
   "repository": {
