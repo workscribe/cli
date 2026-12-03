@@ -9,7 +9,8 @@ import type { NormalizedEvent } from '../../normalize/patterns'
 // capture reads it, and moves only when that gives another category: it never moves a row to `other` or to an AI session
 // (a user who turned AI tools off must not get sessions from an old command), and never touches another category, the
 // stored command or the exit code. Like the other jobs that read the rules, it reads the machine's own profiles too, so
-// a rerun of capture and the job agree. Grouping doesn't read `category`, so threads don't need rebuilding. Bump the
+// a rerun of capture and the job agree. That also means any candidate row that now reads differently moves, whatever
+// changed its category (an older rule, a profile), not only the language rules. Grouping doesn't read `category`, so threads don't need rebuilding. Bump the
 // version when the language rules change.
 
 const JOB_NAME = 'language-commands'

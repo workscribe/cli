@@ -3,15 +3,15 @@ import type { Rule } from '../rule'
 import { fixedRule, subcommandRule } from './helpers'
 
 export const RUST_RULES: Rule[] = [
-  fixedRule(/^cargo\s+update\b/, 'dependencies', { tool: 'cargo' }),
-  fixedRule(/^rustup\s+(?:update|target\s+add|component\s+add|toolchain\s+install)\b/, 'dependencies', {
+  fixedRule(/^cargo\s+update(?![\w-])/, 'dependencies', { tool: 'cargo' }),
+  fixedRule(/^rustup\s+(?:update|target\s+add|component\s+add|toolchain\s+install)(?![\w-])/, 'dependencies', {
     tool: 'rustup',
   }),
-  subcommandRule(/^cargo\s+(check|doc)\b/, 'building', 'cargo'),
-  fixedRule(/^cross\s+build\b/, 'building', { tool: 'cross' }),
-  fixedRule(/^cross\s+test\b/, 'testing', { tool: 'cross' }),
-  fixedRule(/^cargo\s+run\b/, 'running', { tool: 'cargo', subcommand: 'run' }),
-  fixedRule(/^cargo\s+clippy\b/, 'linting', { tool: 'clippy' }),
-  fixedRule(/^(?:cargo\s+fmt|rustfmt)\b/, 'linting', { tool: 'rustfmt' }),
-  fixedRule(/^cargo\s+clean\b/, 'files', { tool: 'cargo', subcommand: 'clean' }),
+  subcommandRule(/^cargo\s+(check|doc)(?![\w-])/, 'building', 'cargo'),
+  fixedRule(/^cross\s+build(?![\w-])/, 'building', { tool: 'cross' }),
+  fixedRule(/^cross\s+test(?![\w-])/, 'testing', { tool: 'cross' }),
+  fixedRule(/^cargo\s+run(?![\w-])/, 'running', { tool: 'cargo', subcommand: 'run' }),
+  fixedRule(/^cargo\s+clippy(?![\w-])/, 'linting', { tool: 'clippy' }),
+  fixedRule(/^(?:cargo\s+fmt|rustfmt)(?![\w-])/, 'linting', { tool: 'rustfmt' }),
+  fixedRule(/^cargo\s+clean(?![\w-])/, 'files', { tool: 'cargo', subcommand: 'clean' }),
 ]

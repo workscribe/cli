@@ -1,4 +1,4 @@
-// What a classification rule is, and the two builders the rule lists share (`patterns.ts`, `language-rules.ts`).
+// What a classification rule is, and the two builders the rule lists share (`patterns.ts` and `languages/`).
 // Pure. `NormalizedEvent` is imported as a type only, so this module and `patterns.ts` have no runtime cycle.
 import type { NormalizedEvent } from './patterns'
 import { dependencyMetadata } from './dependency-metadata'
@@ -22,9 +22,9 @@ export function makeRule(
 ): Rule {
   return {
     match(cmd, context) {
-      const m = cmd.match(pattern)
-      if (!m) return null
-      return { category, metadata: extract(m, cmd, context) }
+      const matched = cmd.match(pattern)
+      if (!matched) return null
+      return { category, metadata: extract(matched, cmd, context) }
     },
   }
 }

@@ -25,6 +25,8 @@ export function subcommandRule(pattern: RegExp, category: string, tool: string, 
 interface ExplicitDependencyOptions {
   action?: 'remove'
   subcommand?: string
+  /** Option and value pairs to ignore when reading package names, for a flag whose value `extractPackages` can't know */
+  ignoredOptions?: RegExp
 }
 
 /**
@@ -35,10 +37,11 @@ export function explicitDependencyRule(
   pattern: RegExp,
   tool: string,
   commandWords: string[],
-  { action, subcommand }: ExplicitDependencyOptions = {}
+  { action, subcommand, ignoredOptions }: ExplicitDependencyOptions = {}
 ): Rule {
   return makeRule(pattern, 'dependencies', (_match, command) => {
-    const packages = FILE_INPUT_FLAGS.test(command) ? [] : extractPackages(command, commandWords)
+    const named = ignoredOptions ? command.replace(ignoredOptions, '') : command
+    const packages = FILE_INPUT_FLAGS.test(command) ? [] : extractPackages(named, commandWords)
     return {
       tool,
       ...(subcommand ? { subcommand } : {}),

@@ -3,21 +3,21 @@ import type { Rule } from '../rule'
 import { explicitDependencyRule, fixedRule, subcommandRule } from './helpers'
 
 export const PHP_RULES: Rule[] = [
-  fixedRule(/^composer\s+(?:install|update)\b/, 'dependencies', { tool: 'composer' }),
-  explicitDependencyRule(/^composer\s+require\b/, 'composer', ['require']),
-  explicitDependencyRule(/^composer\s+remove\b/, 'composer', ['remove'], { action: 'remove' }),
-  fixedRule(/^composer\s+dump-autoload\b/, 'building', { tool: 'composer' }),
+  fixedRule(/^composer\s+(?:install|update)(?![\w-])/, 'dependencies', { tool: 'composer' }),
+  explicitDependencyRule(/^composer\s+require(?![\w-])/, 'composer', ['require']),
+  explicitDependencyRule(/^composer\s+remove(?![\w-])/, 'composer', ['remove'], { action: 'remove' }),
+  fixedRule(/^composer\s+dump-autoload(?![\w-])/, 'building', { tool: 'composer' }),
 
-  subcommandRule(/^php\s+artisan\s+(migrate(?::\w+)?|db:seed)\b/, 'building', 'artisan'),
-  fixedRule(/^php\s+artisan\s+make:\w+\b/, 'building', { tool: 'artisan', subcommand: 'make' }),
-  fixedRule(/^php\s+artisan\s+test\b/, 'testing', { tool: 'artisan' }),
-  fixedRule(/^pest\b/, 'testing', { tool: 'pest' }),
-  subcommandRule(/^php\s+artisan\s+(serve|tinker|queue:work)\b/, 'running', 'artisan'),
-  fixedRule(/^php\s+-S\b/, 'running', { tool: 'php' }),
+  subcommandRule(/^php\s+artisan\s+(migrate(?::\w+)?|db:seed)(?![\w-])/, 'building', 'artisan'),
+  fixedRule(/^php\s+artisan\s+make:\w+(?![\w-])/, 'building', { tool: 'artisan', subcommand: 'make' }),
+  fixedRule(/^php\s+artisan\s+test(?![\w-])/, 'testing', { tool: 'artisan' }),
+  fixedRule(/^pest(?![\w-])/, 'testing', { tool: 'pest' }),
+  subcommandRule(/^php\s+artisan\s+(serve|tinker|queue:work)(?![\w-])/, 'running', 'artisan'),
+  fixedRule(/^php\s+-S(?![\w-])/, 'running', { tool: 'php' }),
 
-  fixedRule(/^phpcs\b/, 'linting', { tool: 'phpcs' }),
-  fixedRule(/^phpcbf\b/, 'linting', { tool: 'phpcbf' }),
-  fixedRule(/^phpstan\b/, 'linting', { tool: 'phpstan' }),
-  fixedRule(/^psalm\b/, 'linting', { tool: 'psalm' }),
-  fixedRule(/^pint\b/, 'linting', { tool: 'pint' }),
+  fixedRule(/^phpcs(?![\w-])/, 'linting', { tool: 'phpcs' }),
+  fixedRule(/^phpcbf(?![\w-])/, 'linting', { tool: 'phpcbf' }),
+  fixedRule(/^phpstan(?![\w-])/, 'linting', { tool: 'phpstan' }),
+  fixedRule(/^psalm(?![\w-])/, 'linting', { tool: 'psalm' }),
+  fixedRule(/^pint(?![\w-])/, 'linting', { tool: 'pint' }),
 ]

@@ -8,6 +8,7 @@ import { getJobRow } from '../../src/db/jobs/store'
 import { languageCommandsJob } from '../../src/db/jobs/language-commands'
 import { dropOldSessionsJob } from '../../src/db/jobs/drop-old-sessions'
 import { normalizeCommand } from '../../src/normalize/patterns'
+import { PROFILE_RULES } from '../normalize/language-rule-table'
 
 // The job reads commands the way capture does, which reads the user's config and profiles
 vi.mock('../../src/config', () => ({ readConfig: vi.fn(() => ({ capture: { aiTools: true } })) }))
@@ -71,6 +72,18 @@ describe('language-commands job', () => {
     runJob(db)
 
     expect(row(db, event).category).toBe(expected)
+  })
+
+  // The job looks only at rows whose command contains a tool word: a language rule whose tool is missing from that
+  // list would classify new commands and silently skip the stored ones
+  it.each(Object.entries(PROFILE_RULES))('reaches every %s command a language rule classifies', (_language, rows) => {
+    const db = database()
+    const events = rows.map(([command]) => insert(db, { command, category: 'other' }))
+
+    runJob(db)
+
+    const moved = events.map((event) => row(db, event).category)
+    expect(moved).toEqual(rows.map(([, category]) => category))
   })
 
   it('stores what a new capture would, so capture and the job agree', () => {
