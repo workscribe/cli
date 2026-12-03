@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { reportedExitCode } from '../../src/normalize/exit-evidence'
+import { isExitOfEveryStep, reportedExitCode } from '../../src/normalize/exit-evidence'
 
 // Real tools and one that doesn't exist: the answer must come from the shape of the command, never from the tool
 const TOOLS = [
@@ -187,5 +187,35 @@ describe('reportedExitCode', () => {
 
   it('does not take a file named after the tool for the tool', () => {
     expect(reported('ls vitest.config.ts && npm test | tail', 'testing', 0, 'vitest')).toBeNull()
+  })
+})
+
+describe('isExitOfEveryStep: whether a 0 for the line says every step worked (WOR-175)', () => {
+  it.each([
+    'rm a.ts',
+    'rm a.ts && rm b.ts',
+    'cd /repo && git rm a.ts && git mv b.ts c.ts',
+    'rm "a;b.ts"',
+    "git commit -m 'done | really' && git push",
+    'rm a.ts # tidy',
+  ])('is true for %s', (command) => {
+    expect(isExitOfEveryStep(command)).toBe(true)
+  })
+
+  it.each([
+    ['an || fallback, which exits 0 when the first failed', 'rm missing.ts || echo failed'],
+    ['a ; list, whose exit is the last command’s', 'rm a.ts; echo done'],
+    ['a guard that may skip the rm', '[ -e a.ts ] || rm a.ts'],
+    ['an if', 'if [ -f a.ts ]; then rm a.ts; fi'],
+    ['a pipe, whose exit is the last stage’s', 'rm a.ts | tail'],
+    ['a background job', 'rm a.ts &'],
+    ['a negation', '! rm a.ts'],
+    ['a group', '(rm a.ts)'],
+    ['a command substitution', 'rm $(cat list.txt)'],
+    ['a second line', 'rm a.ts\necho done'],
+    ['a wrapper that reorders what runs', 'xargs rm < list.txt'],
+    ['a for loop', 'for f in a b; do rm $f; done'],
+  ])('is false for %s', (_why, command) => {
+    expect(isExitOfEveryStep(command)).toBe(false)
   })
 })

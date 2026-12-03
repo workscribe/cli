@@ -500,7 +500,7 @@ describe('captureCommand — project links', () => {
     expect(mockInsertEvent).toHaveBeenCalledWith(
       expect.objectContaining({
         repo_name: 'api',
-        dimensions: { project: { ...API_PROJECT, name: 'api', root: '/repo' }, branch: 'main', file: null },
+        dimensions: { project: { ...API_PROJECT, name: 'api', root: '/repo' }, branch: 'main', files: [] },
       })
     )
   })
@@ -586,7 +586,7 @@ describe('captureCommand — project links', () => {
       expect.objectContaining({
         repo_name: 'api',
         file_path: '/repo/src/a.ts',
-        dimensions: expect.objectContaining({ file: { relativePath: 'src/a.ts', action: 'save' } }),
+        dimensions: expect.objectContaining({ files: [{ relativePath: 'src/a.ts', action: 'save' }] }),
       })
     )
   })
@@ -969,5 +969,234 @@ describe('captureCommand — an agent command run from a folder above its repo',
     run('cd /Users/dev/api && npm test')
 
     expect(mockInsertEvent).not.toHaveBeenCalled()
+  })
+})
+
+// WOR-175: a file the editor or an agent created, deleted or renamed, told apart from an edit
+describe('captureCommand — created, deleted and renamed files', () => {
+  const inRepo = {
+    repoName: 'api',
+    branch: 'main',
+    root: '/repo',
+    remote: null,
+    project: { identity: 'remote:h/api', kind: 'remote' },
+  }
+  const capture = (options: Record<string, unknown>) =>
+    captureCommand({ cwd: '/repo', exitCode: null, durationMs: null, file: '/repo/src/a.ts', ...options })
+  const stored = () => mockInsertEvent.mock.calls[0][0]
+
+  beforeEach(() => {
+    mockGetRepoContext.mockReturnValue(inRepo)
+  })
+
+  it('stores a created file as an edit whose link and metadata say it was created', () => {
+    capture({ type: 'code_edit', action: 'create', source: 'vscode', linesAdded: 4, linesRemoved: 0 })
+
+    expect(stored()).toMatchObject({ category: 'code_edit', file_path: '/repo/src/a.ts' })
+    expect(JSON.parse(stored().metadata)).toEqual({ linesAdded: 4, linesRemoved: 0, action: 'create' })
+    expect(stored().dimensions.files).toEqual([{ relativePath: 'src/a.ts', action: 'create' }])
+  })
+
+  it('never merges a create into an earlier edit of the same path', () => {
+    capture({ type: 'code_edit', action: 'create', source: 'vscode' })
+
+    expect(mockMergeRecentEdit).not.toHaveBeenCalled()
+    expect(mockInsertEvent).toHaveBeenCalledOnce()
+  })
+
+  it('keeps an action nobody can tell as an edit: the link a save, no action in the metadata, still merged', () => {
+    capture({ type: 'code_edit', action: 'explode', source: 'vscode', linesAdded: 1, linesRemoved: 1 })
+
+    expect(mockMergeRecentEdit).toHaveBeenCalledOnce()
+    expect(JSON.parse(stored().metadata)).toEqual({ linesAdded: 1, linesRemoved: 1 })
+    expect(stored().dimensions.files).toEqual([{ relativePath: 'src/a.ts', action: 'save' }])
+  })
+
+  it('stores a delete as an event of its own category, linked as a delete, and never merged', () => {
+    capture({ type: 'file_delete', source: 'vscode' })
+
+    expect(mockMergeRecentEdit).not.toHaveBeenCalled()
+    expect(stored()).toMatchObject({ category: 'file_delete', file_path: '/repo/src/a.ts', metadata: null })
+    expect(stored().dimensions.files).toEqual([{ relativePath: 'src/a.ts', action: 'delete' }])
+  })
+
+  it('stores a rename under its new path, with the old one in its metadata, linked as a rename', () => {
+    capture({ type: 'file_rename', file: '/repo/src/b.ts', from: '/repo/src/a.ts', source: 'vscode' })
+
+    expect(stored()).toMatchObject({ category: 'file_rename', file_path: '/repo/src/b.ts' })
+    expect(JSON.parse(stored().metadata)).toEqual({ from: '/repo/src/a.ts' })
+    expect(stored().dimensions.files).toEqual([{ relativePath: 'src/b.ts', action: 'rename' }])
+  })
+
+  it('stores nothing for a delete or a rename that names no file', () => {
+    capture({ type: 'file_delete', file: undefined })
+    capture({ type: 'file_rename', file: undefined, from: '/repo/src/a.ts' })
+
+    expect(mockInsertEvent).not.toHaveBeenCalled()
+  })
+
+  it('drops a rename whose old path, or whose new one, is in an excluded folder', () => {
+    mockReadConfig.mockReturnValue({
+      ...BASE_CONFIG,
+      capture: { ...BASE_CONFIG.capture, excludePaths: ['/repo/secret'] },
+    })
+
+    capture({ type: 'file_rename', file: '/repo/src/b.ts', from: '/repo/secret/a.ts' })
+    capture({ type: 'file_rename', file: '/repo/secret/b.ts', from: '/repo/src/a.ts' })
+    capture({ type: 'file_delete', file: '/repo/secret/a.ts' })
+
+    expect(mockInsertEvent).not.toHaveBeenCalled()
+  })
+
+  it('records an agent’s create with its conversation, as it does an agent’s edit', () => {
+    capture({
+      type: 'code_edit',
+      action: 'create',
+      source: 'claude-code',
+      agentSession: { source: 'claude-code', sessionId: 's1' },
+      overlaps: {},
+    })
+
+    expect(stored()).toMatchObject({ source: 'claude-code', agentSession: { sessionId: 's1' } })
+    expect(stored().dimensions.files).toEqual([{ relativePath: 'src/a.ts', action: 'create' }])
+  })
+})
+
+// WOR-175: the files a command deleted or renamed are linked to the command's own event, when its exit says it worked
+describe('captureCommand — files a command deleted or renamed', () => {
+  const inRepo = {
+    repoName: 'api',
+    branch: 'main',
+    root: '/repo',
+    remote: null,
+    project: { identity: 'remote:h/api', kind: 'remote' },
+  }
+  const run = (command: string, options: Record<string, unknown> = {}) =>
+    captureCommand({ command, cwd: '/repo', exitCode: 0, durationMs: 10, ...options })
+  const linked = () => mockInsertEvent.mock.calls[0][0].dimensions.files
+
+  beforeEach(() => {
+    mockGetRepoContext.mockReturnValue(inRepo)
+    mockNormalize.mockReturnValue({ category: 'files', metadata: {} })
+  })
+
+  it('links a deleted file to the command, as a delete, and leaves the event as it was', () => {
+    run('rm src/a.ts')
+
+    expect(linked()).toEqual([{ relativePath: 'src/a.ts', action: 'delete' }])
+    expect(mockInsertEvent).toHaveBeenCalledOnce()
+    expect(mockInsertEvent.mock.calls[0][0]).toMatchObject({
+      category: 'files',
+      command: 'rm src/a.ts',
+      file_path: null,
+    })
+  })
+
+  it('links every file a command deleted, and a renamed file under its new name', () => {
+    run('rm a.ts b.ts')
+    run('git mv old.ts new.ts')
+
+    expect(mockInsertEvent.mock.calls[0][0].dimensions.files).toEqual([
+      { relativePath: 'a.ts', action: 'delete' },
+      { relativePath: 'b.ts', action: 'delete' },
+    ])
+    expect(mockInsertEvent.mock.calls[1][0].dimensions.files).toEqual([{ relativePath: 'new.ts', action: 'rename' }])
+  })
+
+  it('links an agent’s command the same way, with its conversation', () => {
+    run('rm a.ts', { source: 'claude-code', agentSession: { source: 'claude-code', sessionId: 's1' }, overlaps: {} })
+
+    expect(linked()).toEqual([{ relativePath: 'a.ts', action: 'delete' }])
+    expect(mockInsertEvent.mock.calls[0][0]).toMatchObject({ source: 'claude-code', agentSession: { sessionId: 's1' } })
+  })
+
+  it('links nothing when the command failed, or its exit is not known', () => {
+    run('rm a.ts', { exitCode: 1 })
+    run('rm a.ts', { exitCode: null })
+
+    expect(mockInsertEvent.mock.calls.map(([event]) => event.dimensions.files)).toEqual([[], []])
+  })
+
+  it('links nothing for what a command cannot show', () => {
+    run('rm -f a.ts')
+    run('touch a.ts')
+    run('cp a.ts b.ts')
+    run('mv a.ts dir/')
+
+    expect(mockInsertEvent.mock.calls.map(([event]) => event.dimensions.files)).toEqual([[], [], [], []])
+  })
+
+  it('links nothing for a file outside the repo of the command, or in a repo of its own inside it', () => {
+    mockFs.existsSync.mockImplementation((target: string) => target === '/repo/vendor/lib/.git')
+
+    run('rm /elsewhere/a.ts')
+    run('rm vendor/lib/a.ts')
+
+    expect(mockInsertEvent.mock.calls.map(([event]) => event.dimensions.files)).toEqual([[], []])
+  })
+
+  it('links nothing for a command that ran outside any repo', () => {
+    mockGetRepoContext.mockReturnValue({ repoName: null, branch: null, root: null, remote: null, project: null })
+
+    run('rm a.ts')
+
+    expect(mockInsertEvent.mock.calls[0][0].dimensions.files).toEqual([])
+  })
+
+  it('does not link a path in an excluded folder, though the command is still stored', () => {
+    mockReadConfig.mockReturnValue({
+      ...BASE_CONFIG,
+      capture: { ...BASE_CONFIG.capture, excludePaths: ['/repo/secret'] },
+    })
+
+    run('rm a.ts secret/b.ts')
+
+    // The command's own event is kept, as it was; only the file in the excluded folder is not linked
+    expect(linked()).toEqual([{ relativePath: 'a.ts', action: 'delete' }])
+  })
+})
+
+// WOR-175: a 0 for the whole line is only a delete's when every step worked
+describe('captureCommand — what a compound command’s exit says of its files', () => {
+  const inRepo = {
+    repoName: 'api',
+    branch: 'main',
+    root: '/repo',
+    remote: null,
+    project: { identity: 'remote:h/api', kind: 'remote' },
+  }
+  const linkedBy = (command: string) => {
+    mockInsertEvent.mockClear()
+    captureCommand({ command, cwd: '/repo', exitCode: 0, durationMs: 10 })
+    return mockInsertEvent.mock.calls[0][0].dimensions.files
+  }
+
+  beforeEach(() => {
+    mockGetRepoContext.mockReturnValue(inRepo)
+    mockNormalize.mockReturnValue({ category: 'files', metadata: {} })
+  })
+
+  it('links every file of a chain joined by &&, which exits 0 only when all of it worked', () => {
+    expect(linkedBy('rm a.ts && git mv b.ts c.ts')).toEqual([
+      { relativePath: 'a.ts', action: 'delete' },
+      { relativePath: 'c.ts', action: 'rename' },
+    ])
+  })
+
+  it.each([
+    'rm missing.ts || echo failed',
+    'rm a.ts; echo done',
+    '[ -e a.ts ] || rm a.ts',
+    'if [ -f a.ts ]; then rm a.ts; fi',
+    'rm a.ts | tail',
+    'rm a.ts &',
+  ])('links nothing for %s: the 0 may be another command’s, or the rm may never have run', (command) => {
+    expect(linkedBy(command)).toEqual([])
+  })
+
+  it('links at most 50 files of one command, so a huge rm does not slow capture', () => {
+    const files = Array.from({ length: 80 }, (_unused, index) => `f${index}.ts`)
+
+    expect(linkedBy(`rm ${files.join(' ')}`)).toHaveLength(50)
   })
 })

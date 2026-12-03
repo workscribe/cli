@@ -2,6 +2,7 @@ import path from 'path'
 import type { MigrationDatabase } from './migration-types'
 import type { SummaryRow } from './summary-store'
 import { relativeInside, resolvedPath } from '../utils/working-directory'
+import { FILE_CREATE_ACTION, FILE_SAVE_ACTION } from './dimensions'
 
 // What `context` looks up on the thread path: the event to answer from, the block it's in, and what's stored about
 // that block. `node:sqlite`-free, so tests run it on an in-memory database.
@@ -51,15 +52,15 @@ function projectFilesAt(db: MigrationDatabase, filePath: string): { projectId: n
 }
 
 /**
- * The latest save linked to the file through its project's file — so a save stored under another path to the same
- * file (a symlink) still counts. A project spans every clone and worktree of its repo, so a save only counts when its
+ * The latest save (or creation, which wrote the file, but never a delete or rename) linked to the file through its
+ * project's file — so a save stored under another path to the same file (a symlink) still counts. A project spans every clone and worktree of its repo, so a save only counts when its
  * stored path is the same file on disk: `README.md` saved in another worktree is another file.
  */
 function latestSaveByProjectFile(db: MigrationDatabase, filePath: string): EventPoint | null {
   const savesOfFile = db.prepare(
     `SELECT events.id, events.captured_at AS capturedAt, events.file_path AS filePath FROM file
      JOIN event_file ON event_file.file_id = file.id JOIN events ON events.id = event_file.event_id
-     WHERE file.project_id = ? AND file.relative_path = ?
+     WHERE file.project_id = ? AND file.relative_path = ? AND event_file.action IN ('${FILE_SAVE_ACTION}', '${FILE_CREATE_ACTION}')
      ORDER BY events.captured_at DESC, events.id DESC LIMIT ${PROJECT_FILE_SAVES_SCANNED}`
   )
   const fileOnDisk = resolvedPath(filePath)

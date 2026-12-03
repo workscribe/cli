@@ -528,9 +528,9 @@ Commit = {
 
 Event = {
   capturedAt: string
-  category: string                 // testing, building, shipping, dependencies, ai_session, other, …
+  category: string                 // testing, building, shipping, dependencies, ai_session, file_delete, file_rename, other, …
   metadata: Record<string, unknown> // structured fields the normaliser extracted (tool, packages, message, …); on
-                                   // code_edit: linesAdded, linesRemoved (null when unknown), lastEditAt
+                                   // code_edit: linesAdded, linesRemoved (null when unknown), lastEditAt, action (create, for a new file)
                                    // intent: what the agent said the command is for (Claude Code's description).
                                    // Only with skill.includeAgentMessages and capture.agentMessages both on
   hint?: string                    // only on unclassified ("other") events: redacted, ≤120-char command prefix

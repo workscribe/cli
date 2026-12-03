@@ -141,3 +141,38 @@ describe('context-lookup', () => {
     expect(getAnchoredSummariesInBlock(db, [4, 5, 6]).map((row) => row.text)).toEqual(['in the block'])
   })
 })
+
+describe('findLatestFileSave: what counts as a save (WOR-175)', () => {
+  /** An event linked to the project's `README.md` with the action given, stored under its absolute path. */
+  function linkedAction(db: DatabaseSync, capturedAt: string, action: string, category = 'code_edit'): number {
+    const event = db
+      .prepare(
+        `INSERT INTO events (captured_at, command, cwd, category, file_path, project_id)
+         VALUES (?, 'x', '/code/cli', ?, '/code/cli/README.md', 1) RETURNING id`
+      )
+      .get(capturedAt, category) as { id: number }
+    db.exec("INSERT OR IGNORE INTO file (project_id, relative_path) VALUES (1, 'README.md')")
+    db.prepare('INSERT INTO event_file (event_id, file_id, action) VALUES (?, 1, ?)').run(event.id, action)
+    return event.id
+  }
+
+  it('is not moved by a later delete or rename of the file, which saved nothing', () => {
+    const db = database()
+    const save = linkedAction(db, '2026-10-28T09:00:00.000Z', 'save')
+    linkedAction(db, '2026-10-28T11:00:00.000Z', 'delete', 'file_delete')
+    linkedAction(db, '2026-10-28T12:00:00.000Z', 'rename', 'file_rename')
+
+    expect(findLatestFileSave(db, '/code/cli/README.md')).toEqual({ id: save, capturedAt: '2026-10-28T09:00:00.000Z' })
+  })
+
+  it('counts a create, which wrote the file', () => {
+    const db = database()
+    linkedAction(db, '2026-10-28T09:00:00.000Z', 'save')
+    const created = linkedAction(db, '2026-10-28T10:00:00.000Z', 'create')
+
+    expect(findLatestFileSave(db, '/code/cli/README.md')).toEqual({
+      id: created,
+      capturedAt: '2026-10-28T10:00:00.000Z',
+    })
+  })
+})

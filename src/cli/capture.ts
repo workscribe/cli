@@ -19,7 +19,9 @@ export function registerCapture(program: Command): void {
     .option('--git-before <sha>', 'git HEAD SHA before this command ran')
     .option('--type <type>', 'event type override — skips normalization (IDE integrations)')
     .option('--source <source>', 'event source identifier (e.g. vscode, neovim, jupyter)')
-    .option('--file <path>', 'file path for code_edit events')
+    .option('--file <path>', 'file path for code_edit, file_delete and file_rename events')
+    .option('--action <action>', 'what a code_edit did to its file: create (anything else is an edit)')
+    .option('--from <path>', 'where a renamed file was before (file_rename events)')
     // Optional values, and unknown options ignored (a negative count reads as one), so a count sent without a value,
     // a bad one or a flag from a newer integration counts as unknown instead of failing the capture
     .option('--lines-added [count]', 'lines a code_edit added')
@@ -45,6 +47,8 @@ export function registerCapture(program: Command): void {
           source: opts.source ?? undefined,
           type: opts.type ?? undefined,
           file: opts.file ?? undefined,
+          action: opts.action ?? undefined,
+          from: opts.from ?? undefined,
           linesAdded: parseLineCount(opts.linesAdded),
           linesRemoved: parseLineCount(opts.linesRemoved),
         })

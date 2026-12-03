@@ -39,12 +39,21 @@ function commandEvent(args: Payload, context: ToolContext): HookEvent | null {
   return { kind: 'command', command, cwd: context.cwd, outcome, durationMs: null, sessionId: context.sessionId }
 }
 
+/**
+ * `write_file` sends `Overwrite: true` when it replaces a file and leaves it out when it creates one (measured on 1.5.0,
+ * one run of each). Only an absent or false `Overwrite` says new; any other value stays an edit.
+ */
+function createsFile(tool: string, args: Payload): boolean {
+  return tool === WRITE_TOOL && (args.Overwrite === undefined || args.Overwrite === false)
+}
+
 function editEvent(tool: string, args: Payload, context: ToolContext): HookEvent | null {
   // A failed edit changed nothing
   const file = stringOf(args.Path)
   if (!file || context.failed) return null
   const counts = tool === WRITE_TOOL ? writeCounts(args) : replacementCounts(args)
-  return { kind: 'edit', file, cwd: context.cwd, ...counts, sessionId: context.sessionId }
+  const isNew = createsFile(tool, args)
+  return { kind: 'edit', file, cwd: context.cwd, ...counts, sessionId: context.sessionId, ...(isNew ? { isNew } : {}) }
 }
 
 function workspaceOf(payload: Payload): string | null {

@@ -1,13 +1,38 @@
+import { parseMetadata } from '../summary/event-metadata'
 import type { MigrationDatabase } from './migration-types'
 import type { ProjectKind } from '../capture/project-identity'
 
 // The project, branch and file rows events link to (migration 008). Insert-or-ignore throughout, so capture and the
 // backfill job can both write them, in any order, any number of times. `node:sqlite`-free, so tests run it in memory.
 
-/** What an event did to a file. An editor save is the one file action captured today. */
-export type FileAction = 'save'
+/**
+ * What an event did to a file (`event_file.action`, free text). A save is an edit of a file that is there; `create`, `delete`
+ * and `rename` (WOR-175) say what happened to the file itself, and an action nobody can tell stays a save.
+ */
+export type FileAction = 'save' | 'create' | 'delete' | 'rename'
 
-export const FILE_SAVE_ACTION: FileAction = 'save'
+export const FILE_SAVE_ACTION = 'save' as const satisfies FileAction
+export const FILE_CREATE_ACTION = 'create' as const satisfies FileAction
+export const FILE_DELETE_ACTION = 'delete' as const satisfies FileAction
+export const FILE_RENAME_ACTION = 'rename' as const satisfies FileAction
+
+/** The category of an edit, which is also what an agent's new file is. */
+const CODE_EDIT_CATEGORY = 'code_edit'
+
+/** The categories of the events that delete or rename a file: events of their own, so no summary tells them as an edit. */
+export const FILE_DELETE_CATEGORY = 'file_delete'
+export const FILE_RENAME_CATEGORY = 'file_rename'
+
+/**
+ * The action of the file an event links to, from the event alone: a delete or rename by its category, a create by the
+ * `action` its metadata names, anything else a save. What a rebuild of the links uses, so it never turns one into a save.
+ */
+export function fileActionOfEvent({ category, metadata }: { category: string; metadata: string | null }): FileAction {
+  if (category === FILE_DELETE_CATEGORY) return FILE_DELETE_ACTION
+  if (category === FILE_RENAME_CATEGORY) return FILE_RENAME_ACTION
+  const isCreate = category === CODE_EDIT_CATEGORY && parseMetadata(metadata).action === FILE_CREATE_ACTION
+  return isCreate ? FILE_CREATE_ACTION : FILE_SAVE_ACTION
+}
 
 export interface ProjectRecord {
   identity: string
@@ -23,8 +48,14 @@ export interface EventDimensions {
   project: ProjectRecord | null
   /** The event's branch, when it's a branch of `project` */
   branch: string | null
-  /** The file the event was about, relative to the project's root */
-  file: { relativePath: string; action: FileAction } | null
+  /** The files the event was about, relative to the project's root: one for an edit, several for a command */
+  files: FileLink[]
+}
+
+/** A file an event links to, and what the event did to it. */
+export interface FileLink {
+  relativePath: string
+  action: FileAction
 }
 
 /** The project's id, creating it if needed, and records the name and root it was seen under. */
@@ -88,9 +119,9 @@ export function writeEventDimensions(
   const projectId = upsertProject(db, dimensions.project)
   const branchId = dimensions.branch === null ? null : upsertBranch(db, projectId, dimensions.branch)
   db.prepare('UPDATE events SET project_id = ?, branch_id = ? WHERE id = ?').run(projectId, branchId, eventId)
-  if (dimensions.file !== null) {
-    const fileId = upsertFile(db, projectId, dimensions.file.relativePath)
-    linkEventFile(db, { eventId, fileId, action: dimensions.file.action })
+  for (const file of dimensions.files) {
+    const fileId = upsertFile(db, projectId, file.relativePath)
+    linkEventFile(db, { eventId, fileId, action: file.action })
   }
   return { projectId, branchId }
 }

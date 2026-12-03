@@ -121,3 +121,17 @@ export function reportedExitCode({ command, category, exitCode, tool = null }: E
   if (run.indexes.length === 0) return exitCode
   return run.indexes.some((index) => isExitFromAnotherCommand(steps, index, run.tool)) ? null : exitCode
 }
+
+// A `|` or `;` or a new line joins commands whose exit is not each one's; a lone `&` runs one in the background
+const NOT_AND_CHAIN = /[|;\n!]|(?<!&)&(?!&)/
+
+/**
+ * Whether a 0 for the whole line says every step of it ran and worked: one plain command, or commands joined only by
+ * `&&`, which stops at the first failure. `rm a || echo failed`, `rm a; echo done`, `rm a | tail`, `rm a &`, an `if` or a
+ * group exit 0 whether or not the `rm` did. Pure.
+ */
+export function isExitOfEveryStep(command: string): boolean {
+  const unquoted = maskQuotedText(stripComments(stripHeredocBodies(command))).trim()
+  if (UNREAD_SHAPE.test(unquoted) || NOT_AND_CHAIN.test(unquoted)) return false
+  return unquoted.split(AND).every((step) => !startsWithUnreadCommand(step.trim()))
+}

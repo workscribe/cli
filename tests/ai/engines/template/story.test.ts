@@ -157,6 +157,16 @@ describe('storyLines — who did the work', () => {
     expect(storyLines(session([save]))).toEqual(['- Edited files'])
   })
 
+  it('still says a session of saves and deletes edited files: a delete is not a command it ran (WOR-175)', () => {
+    const save = { ...event('code_edit'), source: 'vscode' }
+
+    expect(storyLines(session([save, event('file_delete'), event('file_rename')]))).toEqual(['- Edited files'])
+  })
+
+  it('names no file for a delete or a rename: they are not told yet', () => {
+    expect(storyLines(session([event('file_delete'), event('file_rename')])).join('\n')).not.toMatch(/\.ts|\.tsx/)
+  })
+
   it('names the files each doer changed, with their lines, under that doer', () => {
     const saved = {
       ...event('code_edit', { linesAdded: 200, linesRemoved: 40 }),
@@ -624,5 +634,17 @@ describe("storyLines: each turn's recap", () => {
 
     expect(withRecap).toEqual(['### feature/auth', `${LABEL}:`, '- Claude Code: Checked it'])
     expect(without[0]).toBe('- Claude Code: Check the plan')
+  })
+})
+
+describe('storyLines: a deleted or renamed file opted in with includeCategories (WOR-175)', () => {
+  it('adds nothing to what the story tells: no file, no path, no line of its own', () => {
+    const withoutThem = storyLines(session([event('testing')]))
+    const withThem = storyLines(session([event('file_delete'), event('file_rename'), event('testing')]), [
+      'file_delete',
+      'file_rename',
+    ])
+
+    expect(withThem).toEqual(withoutThem)
   })
 })

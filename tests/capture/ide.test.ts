@@ -24,6 +24,11 @@ describe('IDE_EVENT_TYPES', () => {
     expect(IDE_EVENT_TYPES.has('task_run')).toBe(true)
   })
 
+  it('includes the events of a deleted or renamed file', () => {
+    expect(IDE_EVENT_TYPES.has('file_delete')).toBe(true)
+    expect(IDE_EVENT_TYPES.has('file_rename')).toBe(true)
+  })
+
   it('does not include shell categories', () => {
     expect(IDE_EVENT_TYPES.has('building')).toBe(false)
     expect(IDE_EVENT_TYPES.has('testing')).toBe(false)

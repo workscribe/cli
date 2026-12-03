@@ -190,7 +190,7 @@ describe('where a merged event is credited', () => {
     name: root.split('/').pop() ?? root,
     root,
   })
-  const linked = (root: string, branch: string) => ({ project: project(root), branch, file: null })
+  const linked = (root: string, branch: string) => ({ project: project(root), branch, files: [] })
 
   it('keeps the first row’s folder, project and branch when the agent reports the workspace', () => {
     const db = database()
@@ -408,5 +408,58 @@ describe('two connections to one database', () => {
 
     expect(rows(first)).toHaveLength(1)
     expect(rows(first)[0]).toMatchObject({ source: 'copilot-vscode', exit_code: 0 })
+  })
+})
+
+describe('an agent create and the save it caused (WOR-175)', () => {
+  const save = (overrides: Partial<NewEvent> = {}) =>
+    editEvent({ source: 'vscode', metadata: null, merge: SAVE_MERGE, captured_at: secondsAfter(0.15), ...overrides })
+  const agentCreate = (overrides: Partial<NewEvent> = {}) =>
+    editEvent({
+      source: 'copilot-vscode',
+      agentSession: COPILOT,
+      merge: COPILOT_EDIT,
+      metadata: '{"linesAdded":4,"linesRemoved":0,"action":"create"}',
+      ...overrides,
+    })
+
+  const linkActions = (db: DatabaseSync) =>
+    (db.prepare('SELECT action FROM event_file').all() as { action: string }[]).map((row) => row.action)
+
+  const dimensions = {
+    project: { identity: 'remote:h/app', kind: 'remote' as const, name: 'app', root: WORKSPACE },
+    branch: 'main',
+    files: [{ relativePath: 'a.ts', action: 'save' as const }],
+  }
+
+  it('save first: the one event is a create, in its metadata and on its link', () => {
+    const db = database()
+    insertEventRecord(db, save({ captured_at: T0, dimensions }))
+    insertEventRecord(db, agentCreate({ captured_at: secondsAfter(0.15) }))
+
+    expect(rows(db)).toHaveLength(1)
+    expect(JSON.parse(rows(db)[0].metadata ?? '')).toMatchObject({ action: 'create', linesAdded: 4 })
+    expect(linkActions(db)).toEqual(['create'])
+  })
+
+  it('create first: the save is part of the create, which stays one', () => {
+    const db = database()
+    insertEventRecord(
+      db,
+      agentCreate({ dimensions: { ...dimensions, files: [{ relativePath: 'a.ts', action: 'create' }] } })
+    )
+    insertEventRecord(db, save())
+
+    expect(rows(db)).toHaveLength(1)
+    expect(JSON.parse(rows(db)[0].metadata ?? '')).toMatchObject({ action: 'create' })
+    expect(linkActions(db)).toEqual(['create'])
+  })
+
+  it('leaves an ordinary agent edit adopting a save as a save', () => {
+    const db = database()
+    insertEventRecord(db, save({ captured_at: T0, dimensions }))
+    insertEventRecord(db, editEvent({ source: 'copilot-vscode', agentSession: COPILOT, merge: COPILOT_EDIT }))
+
+    expect(linkActions(db)).toEqual(['save'])
   })
 })

@@ -1,6 +1,7 @@
 // The one edit shape: how many lines an edit added and removed — never the text. Pure, so capture and the database's
 // merge share it without I/O.
 import { parseMetadata } from '../summary/event-metadata'
+import type { FILE_CREATE_ACTION } from '../db/dimensions'
 
 /** An edit's line counts; null when the sender couldn't tell (an older extension, a Write over an unknown file). */
 export interface EditCounts {
@@ -32,8 +33,12 @@ export function parseLineCount(value: unknown): number | null {
 }
 
 /** A new `code_edit`'s metadata: both counts, null when unknown, so every edit has the same shape. */
-export function editMetadata(counts: EditCounts): string {
-  return JSON.stringify({ linesAdded: counts.linesAdded, linesRemoved: counts.linesRemoved })
+export function editMetadata(counts: EditCounts, action?: typeof FILE_CREATE_ACTION): string {
+  return JSON.stringify({
+    linesAdded: counts.linesAdded,
+    linesRemoved: counts.linesRemoved,
+    ...(action === undefined ? {} : { action }),
+  })
 }
 
 function storedCount(value: unknown): number | null {

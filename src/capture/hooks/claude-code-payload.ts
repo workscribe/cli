@@ -7,7 +7,11 @@ import type { AgentMessageKind } from '../../db/agent-sessions'
 import type { HookEvent, Outcome } from './event'
 
 /** The edit tools the hook matches. 2.1.319 has no MultiEdit, so its shape isn't pinned by a fixture. */
-export const EDIT_TOOLS = ['Edit', 'Write', 'MultiEdit', 'NotebookEdit'] as const
+/** The tool that writes a whole file: it creates one that is not there, so its response says which */
+const WRITE_TOOL = 'Write'
+/** What a Write's response says (`tool_response.type`) when it made the file, as opposed to `update` */
+const WRITE_CREATED_TYPE = 'create'
+export const EDIT_TOOLS = ['Edit', WRITE_TOOL, 'MultiEdit', 'NotebookEdit'] as const
 
 /** The session events Workscribe hooks, besides tool events and UserPromptSubmit. */
 export const SESSION_EVENTS = ['Stop', 'PostCompact', 'SessionEnd'] as const
@@ -22,6 +26,8 @@ export interface AgentEdit extends EditCounts {
   cwd: string
   /** The agent conversation the edit was made in. Null if not sent */
   sessionId: string | null
+  /** A Write whose response says it created the file; absent for every other edit */
+  isNew?: boolean
 }
 
 export interface AgentSessionEvent {
@@ -68,7 +74,7 @@ function addKnown(total: number | null, count: number | null): number | null {
 /** Write: a new file's lines are all added; an overwrite with no patch doesn't say what it replaced. */
 function writeCounts(input: Payload, response: Payload | null): EditCounts {
   const linesAdded = optionalLineCount(input.content)
-  return { linesAdded, linesRemoved: response?.type === 'create' ? 0 : null }
+  return { linesAdded, linesRemoved: response?.type === WRITE_CREATED_TYPE ? 0 : null }
 }
 
 /** NotebookEdit: the cell's old and new source, which the response carries. */
@@ -84,7 +90,7 @@ function countsOf(tool: string, input: Payload, response: Payload | null): EditC
   if (tool === 'NotebookEdit') return notebookCounts(response)
   const fromPatch = patchCounts(response)
   if (fromPatch) return fromPatch
-  if (tool === 'Write') return writeCounts(input, response)
+  if (tool === WRITE_TOOL) return writeCounts(input, response)
   if (tool === 'MultiEdit') return replacementCounts((Array.isArray(input.edits) ? input.edits : []).map(editOf))
   return replacementCounts([input])
 }
@@ -110,8 +116,10 @@ export function parseEditPayload(raw: string): AgentEdit | null {
   const file = stringOf(input?.file_path) ?? stringOf(input?.notebook_path)
   const cwd = stringOf(payload.cwd)
   if (!input || !file || !cwd) return null
-  const counts = countsOf(payload.tool_name, input, asRecord(payload.tool_response))
-  return { file, cwd, ...counts, sessionId: sessionIdOf(payload) }
+  const response = asRecord(payload.tool_response)
+  const counts = countsOf(payload.tool_name, input, response)
+  const isNew = payload.tool_name === WRITE_TOOL && response?.type === WRITE_CREATED_TYPE
+  return { file, cwd, ...counts, sessionId: sessionIdOf(payload), ...(isNew ? { isNew } : {}) }
 }
 
 export function isSessionEvent(event: string): event is SessionEvent {
@@ -209,8 +217,8 @@ function parseToolEvent(raw: string, event: ToolEvent): HookEvent | null {
   // A failure is always a Bash command: the failure hook matches nothing else, and a failed edit changed nothing
   const edit = event === 'PostToolUse' ? parseEditPayload(raw) : null
   if (edit) {
-    const { file, cwd, linesAdded, linesRemoved, sessionId } = edit
-    return { kind: 'edit', file, cwd, linesAdded, linesRemoved, sessionId }
+    const { file, cwd, linesAdded, linesRemoved, sessionId, isNew } = edit
+    return { kind: 'edit', file, cwd, linesAdded, linesRemoved, sessionId, ...(isNew ? { isNew } : {}) }
   }
   const command = parseHookPayload(raw, event)
   if (!command) return null

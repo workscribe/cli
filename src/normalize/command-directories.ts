@@ -7,7 +7,7 @@ import { shellWords } from '../capture/shell-syntax'
 import { parseGitInvocation } from './git-invocation'
 
 // What the shell expands before `cd` sees it: none of these can be followed from the text
-const NOT_LITERAL = /[$`*?{}()[\]<>|;&]/
+export const NOT_LITERAL = /[$`*?{}()[\]<>|;&]/
 
 /**
  * A path as a folder: absolute, or `~` and `~/…` read against `home`. Null for anything else — a relative path (where

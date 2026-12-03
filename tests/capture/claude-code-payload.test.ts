@@ -31,6 +31,8 @@ describe('parseEditPayload — recorded Claude Code 2.1.319 payloads', () => {
       linesAdded,
       linesRemoved,
       sessionId: '<session_id>',
+      // Only a Write whose response says it created the file
+      ...(name === 'write-new-file' ? { isNew: true } : {}),
     })
   })
 
@@ -39,6 +41,38 @@ describe('parseEditPayload — recorded Claude Code 2.1.319 payloads', () => {
 
     expect(parsed).not.toContain('line 2a')
     expect(parsed).not.toContain('line two')
+  })
+})
+
+describe('parseEditPayload — a file the agent created (WOR-175)', () => {
+  it('is new for a Write whose response says create, and for nothing else', () => {
+    const isNew = (name: string) => parseEditPayload(fixture(name))?.isNew
+    expect(isNew('write-new-file')).toBe(true)
+    expect(isNew('write-overwrite-file')).toBeUndefined()
+    expect(isNew('edit')).toBeUndefined()
+    expect(isNew('edit-replace-all')).toBeUndefined()
+    expect(isNew('edit-one-of-several')).toBeUndefined()
+    expect(isNew('notebook-edit-replace')).toBeUndefined()
+  })
+
+  it('stays an edit when the Write response says nothing, or something else', () => {
+    const response = (value: unknown) =>
+      withChanges('write-new-file', (payload) => {
+        payload.tool_response = value
+      })
+
+    expect(parseEditPayload(response(undefined))?.isNew).toBeUndefined()
+    expect(parseEditPayload(response({ type: 'created' }))?.isNew).toBeUndefined()
+    expect(parseEditPayload(response('ok'))?.isNew).toBeUndefined()
+    expect(parseEditPayload(response({ type: 'update' }))?.isNew).toBeUndefined()
+  })
+
+  it('never calls an Edit a create, whatever its response says', () => {
+    const edit = withChanges('edit', (payload) => {
+      payload.tool_response = { ...(payload.tool_response as Record<string, unknown>), type: 'create' }
+    })
+
+    expect(parseEditPayload(edit)?.isNew).toBeUndefined()
   })
 })
 

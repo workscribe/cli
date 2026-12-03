@@ -32,12 +32,12 @@ describe('eventDimensions', () => {
     expect(eventDimensions(API)).toEqual({
       project: { identity: 'remote:github.com/acme/api', kind: 'remote', name: 'api', root: '/code/api' },
       branch: 'main',
-      file: null,
+      files: [],
     })
   })
 
   it('links nothing outside a repo, or when the context has no project', () => {
-    expect(eventDimensions(OUTSIDE_A_REPO)).toEqual({ project: null, branch: null, file: null })
+    expect(eventDimensions(OUTSIDE_A_REPO)).toEqual({ project: null, branch: null, files: [] })
     const { project: _project, ...withoutProject } = API
     expect(eventDimensions(withoutProject as RepoContext).project).toBeNull()
   })
@@ -45,12 +45,16 @@ describe('eventDimensions', () => {
 
 describe('fileEventDimensions', () => {
   it('links a save in the open repo to its file, without asking git again', () => {
-    const dimensions = fileEventDimensions(API, '/code/api/src/index.ts', createTestConfig())
+    const dimensions = fileEventDimensions({
+      context: API,
+      filePath: '/code/api/src/index.ts',
+      config: createTestConfig(),
+    })
 
     expect(dimensions).toMatchObject({
       project: { identity: 'remote:github.com/acme/api' },
       branch: 'main',
-      file: { relativePath: 'src/index.ts', action: 'save' },
+      files: [{ relativePath: 'src/index.ts', action: 'save' }],
     })
     expect(mockGetRepoContext).not.toHaveBeenCalled()
   })
@@ -58,23 +62,29 @@ describe('fileEventDimensions', () => {
   it("takes the file's own repo when the editor has a folder above it open, and drops the folder's branch", () => {
     mockGetRepoContext.mockReturnValue(SITE)
 
-    const dimensions = fileEventDimensions(OUTSIDE_A_REPO, '/code/site/README.md', createTestConfig())
+    const dimensions = fileEventDimensions({
+      context: OUTSIDE_A_REPO,
+      filePath: '/code/site/README.md',
+      config: createTestConfig(),
+    })
 
     expect(mockGetRepoContext).toHaveBeenCalledWith('/code/site', expect.anything())
     expect(dimensions).toEqual({
       project: { identity: 'remote:github.com/acme/site', kind: 'remote', name: 'site', root: '/code/site' },
       branch: null,
-      file: { relativePath: 'README.md', action: 'save' },
+      files: [{ relativePath: 'README.md', action: 'save' }],
     })
   })
 
   it("keeps the open folder's links when the file is in no repo", () => {
     mockGetRepoContext.mockReturnValue(OUTSIDE_A_REPO)
 
-    expect(fileEventDimensions(OUTSIDE_A_REPO, '/home/me/.zshrc', createTestConfig())).toEqual({
+    expect(
+      fileEventDimensions({ context: OUTSIDE_A_REPO, filePath: '/home/me/.zshrc', config: createTestConfig() })
+    ).toEqual({
       project: null,
       branch: null,
-      file: null,
+      files: [],
     })
   })
 
@@ -87,9 +97,13 @@ describe('fileEventDimensions', () => {
     const link = path.join(directory, 'link')
     fs.symlinkSync(root, link)
 
-    const dimensions = fileEventDimensions({ ...API, root }, path.join(link, 'src', 'index.ts'), createTestConfig())
+    const dimensions = fileEventDimensions({
+      context: { ...API, root },
+      filePath: path.join(link, 'src', 'index.ts'),
+      config: createTestConfig(),
+    })
 
-    expect(dimensions.file).toEqual({ relativePath: path.join('src', 'index.ts'), action: 'save' })
+    expect(dimensions.files).toEqual([{ relativePath: path.join('src', 'index.ts'), action: 'save' }])
   })
 
   it('takes the nested repo or submodule a save is in, not the open repo around it', () => {
@@ -101,13 +115,17 @@ describe('fileEventDimensions', () => {
     fs.writeFileSync(path.join(inner, '.git'), 'gitdir: ../../.git/modules/lib\n')
     mockGetRepoContext.mockReturnValue({ ...SITE, root: inner })
 
-    const dimensions = fileEventDimensions({ ...API, root: outer }, path.join(inner, 'src', 'x.ts'), createTestConfig())
+    const dimensions = fileEventDimensions({
+      context: { ...API, root: outer },
+      filePath: path.join(inner, 'src', 'x.ts'),
+      config: createTestConfig(),
+    })
 
     expect(mockGetRepoContext).toHaveBeenCalledWith(path.join(inner, 'src'), expect.anything())
     expect(dimensions).toMatchObject({
       project: { identity: 'remote:github.com/acme/site' },
       branch: null,
-      file: { relativePath: path.join('src', 'x.ts') },
+      files: [{ relativePath: path.join('src', 'x.ts') }],
     })
   })
 })

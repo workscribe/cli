@@ -211,6 +211,25 @@ describe('dispatchHook', () => {
     expect(captureCommand).not.toHaveBeenCalled()
   })
 
+  it('tells capture an edit created its file, and says nothing of the action otherwise', () => {
+    const created: HookEvent = {
+      kind: 'edit',
+      file: 'new.ts',
+      cwd: '/code',
+      linesAdded: 3,
+      linesRemoved: 0,
+      sessionId: 's',
+      isNew: true,
+    }
+    parse('stub').mockReturnValue(created)
+
+    dispatchHook('{}', 'PostToolUse', 'stub')
+
+    expect(captureCommand).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'code_edit', file: 'new.ts', action: 'create' })
+    )
+  })
+
   it('raises an alert for a prompt with a credential in it, even with capture.aiTools off', () => {
     config({ aiTools: false })
     vi.mocked(containsSecrets).mockReturnValue(true)

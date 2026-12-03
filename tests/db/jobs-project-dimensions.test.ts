@@ -177,7 +177,7 @@ describe('the project-dimensions job', () => {
       { reference: '/s/workscribe-landing-page (landing-page)', reason: expect.stringContaining('bare name') },
       { reference: '/s/workscribe-profiles (profiles)', reason: expect.stringContaining('by name') },
       { reference: '/users/s/chronicle (cli)', reason: expect.stringMatching(/^1 event: joined/) },
-      { reference: '/home', reason: '1 saved file here, in no repo git could find' },
+      { reference: '/home', reason: '1 file here, in no repo git could find' },
     ])
   })
 
@@ -196,7 +196,7 @@ describe('the project-dimensions job', () => {
         '4 events matched by a bare name a live repo was also stored under',
         '3 events matched by nothing: captured outside a repo',
         '1 event matched by their name alone (no live repo matched)',
-        '1 saved file is in no repo git could find',
+        '1 file is in no repo git could find',
       ],
     })
   })
@@ -406,5 +406,88 @@ describe('the project-dimensions job: a project only an attributed event referen
     expect(
       db.prepare('SELECT attributed_project_id AS id FROM events WHERE attributed_project_id IS NOT NULL').all()
     ).toEqual([{ id: projectId }])
+  })
+})
+
+describe('the project-dimensions job: what each file link says an event did (WOR-175)', () => {
+  const linksOf = (db: DatabaseSync) =>
+    db
+      .prepare(
+        `SELECT events.id AS event, file.relative_path AS file, event_file.action AS action FROM event_file
+         JOIN file ON file.id = event_file.file_id JOIN events ON events.id = event_file.event_id
+         ORDER BY events.id, file.relative_path`
+      )
+      .all()
+      .map((row) => ({ ...row }))
+
+  /** Events that touch files in the site's repo, as capture stores them, but not yet linked. */
+  function fileEvents(db: DatabaseSync) {
+    const add = db.prepare(
+      `INSERT INTO events (captured_at, command, cwd, repo_name, category, metadata, file_path)
+       VALUES ('2026-10-28T12:00:00.000Z', ?, ?, 'landing-page', ?, ?, ?)`
+    )
+    add.run('a.ts', SITE_ROOT, 'code_edit', '{"linesAdded":1,"linesRemoved":0,"action":"create"}', `${SITE_ROOT}/a.ts`)
+    add.run('b.ts', SITE_ROOT, 'file_delete', null, `${SITE_ROOT}/b.ts`)
+    add.run('c.ts', SITE_ROOT, 'file_rename', `{"from":"${SITE_ROOT}/old.ts"}`, `${SITE_ROOT}/c.ts`)
+    add.run('d.ts', SITE_ROOT, 'code_edit', '{"linesAdded":2,"linesRemoved":1}', `${SITE_ROOT}/d.ts`)
+  }
+
+  it('links a create, a delete, a rename and a save each with its own action', () => {
+    const db = database([])
+    fileEvents(db)
+
+    run(db, createProjectDimensionsJob({ probeDirectory: fakeProbe() }))
+
+    expect(linksOf(db)).toEqual([
+      { event: 1, file: 'a.ts', action: 'create' },
+      { event: 2, file: 'b.ts', action: 'delete' },
+      { event: 3, file: 'c.ts', action: 'rename' },
+      { event: 4, file: 'd.ts', action: 'save' },
+    ])
+  })
+
+  it("keeps each action and a terminal command's links when the job runs again", () => {
+    const db = database([])
+    fileEvents(db)
+    run(db, createProjectDimensionsJob({ probeDirectory: fakeProbe() }))
+    // A command that deleted two files: capture linked them to its own event, which has no file_path to rebuild them from
+    const command = db
+      .prepare(
+        `INSERT INTO events (captured_at, command, cwd, repo_name, category, project_id, exit_code)
+         VALUES ('2026-10-28T12:30:00.000Z', 'rm x.ts y.ts', ?, 'landing-page', 'files', (SELECT id FROM project LIMIT 1), 0)
+         RETURNING id`
+      )
+      .get(SITE_ROOT) as { id: number }
+    db.exec(
+      "INSERT INTO file (project_id, relative_path) VALUES ((SELECT id FROM project LIMIT 1), 'x.ts'), ((SELECT id FROM project LIMIT 1), 'y.ts')"
+    )
+    db.prepare(
+      "INSERT INTO event_file (event_id, file_id, action) SELECT ?, id, 'delete' FROM file WHERE relative_path IN ('x.ts', 'y.ts')"
+    ).run(command.id)
+    const before = linksOf(db)
+
+    db.exec("DELETE FROM data_jobs WHERE name = 'project-dimensions'")
+    run(db, createProjectDimensionsJob({ probeDirectory: fakeProbe() }))
+
+    expect(linksOf(db)).toEqual(before)
+    expect(before.filter((link) => link.action === 'delete')).toHaveLength(3)
+  })
+
+  it('says file, not saved file, for one it cannot place', () => {
+    const db = database([])
+    db.prepare(
+      `INSERT INTO events (captured_at, command, cwd, repo_name, category, file_path)
+       VALUES ('2026-10-28T12:00:00.000Z', 'x', '/home', NULL, 'file_delete', '/home/.zshrc')`
+    ).run()
+
+    const [result] = run(db, createProjectDimensionsJob({ probeDirectory: fakeProbe() })).jobs
+
+    expect(result.verification?.notes.join(' ')).toContain('1 file is in no repo git could find')
+    expect(
+      db
+        .prepare('SELECT reason FROM data_job_issues')
+        .all()
+        .map((row) => ({ ...row }))
+    ).toEqual([{ reason: '1 file here, in no repo git could find' }])
   })
 })

@@ -35,6 +35,8 @@ export type HookEvent =
       linesAdded: number | null
       linesRemoved: number | null
       sessionId: string | null
+      /** The payload says the tool created the file. Absent when it doesn't say, which stays an edit */
+      isNew?: boolean
     }
   | { kind: 'prompt'; text: string; sessionId: string | null }
   | { kind: 'session-end'; sessionId: string; reason: string | null }

@@ -79,7 +79,7 @@ describe('workscribe note', () => {
         dimensions: {
           project: { identity: 'remote:github.com/acme/my-app', kind: 'remote', name: 'my-app', root: '/repo' },
           branch: 'main',
-          file: null,
+          files: [],
         },
       })
     )

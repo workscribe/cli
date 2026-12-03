@@ -2,6 +2,7 @@
 // for each coding-agent session and for you, with what that doer read, committed, changed and ran. Notes come first.
 // Nothing is cut or folded: every commit, file and move is told, so the story is a full record you can retrace. Pure.
 import { formatSessionHeading } from '../../../summary/heading'
+import { FILE_DELETE_CATEGORY, FILE_RENAME_CATEGORY } from '../../../db/dimensions'
 import { partLabelsOf } from './agent-label'
 import { describeEventMoves } from './branch-moves'
 import { branchKeysOf, branchOrderOf } from './event-branches'
@@ -55,13 +56,16 @@ export function groupByBranch(session: SessionPayload, events: EventPayload[]): 
   return [...groups.values()]
 }
 
+// The events that are not commands the person or agent ran: an edit, a note, and a file deleted or renamed (WOR-175)
+const NOT_COMMANDS: ReadonlySet<string> = new Set(['code_edit', 'note', FILE_DELETE_CATEGORY, FILE_RENAME_CATEGORY])
+
 /**
  * A session with nothing to tell but activity says so plainly — the heading already says where — or, when the agent
  * said what its commands were for, what it said it was doing. Every event counts, the categories the story leaves out by
  * default (`exploring`, `linting`) too: a block that has nothing else to tell is made of exactly those.
  */
 function describeQuietSession(session: SessionPayload, events: EventPayload[]): string {
-  const ranCommands = session.events.some((event) => event.category !== 'code_edit' && event.category !== 'note')
+  const ranCommands = session.events.some((event) => !NOT_COMMANDS.has(event.category))
   const hasOnlySaves = !ranCommands && eventsOf(events, 'code_edit').length > 0
   return hasOnlySaves ? 'Edited files' : (describeIntents(session.events) ?? 'Explored and ran commands')
 }
