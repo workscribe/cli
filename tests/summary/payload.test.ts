@@ -540,6 +540,38 @@ describe('threadToPayload: what its project is made of (WOR-172)', () => {
     expect(payload.stack).toEqual(stack)
   })
 
+  it('carries the kind of work and the languages worked out from the stack', () => {
+    const stack = { languages: ['TypeScript'], frameworks: ['Commander'], tools: [] }
+
+    const payload = threadToPayload(thread([makeEvent({ cwd: '/Users/dev/api' })], { stack }), block([]), { context })
+
+    expect(payload).toMatchObject({ kindOfWork: 'CLI', languages: ['TypeScript'] })
+    expect(payload).not.toHaveProperty('languagesCorrected')
+  })
+
+  it("carries a person's correction, and marks the languages as corrected", () => {
+    const stack = { languages: ['TypeScript'], frameworks: ['Commander'], tools: [] }
+    const projectStack = { '/Users/dev/api': { kind: 'Backend', languages: 'Go' } }
+
+    const payload = threadToPayload(
+      thread([makeEvent({ cwd: '/Users/dev/api' })], { stack, projectPaths: ['/Users/dev/api'] }),
+      block([]),
+      { context: { ...context, projectStack } }
+    )
+
+    expect(payload).toMatchObject({ kindOfWork: 'Backend', languages: ['Go'], languagesCorrected: true })
+  })
+
+  it('adds none of the label fields for a project with nothing to say, so its payload is as it was', () => {
+    const payload = threadToPayload(thread([makeEvent({ cwd: '/Users/dev/api' })], { stack: null }), block([]), {
+      context,
+    })
+
+    expect(Object.keys(payload)).not.toEqual(expect.arrayContaining(['kindOfWork']))
+    expect(payload).not.toHaveProperty('languages')
+    expect(payload).not.toHaveProperty('languagesCorrected')
+  })
+
   it('carries null when the stack was never detected', () => {
     const payload = threadToPayload(thread([makeEvent({ cwd: '/Users/dev/api' })], { stack: null }), block([]), {
       context,

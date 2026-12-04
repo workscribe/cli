@@ -4,3 +4,4 @@ export const PACKAGE_JSON = 'package.json'
 export const TSCONFIG_JSON = 'tsconfig.json'
 export const COMPOSER_JSON = 'composer.json'
 export const GEMFILE = 'Gemfile'
+export const PYTHON_MANIFESTS = ['pyproject.toml', 'requirements.txt', 'Pipfile']

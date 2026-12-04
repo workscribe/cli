@@ -239,6 +239,39 @@ describe('renderSessionStory', () => {
   })
 })
 
+describe('renderSessionStory: the languages and kind of work in the heading (WOR-173)', () => {
+  const events = [event('testing')]
+  const editOf = (changedPath: string) => ({ ...event('code_edit'), changedPath })
+
+  it('tells the project’s languages and kind after its name, and nothing else of the story changes', () => {
+    const labelled = renderSessionStory(session(events, { languages: ['TypeScript'], kindOfWork: 'CLI' }))
+    const plain = renderSessionStory(session(events))
+
+    expect(labelled.split('\n')[0]).toBe('## api-service (TypeScript, CLI)')
+    expect(labelled.split('\n').slice(1)).toEqual(plain.split('\n').slice(1))
+  })
+
+  it('tells the languages of the files the work changed before the project’s', () => {
+    const story = renderSessionStory(
+      session([editOf('tools/a.py'), editOf('tools/b.py')], { languages: ['TypeScript'], kindOfWork: 'CLI' })
+    )
+
+    expect(story.split('\n')[0]).toBe('## api-service (Python, CLI)')
+  })
+
+  it('tells a corrected language whatever was changed', () => {
+    const story = renderSessionStory(
+      session([editOf('tools/a.py')], { languages: ['Go'], languagesCorrected: true, kindOfWork: 'Backend' })
+    )
+
+    expect(story.split('\n')[0]).toBe('## api-service (Go, Backend)')
+  })
+
+  it('is the heading it always was for a project with nothing to say', () => {
+    expect(renderSessionStory(session(events)).split('\n')[0]).toBe('## api-service')
+  })
+})
+
 const reading = (...reads: string[]) => ({ ...event('exploring'), reads })
 const PLAN = 'docs/plan/WOR-179-remove-old-data-after-100-days.md'
 const TICKET_BRANCH = 'feat/WOR-179-remove-old-data-after-100-days'

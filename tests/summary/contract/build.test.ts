@@ -28,6 +28,8 @@ const SESSION_KEYS = [
   'eventCount',
   'events',
   'key',
+  'kindOfWork',
+  'languages',
   'notes',
   'project',
   'repoName',
@@ -207,6 +209,38 @@ describe('threadToJson', () => {
 
     expect(soloThreadToJson([capturedRow('npm test')], { stack }).stack).toEqual(stack)
     expect(soloThreadToJson([capturedRow('npm test')]).stack).toBeNull()
+  })
+
+  describe('the kind of work and languages of the project (WOR-173)', () => {
+    const CLI_STACK = { languages: ['TypeScript', 'JavaScript', 'Python'], frameworks: ['Commander'], tools: [] }
+
+    it('are worked out from the stack, at most two languages', () => {
+      const json = soloThreadToJson([capturedRow('npm test')], { stack: CLI_STACK })
+
+      expect(json).toMatchObject({ kindOfWork: 'CLI', languages: ['TypeScript', 'JavaScript'] })
+    })
+
+    it("are the person's correction when there is one, found by any folder of the project", () => {
+      const member = thread([capturedRow('npm test')], { stack: CLI_STACK, projectPaths: ['/Users/dev/api'] })
+      const location = { ...OPTIONS.location, projectStack: { '/Users/dev/api': { kind: 'Backend', languages: 'Go' } } }
+
+      const json = threadToJson(member, block([member]), { ...OPTIONS, location })
+
+      expect(json).toMatchObject({ kindOfWork: 'Backend', languages: ['Go'] })
+    })
+
+    it('are null and empty for a project nothing can be worked out about, and stay present', () => {
+      const json = soloThreadToJson([capturedRow('npm test')])
+
+      expect(json).toMatchObject({ kindOfWork: null, languages: [] })
+    })
+
+    it('leave the stack as it was detected, whatever the correction says', () => {
+      const member = thread([capturedRow('npm test')], { stack: CLI_STACK, projectPaths: ['/Users/dev/api'] })
+      const location = { ...OPTIONS.location, projectStack: { '/Users/dev/api': { kind: 'Backend' } } }
+
+      expect(threadToJson(member, block([member]), { ...OPTIONS, location }).stack).toEqual(CLI_STACK)
+    })
   })
 
   it('lists every branch the thread touched, with branch the latest of them', () => {

@@ -172,6 +172,49 @@ describe('workscribe context --file', () => {
     expect(lines).toContain('- Committed: add auth middleware')
   })
 
+  describe("the heading's languages and kind of work (WOR-173)", () => {
+    const NEXT_JS = { languages: ['TypeScript'], frameworks: ['Next.js', 'React'], tools: [] }
+    const withStack = { ...THREAD_ANSWER, stack: NEXT_JS, projectPaths: ['/Users/dev/myapp'] }
+
+    it("tells the project's stack languages and kind, as it has no changed files to go by", async () => {
+      vi.mocked(lookUpFileThread).mockReturnValueOnce(withStack)
+
+      await makeProgram().parseAsync(['context', '--file', '/repo/README.md', '--json'], { from: 'user' })
+
+      expect((printedJson().summary as string).split('\n')[0]).toBe(
+        '## workscribe/landing-page (TypeScript, Full-stack)'
+      )
+    })
+
+    it("tells a person's correction of the project's kind, found by any folder of the project", async () => {
+      mockReadConfig.mockReturnValue({
+        ...createTestConfig(),
+        projectStack: { '/Users/dev/myapp': { kind: 'Backend', languages: 'Go' } },
+      })
+      vi.mocked(lookUpFileThread).mockReturnValueOnce(withStack)
+
+      await makeProgram().parseAsync(['context', '--file', '/repo/README.md', '--json'], { from: 'user' })
+
+      expect((printedJson().summary as string).split('\n')[0]).toBe('## workscribe/landing-page (Go, Backend)')
+    })
+
+    it('keeps the heading it always had for a project with no stack and no correction', async () => {
+      vi.mocked(lookUpFileThread).mockReturnValueOnce({ ...THREAD_ANSWER, stack: null, projectPaths: [] })
+
+      await makeProgram().parseAsync(['context', '--file', '/repo/README.md', '--json'], { from: 'user' })
+
+      expect((printedJson().summary as string).split('\n')[0]).toBe('## workscribe/landing-page')
+    })
+
+    it('adds no field of its own to the JSON', async () => {
+      vi.mocked(lookUpFileThread).mockReturnValueOnce(withStack)
+
+      await makeProgram().parseAsync(['context', '--file', '/repo/README.md', '--json'], { from: 'user' })
+
+      expect(Object.keys(printedJson())).not.toEqual(expect.arrayContaining(['stack', 'kindOfWork', 'projectPaths']))
+    })
+  })
+
   it('shows the summary saved for the thread instead of the template', async () => {
     vi.mocked(lookUpFileThread).mockReturnValueOnce(savedAnswer('## landing-page — 15m\n- Rewrote the README'))
 

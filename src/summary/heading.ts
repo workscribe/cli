@@ -1,11 +1,13 @@
 import { formatDuration } from '../utils/format'
-import type { SessionPayload } from '../ai/types'
+import type { ProjectLabelPayloadFields, SessionPayload } from '../ai/types'
+import { describeProject } from './project-label'
 
 /** Shown when a session has neither a repo nor any events to name it by. */
 export const UNKNOWN_LOCATION = 'unknown'
 
 type HeadingFields = Pick<SessionPayload, 'project' | 'branch' | 'durationMinutes'> &
-  Partial<Pick<SessionPayload, 'branches' | 'activeMinutes'>>
+  Partial<Pick<SessionPayload, 'branches' | 'activeMinutes' | 'events'>> &
+  ProjectLabelPayloadFields
 
 /** Every branch the session touched, in the order first seen — or its one branch when that's all that's known. */
 function headingBranches(session: HeadingFields): string[] {
@@ -30,9 +32,15 @@ export function formatSessionLabel(session: HeadingFields): string {
 }
 
 /**
- * The `## project` line every session summary starts with. The branches follow as `### ` lines and the day's
- * `Time worked:` line tells the time, so the heading names neither.
+ * The `## project (TypeScript, CLI)` line every session summary starts with: the project, then its languages and kind of
+ * work when they are known (WOR-173). The branches follow as `### ` lines and the day's `Time worked:` line tells the
+ * time, so the heading names neither.
  */
 export function formatSessionHeading(session: HeadingFields): string {
-  return `## ${session.project ?? UNKNOWN_LOCATION}`
+  return formatProjectHeading(session.project ?? UNKNOWN_LOCATION, describeProject(session))
+}
+
+/** `## project (TypeScript, CLI)`, or `## project` with no label: the one place a project's heading line is made, for the day and the week. */
+export function formatProjectHeading(project: string, label: string | null | undefined): string {
+  return label ? `## ${project} (${label})` : `## ${project}`
 }

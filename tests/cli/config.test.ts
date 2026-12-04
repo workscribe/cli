@@ -108,6 +108,44 @@ describe('workscribe config', () => {
       expect(mockLog.success).toHaveBeenCalledWith(expect.stringContaining('session.idleTimeout'))
     })
 
+    it('sets a correction of a project, whose folder holds dots, and shows its value', async () => {
+      await makeProgram().parseAsync(['config', 'set', 'projectStack./Users/jo.smith/app.kind', 'Backend'], {
+        from: 'user',
+      })
+
+      expect(mockSetConfigValue).toHaveBeenCalledWith(BASE_CONFIG, 'projectStack./Users/jo.smith/app.kind', 'Backend')
+      expect(mockWriteConfig).toHaveBeenCalledOnce()
+      expect(mockLog.success).toHaveBeenCalledWith(expect.stringContaining('Backend'))
+    })
+
+    it('does not hide a correction as a secret because its folder is named like one', async () => {
+      await makeProgram().parseAsync(['config', 'set', 'projectStack./Users/me/monkey-token-app.kind', 'CLI'], {
+        from: 'user',
+      })
+
+      expect(mockLog.success).toHaveBeenCalledWith(expect.stringContaining('CLI'))
+      expect(mockLog.success).not.toHaveBeenCalledWith(expect.stringContaining('[set]'))
+    })
+
+    it.each([
+      ['no field', 'projectStack./Users/me/api'],
+      ['an unknown field', 'projectStack./Users/me/api.colour'],
+      ['a folder that is not absolute', 'projectStack.api.kind'],
+    ])('refuses a correction with %s, and says what one looks like', async (_name, key) => {
+      const exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => {
+        throw new Error('exit')
+      }) as never)
+      onTestFinished(() => exitSpy.mockRestore())
+
+      await expect(makeProgram().parseAsync(['config', 'set', key, 'Backend'], { from: 'user' })).rejects.toThrow(
+        'exit'
+      )
+
+      expect(mockLog.error).toHaveBeenCalledWith(expect.stringContaining('projectStack.<absolute-path>.kind'))
+      expect(mockReadConfig).not.toHaveBeenCalled()
+      expect(mockWriteConfig).not.toHaveBeenCalled()
+    })
+
     it.each([
       ['telemetry', 'false'],
       ['telemetry.enabled', 'false'],

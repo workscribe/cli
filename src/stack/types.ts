@@ -39,6 +39,8 @@ export interface Signals {
   composerPackages(): ReadonlySet<string>
   /** The lower-cased text of the named files that exist, joined */
   textOf(names: string[]): string
+  /** The lower-cased text of the Python manifests that can name a dependency: no comments, no description or keywords */
+  pythonDependencyText(): string
 }
 
 export interface StackRule {

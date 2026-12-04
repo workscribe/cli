@@ -2,7 +2,8 @@
 // worked on it with a date line where the day's work starts, then who did it — told like a day's story. Each thread is
 // split by branch first and by day after, so a thread's events with no branch stay with that thread's branch.
 // By day: the day-by-day digest, a few bullets a day taking turns across locations.
-import { UNKNOWN_LOCATION } from '../../../summary/heading'
+import { formatProjectHeading, UNKNOWN_LOCATION } from '../../../summary/heading'
+import { describeProject } from '../../../summary/project-label'
 import { formatWeekday, localDateOf } from '../../../utils/format'
 import { ownerKeyOf, partLabelsOf, YOU_LABEL } from './agent-label'
 import { MAX_DAY_BULLETS } from './constants'
@@ -11,7 +12,7 @@ import { partsOf, type BranchMove, type StoryPart } from './session-parts'
 import { groupByBranch, partLines, type BranchGroup } from './story'
 import { latestRecapsByOwner, turnRecapsOf, type RecapLine } from './turn-recaps'
 import { pluralize, toBulletList } from './utils'
-import type { EventPayload, SessionPayload, WeekSummaryPayload } from '../../types'
+import type { EventPayload, ProjectLabelPayloadFields, SessionPayload, WeekSummaryPayload } from '../../types'
 import type { StoryCommit } from '../../../summary/story-commits'
 
 const NO_BRANCH_LABEL = '(no branch)'
@@ -34,6 +35,8 @@ export interface BranchWeek {
 
 export interface ProjectWeek {
   project: string
+  /** The project's languages and kind of work, as in its day heading (WOR-173): `TypeScript, CLI`. Text only; not in `week --json` */
+  label?: string
   branches: BranchWeek[]
 }
 
@@ -57,6 +60,10 @@ const emptyBucket = (): DayBucket => ({ events: [], commits: [], moves: [], reca
 
 interface ProjectAccumulator {
   project: string
+  /** What the project's heading says of it, taken from its first session that has something to say */
+  labelFields: ProjectLabelPayloadFields
+  /** Every event of the week in the project, for the languages of the files changed */
+  events: EventPayload[]
   /** Its branches, in the order first seen, each with its days */
   branches: Map<string | null, Map<string, DayBucket>>
 }
@@ -170,6 +177,21 @@ function toBranchWeek(
   return { branch, days: told.length > 0 ? told : quietDayOf(days, labels) }
 }
 
+function labelFieldsOf(session: SessionPayload): ProjectLabelPayloadFields {
+  const { kindOfWork, languages, languagesCorrected } = session
+  return {
+    ...(kindOfWork === undefined ? {} : { kindOfWork }),
+    ...(languages === undefined ? {} : { languages }),
+    ...(languagesCorrected === undefined ? {} : { languagesCorrected }),
+  }
+}
+
+/** `{ label }` for a project that has languages or a kind of work to tell, else nothing, so its entry is as it was. */
+function labelOf({ labelFields, events }: ProjectAccumulator): { label?: string } {
+  const label = describeProject({ ...labelFields, events })
+  return label === null ? {} : { label }
+}
+
 /** Each project of the week, in the order of its first activity, with its branches in the order first seen. */
 export function weekByProject(payload: WeekSummaryPayload, includeCategories: string[] = []): ProjectWeek[] {
   const sessions = payload.days.flatMap((day) => day.sessions.map((session) => ({ session, date: day.date })))
@@ -181,8 +203,15 @@ export function weekByProject(payload: WeekSummaryPayload, includeCategories: st
   const projects = new Map<string, ProjectAccumulator>()
   for (const { session, date } of sessions) {
     const key = projectKeyOf(session)
-    const project = projects.get(key) ?? { project: session.project ?? UNKNOWN_LOCATION, branches: new Map() }
+    const project: ProjectAccumulator = projects.get(key) ?? {
+      project: session.project ?? UNKNOWN_LOCATION,
+      labelFields: {},
+      events: [],
+      branches: new Map(),
+    }
     projects.set(key, project)
+    for (const event of session.events) project.events.push(event)
+    if (Object.keys(project.labelFields).length === 0) project.labelFields = labelFieldsOf(session)
     const recaps = turnRecapsOf(session)
     for (const group of groupByBranch(session, session.events)) {
       const added = bucketsOf(group, recaps.get(group.branch) ?? [], date)
@@ -191,6 +220,7 @@ export function weekByProject(payload: WeekSummaryPayload, includeCategories: st
   }
   return [...projects.values()].map((project) => ({
     project: project.project,
+    ...labelOf(project),
     branches: [...project.branches].map(([branch, days]) => toBranchWeek(branch, days, labels, includeCategories)),
   }))
 }
@@ -207,7 +237,9 @@ function renderBranch(branch: BranchWeek): string {
 /** The week as text: a `## project` section per project, a `### branch` block per branch, a date line per day. */
 export function renderWeekByProject(projects: ProjectWeek[]): string {
   return projects
-    .map((project) => [`## ${project.project}`, ...project.branches.map(renderBranch)].join('\n\n'))
+    .map((project) =>
+      [formatProjectHeading(project.project, project.label), ...project.branches.map(renderBranch)].join('\n\n')
+    )
     .join('\n\n')
 }
 

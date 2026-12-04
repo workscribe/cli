@@ -3,6 +3,7 @@
 // as last built — it never waits twice; a day never built, or data not upgraded yet, finds nothing.
 import { getDb } from '../db'
 import type { EventRow } from '../db/types'
+import type { MigrationDatabase } from '../db/migration-types'
 import { isDatabaseLocked, withReadTransaction } from '../db/transaction'
 import { getThreadEvents, readBlockHoldingEvent } from '../db/thread-store'
 import { isReadyForThreads } from '../db/day-threads'
@@ -15,9 +16,12 @@ import {
   getWorkBlock,
   type EventPoint,
 } from '../db/context-lookup'
+import { getProjectPaths } from '../db/directory-scope'
+import { getProjectStacks } from '../db/project-stack'
 import { JOBS } from '../db/jobs'
 import { ensureDayThreads } from '../sessions/threads'
 import { buildThreadContext, type ThreadContext } from '../summary/thread-context'
+import type { ProjectStack } from '../stack/types'
 import { localDateOf } from '../utils/format'
 import { LOCK_WAIT_MS } from './context-file'
 
@@ -28,6 +32,21 @@ export interface ThreadAnswer {
   events: EventRow[]
   /** The agent conversations those events came from, with their recaps */
   agentSessions: AgentSessionInfo[]
+  /** What the thread's project is made of, and its folders, for the heading's languages and kind (WOR-173) */
+  stack?: ProjectStack | null
+  projectPaths?: string[]
+}
+
+/** What the thread's project is made of and where it lives, for the heading's languages and kind of work (WOR-173). */
+function projectOfThread(
+  db: MigrationDatabase,
+  projectId: number | null
+): Required<Pick<ThreadAnswer, 'stack' | 'projectPaths'>> {
+  if (projectId === null) return { stack: null, projectPaths: [] }
+  return {
+    stack: getProjectStacks(db, [projectId]).get(projectId) ?? null,
+    projectPaths: getProjectPaths(db, [projectId]).get(projectId) ?? [],
+  }
 }
 
 /** The thread holding the event, from one snapshot — so another process rebuilding the day can't split the read. */
@@ -57,7 +76,7 @@ function readBuiltThread(eventId: number): ThreadAnswer | null {
       db,
       events.map((event) => event.id)
     )
-    return { threadId: thread.id, context, events, agentSessions }
+    return { threadId: thread.id, context, events, agentSessions, ...projectOfThread(db, thread.projectId) }
   })
 }
 

@@ -52,6 +52,9 @@ export interface AgentSessionPayload {
   recaps?: AgentRecapPayload[]
 }
 
+/** What a session's heading says of its project (WOR-173); each is set only when there is something to say. */
+export type ProjectLabelPayloadFields = Pick<SessionPayload, 'kindOfWork' | 'languages' | 'languagesCorrected'>
+
 export interface SessionPayload {
   date: string
   project: string | null
@@ -71,6 +74,12 @@ export interface SessionPayload {
   projectId?: number | null
   /** For a thread: what its project is made of (WOR-172), null when never detected. Not told in any summary yet (WOR-173). */
   stack?: ProjectStack | null
+  /** For a thread: the kind of work of its project (WOR-173), a correction or worked out from its stack; only when there is one */
+  kindOfWork?: string
+  /** For a thread: its project's languages, a correction's or the stack's; only when there are some */
+  languages?: string[]
+  /** Whether `languages` is a person's correction, which the files the session changed don't replace */
+  languagesCorrected?: true
   events: EventPayload[]
   /** The agent conversations its events came from (ids match `EventPayload.agentSessionId`) */
   agentSessions?: AgentSessionPayload[]

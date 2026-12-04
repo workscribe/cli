@@ -1,6 +1,7 @@
 import { branchesOf, eventRowToPayload, mostFrequentCwd, sessionBranch, sessionLocation } from '../payload'
 import { EVENTS_SCHEMA_VERSION, HISTORY_SCHEMA_VERSION, SESSIONS_SCHEMA_VERSION } from './constants'
 import { collectNotes, contractEvents } from './utils'
+import { projectLabelFields } from '../project-label'
 import { collectCapturedCommits, mergeCommits } from '../commits'
 import { minutesBetween } from '../../sessions/grouper'
 import { toActiveMinutes } from '../../sessions/blocks'
@@ -81,6 +82,11 @@ export function threadToJson(
   block: DayBlock,
   { location, git, includeCategories, includeAgentRecaps }: SessionJsonOptions
 ): SessionJson {
+  const label = projectLabelFields({
+    stack: thread.stack,
+    projectPaths: thread.projectPaths,
+    projectStack: location.projectStack,
+  })
   return {
     key: thread.key,
     project: sessionLocation(thread, location),
@@ -97,6 +103,8 @@ export function threadToJson(
     blockId: block.id,
     alongside: block.threads.filter((other) => other.id !== thread.id).map((other) => other.key),
     stack: thread.stack,
+    kindOfWork: label.kindOfWork,
+    languages: label.languages,
     agentSessions: thread.agentSessions.map((agentSession) =>
       agentSessionToJson(agentSession, thread.events, { includeRecap: includeAgentRecaps === true })
     ),

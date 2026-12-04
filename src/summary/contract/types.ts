@@ -65,6 +65,11 @@ export interface SessionJson {
   /** What the project is made of, detected from its root folder's marker files and dependency names: names only, from a
    * fixed vocabulary. Null for work outside any project and for a project not detected yet (WOR-172) */
   stack: ProjectStack | null
+  /** The kind of work of the project (`Backend`, `CLI`, `Frontend`, …): a correction the person made, else worked out
+   * from `stack`; null when nothing says (WOR-173) */
+  kindOfWork: string | null
+  /** The project's languages, at most two from `stack` or the person's own list; empty when none is known */
+  languages: string[]
   agentSessions: AgentSessionJson[]
   /** Ticket keys the thread's branches and commits name (`tickets.pattern`), sorted; may be incomplete for history
    * until the `ticket-refs` upgrade has run */

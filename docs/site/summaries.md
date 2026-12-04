@@ -91,6 +91,23 @@ Alongside: workscribe/vscode
 
 Only an agent's commands are read this way; what you type in a terminal already reports the folder you ended up in. New work is attributed as it is captured. The first data command after upgrading attributes your history once, and you can see it as work moving from the parent folder's section into the repo's: a summary the agent skill saved for the parent folder's own section can lose its place if its first event moved, and falls back to the template; summaries saved for a repo are unaffected.
 
+### Languages and kind of work in the heading
+
+A project's heading tells its languages and its kind of work after its name:
+
+```markdown
+## workscribe/cli (TypeScript, CLI)
+## workscribe/landing-page (TypeScript, Full-stack)
+```
+
+The languages are those of the files you changed in the session (`.tsx` and `.ts` are TypeScript, `.py` is Python; Markdown, JSON and YAML say nothing, and a file git ignores is never counted), most files first, at most two. A session that changed no source file tells the project's own languages, read from its manifests (`package.json`, `go.mod`, `pyproject.toml`, …). The kind of work is worked out per project from the frameworks and tools Workscribe found in it, never from what you did that day, because one person can do frontend in one repo and infrastructure in another. `context` and the week use the same label, and `sessions --json` has it as `kindOfWork` and `languages`. A project Workscribe can't say anything about keeps the plain `## name` heading, and a summary your coding agent wrote keeps its own heading.
+
+The kinds are Frontend, Backend, Full-stack, Mobile, Desktop, CLI, Game development, Embedded, Data engineering, Data science, Test automation, DevOps and Infrastructure. When a project has several of them, the first of that list that applies wins, with one exception: a frontend and a backend framework together make a Full-stack project. So Express with a CLI library for scripts is a Backend, and a React app with end-to-end tests is a Frontend.
+
+Two engineer types of the product spec have no kind, on purpose: **security** (a security project has no marker in its files: scanners are commands, not dependencies) and **database administration** (migrations and `.sql` files are in most backends, so they say nothing of the project). Go and Rust projects show their language and no kind yet, because their frameworks aren't recognised yet.
+
+A wrong guess can be [corrected in the config](/configuration#correcting-a-projects-kind-of-work-and-languages), with any name you like. A newly popular framework is recognised once a release adds it to the list Workscribe reads: until then correct the project once, and it stays corrected.
+
 ### Scripts and commit sizes
 
 A commit says its short hash and how much it changed when git can tell: `Committed: fix: token refresh race (385100a, 5 files, +86 −31)`. A commit git doesn't return, such as one amended or rebased away, or any commit when git isn't asked (no committer email, the time budget spent, or `workscribe context`, which never asks git), is told by its subject alone. A session's heading names its project and branches but not how long it took: the day's `Time worked:` line is the one time told. Workscribe asks git for each day's commits once per repository, within the same time budget as the commits themselves, and tells a commit it can't size, like a merge, by its subject alone. The week's commit lines carry sizes too.

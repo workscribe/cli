@@ -21,6 +21,7 @@ import { minutesBetween } from '../sessions/grouper'
 import { toActiveMinutes } from '../sessions/blocks'
 import { isInsideFolder } from '../capture/merge-rules'
 import { UNKNOWN_LOCATION } from './heading'
+import { payloadLabelFields, projectLabelFields } from './project-label'
 
 /** What sessionLocation needs to name a session that isn't in a git repo. */
 export interface LocationContext {
@@ -28,13 +29,16 @@ export interface LocationContext {
   homeDir: string
   /** Whether stored agent recaps go into the payload: only while `capture.agentMessages` is on */
   showAgentRecaps?: boolean
+  /** The person's corrections of a project's kind of work and languages (`projectStack` in config.json), read through `projectStackOverride` */
+  projectStack?: WorkscribeConfig['projectStack']
 }
 
 export function locationContextFrom(
-  config: Pick<WorkscribeConfig, 'projects'> & Partial<Pick<WorkscribeConfig, 'capture'>>
+  config: Pick<WorkscribeConfig, 'projects'> & Partial<Pick<WorkscribeConfig, 'capture' | 'projectStack'>>
 ): LocationContext {
   return {
     projects: config.projects ?? {},
+    ...(config.projectStack === undefined ? {} : { projectStack: config.projectStack }),
     homeDir: os.homedir(),
     showAgentRecaps: config.capture?.agentMessages === true,
   }
@@ -352,6 +356,13 @@ export function threadToPayload(
     activeMinutes: toActiveMinutes(thread.activeSlots),
     projectId: thread.projectId,
     stack: thread.stack,
+    ...payloadLabelFields(
+      projectLabelFields({
+        stack: thread.stack,
+        projectPaths: thread.projectPaths,
+        projectStack: options.context?.projectStack,
+      })
+    ),
     ...(startedIn.length > 0 ? { startedIn } : {}),
     alongside: block.threads
       .filter((other) => other.id !== thread.id)

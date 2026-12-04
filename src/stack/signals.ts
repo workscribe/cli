@@ -1,4 +1,5 @@
-import { COMPOSER_JSON, PACKAGE_JSON } from './manifests'
+import { COMPOSER_JSON, PACKAGE_JSON, PYTHON_MANIFESTS } from './manifests'
+import { pythonDependencyText } from './python-dependencies'
 import type { ProjectFiles, Signals } from './types'
 
 // Reads the facts a rule asks about from a project's files, each at most once. Malformed files read as empty: a
@@ -41,17 +42,21 @@ export function createSignals(files: ProjectFiles): Signals {
     declaredPackages(parsedObject(files.read(COMPOSER_JSON)), ['require', 'require-dev'])
   )
 
+  const textOf = (names: string[]): string =>
+    names
+      .filter((name) => files.names.includes(name))
+      .map((name) => files.read(name) ?? '')
+      .join('\n')
+      .toLowerCase()
+  const dependencyText = memoized(() => pythonDependencyText(textOf(PYTHON_MANIFESTS)))
+
   return {
     hasFile: (name) => files.names.includes(name),
     hasFileEndingWith: (suffix) => files.names.some((name) => name.endsWith(suffix)),
     hasPath: (relativePath) => files.has(relativePath),
     javascriptPackages,
     composerPackages,
-    textOf: (names) =>
-      names
-        .filter((name) => files.names.includes(name))
-        .map((name) => files.read(name) ?? '')
-        .join('\n')
-        .toLowerCase(),
+    textOf,
+    pythonDependencyText: dependencyText,
   }
 }

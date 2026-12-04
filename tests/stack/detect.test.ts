@@ -1,30 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { detectStack } from '../../src/stack/detect'
 import type { ProjectFiles } from '../../src/stack/types'
-
-interface FakeProject {
-  /** The root folder's files, by name: their text, or null for a file the detector can't read */
-  files?: Record<string, string | null>
-  /** Paths below the root that exist */
-  paths?: string[]
-}
-
-function project({ files = {}, paths = [] }: FakeProject): ProjectFiles {
-  return {
-    names: Object.keys(files),
-    has: (relativePath) => paths.includes(relativePath),
-    read: (name) => files[name] ?? null,
-  }
-}
-
-function packageJson(dependencies: string[], devDependencies: string[] = []): string {
-  const toObject = (names: string[]) => Object.fromEntries(names.map((name) => [name, '^1.0.0']))
-  return JSON.stringify({
-    name: 'app',
-    dependencies: toObject(dependencies),
-    devDependencies: toObject(devDependencies),
-  })
-}
+import { packageJson, project } from '../helpers/stack-project'
 
 describe('detectStack', () => {
   describe('languages', () => {
@@ -140,6 +117,33 @@ describe('detectStack', () => {
     })
   })
 
+  describe('frameworks for the kind of work (WOR-173), from package.json', () => {
+    it.each([
+      ['hono', 'Hono'],
+      ['koa', 'Koa'],
+      ['commander', 'Commander'],
+      ['yargs', 'Yargs'],
+      ['@oclif/core', 'oclif'],
+    ])('reads the %s dependency as %s', (packageName, framework) => {
+      expect(detectStack(project({ files: { 'package.json': packageJson([packageName]) } })).frameworks).toEqual([
+        framework,
+      ])
+    })
+
+    it.each(['yargs-parser', 'koa-router', 'hono-jsx', 'commander-plus', '@oclif/plugin-help'])(
+      'does not take %s for the framework it starts like',
+      (packageName) => {
+        expect(detectStack(project({ files: { 'package.json': packageJson([packageName]) } })).frameworks).toEqual([])
+      }
+    )
+
+    it('reads selenium-webdriver as the tool Selenium', () => {
+      const stack = detectStack(project({ files: { 'package.json': packageJson([], ['selenium-webdriver']) } }))
+
+      expect(stack.tools).toEqual(['Selenium'])
+    })
+  })
+
   describe('frameworks from the text of other manifests', () => {
     it.each([
       ['pyproject.toml', 'dependencies = ["django>=4.2", "requests"]', 'Django'],
@@ -181,6 +185,68 @@ describe('detectStack', () => {
       const stack = detectStack(project({ files: { [fileName]: 'org.springframework.boot:spring-boot-starter-web' } }))
 
       expect(stack).toMatchObject({ languages: ['Java'], frameworks: ['Spring Boot'] })
+    })
+  })
+
+  describe('frameworks for the kind of work (WOR-173), from the text of Python manifests', () => {
+    it.each([
+      ['click>=8', 'Click'],
+      ['typer[all]==0.12', 'Typer'],
+      ['pandas==2.2', 'pandas'],
+      ['scikit-learn>=1.4', 'scikit-learn'],
+      ['torch', 'PyTorch'],
+      ['tensorflow>=2.15', 'TensorFlow'],
+      ['jupyter', 'Jupyter'],
+      ['jupyterlab>=4', 'Jupyter'],
+      ['apache-airflow==2.9', 'Airflow'],
+      ['pyspark>=3.5', 'PySpark'],
+    ])('reads %s in requirements.txt as %s', (line, framework) => {
+      expect(detectStack(project({ files: { 'requirements.txt': `requests\n${line}\n` } })).frameworks).toEqual([
+        framework,
+      ])
+    })
+
+    it.each(['click-plugins', 'typer-slim', 'pandas-stubs', 'torchvision', 'tensorflow-io', 'jupyter-server-proxy'])(
+      'does not take %s for the library it starts like',
+      (line) => {
+        expect(detectStack(project({ files: { 'requirements.txt': `${line}==1.0` } })).frameworks).toEqual([])
+      }
+    )
+
+    it('reads selenium as the tool Selenium, once, whichever manifest names it', () => {
+      const stack = detectStack(
+        project({
+          files: { 'requirements.txt': 'selenium==4.20', 'package.json': packageJson([], ['selenium-webdriver']) },
+        })
+      )
+
+      expect(stack.tools).toEqual(['Selenium'])
+    })
+  })
+
+  describe('engines and project files for the kind of work (WOR-173)', () => {
+    it.each([
+      [{ 'project.godot': '' }, 'Godot'],
+      [{ 'MyGame.uproject': '{}' }, 'Unreal Engine'],
+    ])('reads %j as the framework %s', (files, framework) => {
+      expect(detectStack(project({ files })).frameworks).toEqual([framework])
+    })
+
+    it('reads the ProjectSettings and Assets folders together as Unity', () => {
+      const stack = detectStack(project({ files: {}, paths: ['ProjectSettings', 'Assets'] }))
+
+      expect(stack.frameworks).toEqual(['Unity'])
+    })
+
+    it.each([['ProjectSettings'], ['Assets']])('does not take the folder %s alone for Unity', (folder) => {
+      expect(detectStack(project({ files: {}, paths: [folder] })).frameworks).toEqual([])
+    })
+
+    it.each([
+      [{ 'dbt_project.yml': '' }, 'dbt'],
+      [{ 'platformio.ini': '' }, 'PlatformIO'],
+    ])('reads %j as the tool %s', (files, tool) => {
+      expect(detectStack(project({ files })).tools).toEqual([tool])
     })
   })
 
@@ -262,28 +328,42 @@ describe('detectStack', () => {
   })
 
   describe('limits', () => {
-    it('lists at most five frameworks, in the vocabulary order', () => {
+    it('lists every framework that matches, in the vocabulary order, as the kind of work needs them all', () => {
       const stack = detectStack(
         project({
           files: {
             'package.json': packageJson(
-              ['next', 'react', 'react-native', 'expo', 'vue', 'nuxt', 'svelte', 'astro'],
+              ['next', 'react', 'react-native', 'expo', 'vue', 'nuxt', 'svelte', 'astro', 'express', 'commander'],
               ['vite', 'tailwindcss', 'vitest', 'jest', 'cypress', 'playwright']
             ),
           },
         })
       )
 
-      expect(stack.frameworks).toEqual(['Next.js', 'React', 'React Native', 'Expo', 'Vue'])
+      expect(stack.frameworks).toEqual([
+        'Next.js',
+        'React',
+        'React Native',
+        'Expo',
+        'Vue',
+        'Nuxt',
+        'Svelte',
+        'Astro',
+        'Express',
+        'Commander',
+      ])
     })
 
-    it('keeps Docker and GitHub Actions for a JavaScript project that already has five test and build tools', () => {
+    it('lists every tool that matches, so Docker and CI are not pushed out by test tools', () => {
       const stack = detectStack(
         project({
           files: {
-            'package.json': packageJson([], ['vite', 'tailwindcss', 'vitest', 'jest', 'cypress']),
+            'package.json': packageJson([], ['vite', 'tailwindcss', 'vitest', 'jest', 'cypress', 'playwright']),
             Dockerfile: '',
             Makefile: '',
+            'nx.json': '{}',
+            'turbo.json': '{}',
+            'main.tf': '',
           },
           paths: ['.github/workflows'],
         })
@@ -294,28 +374,33 @@ describe('detectStack', () => {
         'Tailwind CSS',
         'Vitest',
         'Jest',
+        'Playwright',
         'Cypress',
         'Docker',
         'GitHub Actions',
+        'Terraform',
         'Make',
+        'Nx',
+        'Turborepo',
       ])
     })
 
-    it('lists at most eight tools', () => {
+    it('lists at most five languages', () => {
       const stack = detectStack(
         project({
           files: {
-            'package.json': packageJson([], ['vite', 'tailwindcss', 'vitest', 'jest', 'cypress']),
-            Dockerfile: '',
-            Makefile: '',
-            'nx.json': '{}',
-            'turbo.json': '{}',
+            'package.json': packageJson([]),
+            'go.mod': '',
+            'Cargo.toml': '',
+            Gemfile: '',
+            'composer.json': '',
+            'pom.xml': '',
+            'mix.exs': '',
           },
-          paths: ['.github/workflows'],
         })
       )
 
-      expect(stack.tools).toHaveLength(8)
+      expect(stack.languages).toHaveLength(5)
     })
 
     it('keeps only names from the vocabulary', () => {
