@@ -8,6 +8,9 @@ vi.mock('../../src/db', () => ({
   getLastEvent: vi.fn(),
   mergeRecentEdit: vi.fn(),
   getLastEventForCwd: vi.fn(),
+  readStoredProjectStack: vi.fn(),
+  saveStoredProjectStack: vi.fn(),
+  touchStoredProjectStack: vi.fn(),
 }))
 // The normaliser reads the config (the AI-tool setting) when it loads, so the mock needs a value up front
 vi.mock('../../src/config', async () => {

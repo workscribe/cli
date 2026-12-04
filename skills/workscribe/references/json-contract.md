@@ -29,6 +29,7 @@ Each session is one project's **thread**: that project's work inside a work bloc
       "activeMinutes": 70,
       "blockId": 1,
       "alongside": ["web|2026-10-25T09:40:00.000Z"],
+      "stack": { "languages": ["TypeScript"], "frameworks": ["Next.js", "React"], "tools": ["Vitest"] },
       "tickets": ["API-412"],
       "notes": ["blocked on staging credentials"],
       "commits": [
@@ -53,6 +54,7 @@ Each session is one project's **thread**: that project's work inside a work bloc
 | `alongside` | The keys of the sessions worked in the same block. Don't mention those projects — Workscribe adds an `Alongside:` line under each summary itself, and a `Started in:` line when an agent session began outside the project — and leave their work to their own blocks. |
 | `tickets` | Ticket keys the session's branches and commits name. Mention one when the work is about it (e.g. "Fixed the token refresh race (API-412)"); don't list them for their own sake. May be empty even when a branch names one, right after an update. |
 | `repoPath` | Where to read files if a commit needs context. `null` outside a git repo. |
+| `stack` | What the project is made of (`languages`, `frameworks`, `tools`), or `null` when not known. Use it only to name the kind of work correctly ("fixed a Next.js route"); never list it, and don't guess a stack when it is `null`. |
 | `notes` | The developer's own notes — always include them. |
 | `commits` | The main source of outcomes. `source: "git"` has a short `hash` to cite; `"captured"` commits have `hash: null` (amended or rebased). |
 | `events[].category` | What kind of work: `testing`, `building`, `shipping`, `dependencies`, `releasing`, `ai_session`, `code_edit`, `other`, … |

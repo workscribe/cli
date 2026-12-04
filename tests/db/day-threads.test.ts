@@ -7,6 +7,7 @@ import { isReadyForThreads, readDayThreads } from '../../src/db/day-threads'
 import type { DataJob } from '../../src/db/jobs/types'
 import { upsertAgentSession } from '../../src/db/agent-sessions'
 import { buildDayBlocks } from '../../src/sessions/blocks'
+import { saveProjectStack } from '../../src/db/project-stack'
 
 // Migration 006 normalises stored events using the user's config — keep it off the real one
 vi.mock('../../src/config', () => ({ readConfig: vi.fn(() => ({ capture: { aiTools: true } })) }))
@@ -204,5 +205,22 @@ describe("readDayThreads: the folders of a thread's project (WOR-201)", () => {
       ['/s/landing-page'],
       [],
     ])
+  })
+})
+
+describe("readDayThreads: what a thread's project is made of (WOR-172)", () => {
+  const NEXT_JS = { languages: ['TypeScript'], frameworks: ['Next.js', 'React'], tools: [] }
+
+  it("gives each thread its project's stored stack, null for a project nobody detected and for work in no project", () => {
+    const db = database()
+    saveProjectStack(db, CLI, NEXT_JS, '2026-10-28T12:00:00.000Z')
+    insertEvent(db, { capturedAt: '2026-10-28T12:09:00.000Z', projectId: CLI })
+    insertEvent(db, { capturedAt: '2026-10-28T12:30:00.000Z', projectId: SITE })
+    insertEvent(db, { capturedAt: '2026-10-28T12:40:00.000Z', projectId: null })
+    build(db)
+
+    const [block] = readDayThreads(db, DATE)
+
+    expect(block.threads.map((thread) => thread.stack)).toEqual([NEXT_JS, null, null])
   })
 })

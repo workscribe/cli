@@ -4,6 +4,8 @@ import { withReadTransaction } from './transaction'
 import { getThreadEvents, readBlocksForDate, type StoredBlock, type StoredThread } from './thread-store'
 import { getAnchoredSummariesInBlock, getProjectNames } from './context-lookup'
 import { getProjectPaths } from './directory-scope'
+import { getProjectStacks } from './project-stack'
+import type { ProjectStack } from '../stack/types'
 import { getAgentSessionsOfEvents, type AgentSessionInfo } from './agent-sessions'
 import { ticketsOfEvents } from './tickets'
 import { sessionKey } from '../summary/store'
@@ -36,6 +38,8 @@ export interface DayThread extends StoredThread {
   repoName: string | null
   /** The folders of the project (every checkout and worktree); empty for the "elsewhere" thread */
   projectPaths: string[]
+  /** What the project is made of (WOR-172); null when it was never detected, and for the "elsewhere" thread */
+  stack: ProjectStack | null
   /** In grouping order */
   events: EventRow[]
   agentSessions: AgentSessionInfo[]
@@ -58,7 +62,11 @@ function projectIdsOf(blocks: StoredBlock[]): number[] {
 function toDayThread(
   db: MigrationDatabase,
   thread: StoredThread,
-  projects: { names: Map<number, string | null>; paths: Map<number, string[]> }
+  projects: {
+    names: Map<number, string | null>
+    paths: Map<number, string[]>
+    stacks: Map<number, ProjectStack | null>
+  }
 ): DayThread {
   const repoName = thread.projectId === null ? null : (projects.names.get(thread.projectId) ?? null)
   const events = getThreadEvents(db, thread.id)
@@ -68,6 +76,7 @@ function toDayThread(
     key: sessionKey(repoName, thread.startedAt),
     repoName,
     projectPaths: thread.projectId === null ? [] : (projects.paths.get(thread.projectId) ?? []),
+    stack: thread.projectId === null ? null : (projects.stacks.get(thread.projectId) ?? null),
     events,
     agentSessions: getAgentSessionsOfEvents(db, eventIds),
     tickets: ticketsOfEvents(db, eventIds),
@@ -79,7 +88,11 @@ export function readDayThreads(db: MigrationDatabase, date: string): DayBlock[] 
   return withReadTransaction(db, () => {
     const blocks = readBlocksForDate(db, date)
     const projectIds = projectIdsOf(blocks)
-    const projects = { names: getProjectNames(db, projectIds), paths: getProjectPaths(db, projectIds) }
+    const projects = {
+      names: getProjectNames(db, projectIds),
+      paths: getProjectPaths(db, projectIds),
+      stacks: getProjectStacks(db, projectIds),
+    }
     return blocks.map((block) => {
       const threads = block.threads.map((thread) => toDayThread(db, thread, projects))
       const eventIds = threads.flatMap((thread) => thread.events.map((event) => event.id))

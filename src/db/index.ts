@@ -12,6 +12,8 @@ import { mergeIntoRecentEdit, type RecentEdit } from './edit-merge'
 import { saveAnchoredSummary } from './summary-store'
 import { deleteEventRows, hasOldSessionLinks, OLD_SESSION_LINKS } from './event-delete'
 import { countOtherEventsSince, sinceIso } from './recent-events'
+import { markProjectStackChecked, readProjectStack, saveProjectStack, type StoredProjectStack } from './project-stack'
+import type { ProjectStack } from '../stack/types'
 import {
   agentSessionIdsOfDate,
   deleteEmptyAgentSessions,
@@ -66,6 +68,18 @@ export function getDb(): DatabaseSync {
 
 export function insertEvent(event: NewEvent): void {
   insertEventRecord(getDb(), event)
+}
+
+export function readStoredProjectStack(identity: string): StoredProjectStack | null {
+  return readProjectStack(getDb(), identity)
+}
+
+export function saveStoredProjectStack(projectId: number, stack: ProjectStack, checkedAt: string): void {
+  saveProjectStack(getDb(), projectId, stack, checkedAt)
+}
+
+export function touchStoredProjectStack(projectId: number, checkedAt: string): void {
+  markProjectStackChecked(getDb(), projectId, checkedAt)
 }
 
 export function mergeRecentEdit(edit: RecentEdit): boolean {

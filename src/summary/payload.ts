@@ -351,6 +351,7 @@ export function threadToPayload(
     ...spanToPayload({ ...thread, durationMinutes }, block.date, { ...options, agentSessions: thread.agentSessions }),
     activeMinutes: toActiveMinutes(thread.activeSlots),
     projectId: thread.projectId,
+    stack: thread.stack,
     ...(startedIn.length > 0 ? { startedIn } : {}),
     alongside: block.threads
       .filter((other) => other.id !== thread.id)

@@ -7,6 +7,9 @@ vi.mock('../../src/db', () => ({
   getLastEvent: vi.fn(),
   mergeRecentEdit: vi.fn(),
   getLastEventForCwd: vi.fn(),
+  readStoredProjectStack: vi.fn(),
+  saveStoredProjectStack: vi.fn(),
+  touchStoredProjectStack: vi.fn(),
 }))
 
 vi.mock('../../src/config', () => ({ readConfig: vi.fn() }))
@@ -25,6 +28,8 @@ vi.mock('../../src/capture/git', () => ({ getRepoContext: vi.fn() }))
 vi.mock('../../src/capture/git-snapshot', () => ({ getCommitsSince: vi.fn(), latestCommitSubject: vi.fn() }))
 
 vi.mock('../../src/capture/aider', () => ({ readLastAiderPrompt: vi.fn() }))
+
+vi.mock('../../src/stack/project-files', () => ({ readProjectFiles: vi.fn() }))
 
 vi.mock('../../src/capture/commit-message-file', () => ({ readCommitMessageFile: vi.fn() }))
 
@@ -45,7 +50,15 @@ vi.mock('../../src/capture/hooks/overlaps', () => ({
 vi.mock('../../src/utils/paths', () => ({ PAUSE_FLAG_PATH: '/home/user/.workscribe/paused' }))
 
 import fs from 'fs'
-import { insertEvent, getLastEvent, getLastEventForCwd, mergeRecentEdit } from '../../src/db'
+import {
+  insertEvent,
+  getLastEvent,
+  getLastEventForCwd,
+  mergeRecentEdit,
+  readStoredProjectStack,
+  saveStoredProjectStack,
+} from '../../src/db'
+import { readProjectFiles } from '../../src/stack/project-files'
 import { readConfig } from '../../src/config'
 import { normalizeCommand } from '../../src/normalize/patterns'
 import { shouldFilter, isDuplicate } from '../../src/capture/filter'
@@ -70,6 +83,9 @@ const mockGetLastEventForCwd = getLastEventForCwd as ReturnType<typeof vi.fn>
 const mockMergeRecentEdit = mergeRecentEdit as ReturnType<typeof vi.fn>
 const mockAgentSourcesWith = agentSourcesWith as ReturnType<typeof vi.fn>
 const mockReadLastAiderPrompt = readLastAiderPrompt as ReturnType<typeof vi.fn>
+const mockReadStoredStack = readStoredProjectStack as ReturnType<typeof vi.fn>
+const mockSaveStoredStack = saveStoredProjectStack as ReturnType<typeof vi.fn>
+const mockReadProjectFiles = readProjectFiles as ReturnType<typeof vi.fn>
 
 const BASE_CONFIG = {
   capture: { ignore: [], aiTools: true, includeAiderPrompt: true },
@@ -1197,5 +1213,105 @@ describe('captureCommand — what a compound command’s exit says of its files'
     const files = Array.from({ length: 80 }, (_unused, index) => `f${index}.ts`)
 
     expect(linkedBy(`rm ${files.join(' ')}`)).toHaveLength(50)
+  })
+})
+
+describe('captureCommand — the stack of the project (WOR-172)', () => {
+  const API = { identity: 'remote:github.com/acme/api', kind: 'remote' as const }
+  const WEB = { identity: 'remote:github.com/acme/web', kind: 'remote' as const }
+  const inApi = { repoName: 'api', branch: 'main', root: '/Users/dev/api', remote: null, project: API }
+  const GO_PROJECT = { names: ['go.mod'], has: () => false, read: () => '' }
+  const GO_STACK = { languages: ['Go'], frameworks: [], tools: [] }
+
+  beforeEach(() => {
+    mockGetRepoContext.mockReturnValue(inApi)
+    mockReadStoredStack.mockImplementation((identity: string) => ({
+      projectId: identity === API.identity ? 7 : 8,
+      stack: null,
+      checkedAt: null,
+    }))
+    mockReadProjectFiles.mockReturnValue(GO_PROJECT)
+  })
+
+  it('reads the stack of the project of a shell event once the event is stored', () => {
+    captureCommand({ command: 'npm test', cwd: '/Users/dev/api', exitCode: 0, durationMs: 10 })
+
+    expect(mockReadProjectFiles).toHaveBeenCalledWith('/Users/dev/api')
+    expect(mockSaveStoredStack).toHaveBeenCalledWith(7, GO_STACK, expect.any(String))
+    expect(mockInsertEvent.mock.invocationCallOrder[0]).toBeLessThan(mockSaveStoredStack.mock.invocationCallOrder[0])
+  })
+
+  it('reads the stack of the project of an editor or agent edit too', () => {
+    captureCommand({
+      cwd: '/Users/dev/api',
+      exitCode: null,
+      durationMs: null,
+      type: 'code_edit',
+      file: '/Users/dev/api/src/a.ts',
+      source: 'vscode',
+    })
+
+    expect(mockSaveStoredStack).toHaveBeenCalledWith(7, GO_STACK, expect.any(String))
+  })
+
+  it('reads the stack of the project an agent command is attributed to, as well as its own', () => {
+    const OUTSIDE = { repoName: null, branch: null, root: null, remote: null, project: null }
+    mockGetRepoContext.mockImplementation((directory: string) =>
+      directory === '/Users/dev/web' ? { ...inApi, root: '/Users/dev/web', project: WEB } : OUTSIDE
+    )
+
+    captureCommand({
+      command: 'cd /Users/dev/web && npm test',
+      cwd: '/Users/dev',
+      exitCode: 0,
+      durationMs: 10,
+      agentSession: { source: 'claude-code', sessionId: 'conversation-1' },
+    })
+
+    expect(mockReadProjectFiles).toHaveBeenCalledWith('/Users/dev/web')
+    expect(mockSaveStoredStack).toHaveBeenCalledWith(8, GO_STACK, expect.any(String))
+  })
+
+  it('reads nothing when an edit merged into a recent one stored nothing new', () => {
+    mockMergeRecentEdit.mockReturnValueOnce(true)
+
+    captureCommand({
+      cwd: '/Users/dev/api',
+      exitCode: null,
+      durationMs: null,
+      type: 'code_edit',
+      file: '/Users/dev/api/src/a.ts',
+    })
+
+    expect(mockInsertEvent).not.toHaveBeenCalled()
+    expect(mockReadStoredStack).not.toHaveBeenCalled()
+  })
+
+  it('reads nothing for an event outside any project', () => {
+    mockGetRepoContext.mockReturnValue({ repoName: null, branch: null, root: null, remote: null, project: null })
+
+    captureCommand({ command: 'ls', cwd: '/tmp', exitCode: 0, durationMs: 10 })
+
+    expect(mockReadStoredStack).not.toHaveBeenCalled()
+    expect(mockReadProjectFiles).not.toHaveBeenCalled()
+  })
+
+  it('reads nothing for an event capture drops', () => {
+    mockShouldFilter.mockReturnValue(true)
+
+    captureCommand({ command: 'ls', cwd: '/Users/dev/api', exitCode: 0, durationMs: 10 })
+
+    expect(mockReadStoredStack).not.toHaveBeenCalled()
+  })
+
+  it('never lets a failing stack read fail the capture', () => {
+    mockReadStoredStack.mockImplementation(() => {
+      throw new Error('database is locked')
+    })
+
+    expect(() =>
+      captureCommand({ command: 'npm test', cwd: '/Users/dev/api', exitCode: 0, durationMs: 10 })
+    ).not.toThrow()
+    expect(mockInsertEvent).toHaveBeenCalledTimes(1)
   })
 })
