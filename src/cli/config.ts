@@ -9,6 +9,7 @@ import {
   isRemovedProfilesSetting,
   isRemovedTelemetrySetting,
 } from '../config/removed-settings'
+import { isProjectStackKey, parseProjectStackKey } from '../config/project-stack-override'
 import { log } from '../utils/logger'
 import { getDb } from '../db'
 import { requestTicketRelink } from '../db/jobs/ticket-refs'
@@ -84,6 +85,9 @@ function setRetentionSetting(key: string, value: string): void {
   log.success(`Set ${chalk.cyan(key)} = ${chalk.yellow(value)}`)
 }
 
+const PROJECT_STACK_KEY_MESSAGE =
+  'A correction is projectStack.<absolute-path>.kind or projectStack.<absolute-path>.languages, for example: workscribe config set projectStack./Users/me/api.kind Backend'
+
 export function registerConfig(program: Command): void {
   const configCmd = program
     .command('config')
@@ -114,6 +118,10 @@ export function registerConfig(program: Command): void {
         log.error(REMOVED_PROFILES_SETTING_MESSAGE)
         process.exit(1)
       }
+      if (isProjectStackKey(key) && parseProjectStackKey(key) === null) {
+        log.error(PROJECT_STACK_KEY_MESSAGE)
+        process.exit(1)
+      }
       if (key === SUMMARY_SCOPE_KEY && !isSummaryScope(value)) {
         log.error(
           `summary.scope is ${SUMMARY_SCOPES.join(' or ')}: \`cwd\` shows the work of the directory you are in, \`all\` the whole day`
@@ -133,8 +141,12 @@ export function registerConfig(program: Command): void {
       // Turning the agent's words off forgets the ones kept. The database first, so a locked one leaves the setting on
       if (key === AGENT_MESSAGES_KEY && updated.capture.agentMessages === false) clearAgentMessages(getDb())
       writeConfig(updated)
+      // A project's folder in the key (`/Users/me/monkey-app`) must not read as a secret
       const isSensitive =
-        key.toLowerCase().includes('key') || key.toLowerCase().includes('secret') || key.toLowerCase().includes('token')
+        !isProjectStackKey(key) &&
+        (key.toLowerCase().includes('key') ||
+          key.toLowerCase().includes('secret') ||
+          key.toLowerCase().includes('token'))
       const displayValue = isSensitive ? '[set]' : chalk.yellow(value)
       log.success(`Set ${chalk.cyan(key)} = ${displayValue}`)
     })

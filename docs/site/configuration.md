@@ -230,6 +230,22 @@ workscribe config set projects./Users/me/sandbox/chronicle workscribe
 3. `package.json` `name` field (strips `@scope/` prefix)
 4. Folder name (fallback)
 
+### Correcting a project's kind of work and languages
+
+Workscribe tells the languages and the kind of work of a project in its summary heading (`## workscribe/cli (TypeScript, CLI)`) and in `sessions --json`, worked out from the project's files and from the files you changed. When it guesses wrong, say so:
+
+| Key | Type | Description |
+|---|---|---|
+| `projectStack.<absolute-path>.kind` | text | The kind of work to show, for example `Backend`. Any name you like: you are not limited to the ones Workscribe knows |
+| `projectStack.<absolute-path>.languages` | text or list | The languages to show, separated by commas (`TypeScript,Go`), at most 4 |
+
+```bash
+workscribe config set projectStack./Users/me/sandbox/chronicle.kind Backend
+workscribe config set projectStack./Users/me/sandbox/chronicle.languages TypeScript,SQL
+```
+
+The path is any one folder of the project, and may hold dots. A correction replaces the guess in the day's summary, the week, `context` and `sessions --json`, and for the languages it wins over the files you changed. A name keeps only letters, digits, spaces and `+ # . / -`, so `C#`, `C++` and `Node.js` work; a kind is cut at 40 characters and a language at 30. Delete the entry from `config.json` to go back to the guess.
+
 ---
 
 ## Integrations

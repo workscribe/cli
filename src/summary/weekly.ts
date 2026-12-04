@@ -6,7 +6,7 @@ import { DAY_GIT_BUDGET_MS, lookupDayCommits } from './day-commits'
 import { createReadResolver } from './read-resolver'
 import { keepsStdoutClean, type SummaryFormat } from './output-format'
 import { toPlainText } from './plain-text'
-import { weekLayoutOf } from '../ai/engines/template/week'
+import { weekLayoutOf, type WeekLayoutData } from '../ai/engines/template/week'
 import { narrowThread } from './day-scope'
 import { emptyScopeText, printScopeNote, scopeFooterText, unknownDirectoryText } from './scope-notes'
 import type { ScopeJson, ScopeMatcher } from './directory-scope'
@@ -170,10 +170,16 @@ interface WeekJsonInput {
   hiddenProjects: number
 }
 
+/** The layout without the label of each project, which is for the text: `week --json` keeps the shape it has always had. */
+function withoutLabels(layout: WeekLayoutData): WeekLayoutData {
+  if (layout.by !== 'project') return layout
+  return { by: 'project', projects: layout.projects.map(({ label: _label, ...project }) => project) }
+}
+
 /** The week as one JSON document (`summary.format=json`): projects → branches, or days → bullets, and the scope. */
 function weekJson({ payload, includeCategories, scope, hiddenProjects }: WeekJsonInput): string {
   const { weekStart, weekEnd } = payload
-  const layout = weekLayoutOf(payload, includeCategories)
+  const layout = withoutLabels(weekLayoutOf(payload, includeCategories))
   return JSON.stringify(
     { weekStart, weekEnd, ...layout, scope: scope.json, hidden: { projects: hiddenProjects } },
     null,

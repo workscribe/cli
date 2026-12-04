@@ -3,6 +3,7 @@ import path from 'path'
 import { CONFIG_PATH } from '../utils/paths'
 import { DEFAULT_TICKET_PATTERN } from '../capture/tickets'
 import { withoutRemovedProfiles } from './removed-settings'
+import { parseProjectStackKey, type ProjectStackCorrection } from './project-stack-override'
 import { DEFAULT_RETENTION, retentionPolicyOf, type RetentionConfig, type RetentionPolicy } from './retention'
 import type { SummaryScope } from './summary-scope'
 
@@ -62,6 +63,9 @@ export interface WorkscribeConfig {
     engine?: string
   }
   projects?: Record<string, string> // absolute path → display name override
+  // absolute path → a correction of the kind of work and languages worked out for the project (WOR-173); read through
+  // `projectStackOverride`, never trusted as is
+  projectStack?: Record<string, ProjectStackCorrection>
   integrations?: {
     slackWebhook?: string
     webhook?: string
@@ -153,7 +157,14 @@ export function writeConfig(config: WorkscribeConfig): void {
   }
 }
 
+function plainObjectOrEmpty(value: unknown): Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {}
+}
+
 export function getConfigValue(config: WorkscribeConfig, key: string): unknown {
+  // The path of a `projectStack.<path>.<field>` key holds dots, so it isn't split on them (WOR-173)
+  const projectStackKey = parseProjectStackKey(key)
+  if (projectStackKey) return config.projectStack?.[projectStackKey.path]?.[projectStackKey.field]
   const parts = key.split('.')
   let cur: unknown = config
   for (const part of parts) {
@@ -164,8 +175,20 @@ export function getConfigValue(config: WorkscribeConfig, key: string): unknown {
 }
 
 export function setConfigValue(config: WorkscribeConfig, key: string, value: string): WorkscribeConfig {
-  const parts = key.split('.')
   const result = JSON.parse(JSON.stringify(config)) as WorkscribeConfig
+  const projectStackKey = parseProjectStackKey(key)
+  if (projectStackKey) {
+    // Text stays text: a kind of `2` is not the number 2, and languages stay as typed (`TypeScript,Go`). A config edited by
+    // hand may hold something else where the corrections go: that is replaced, as it could never have been read.
+    const corrections = plainObjectOrEmpty(result.projectStack) as NonNullable<WorkscribeConfig['projectStack']>
+    corrections[projectStackKey.path] = {
+      ...plainObjectOrEmpty(corrections[projectStackKey.path]),
+      [projectStackKey.field]: value,
+    }
+    result.projectStack = corrections
+    return result
+  }
+  const parts = key.split('.')
   let cur = result as unknown as Record<string, unknown>
   for (let i = 0; i < parts.length - 1; i++) {
     const part = parts[i]

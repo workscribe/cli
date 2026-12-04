@@ -341,3 +341,77 @@ describe('renderWeekByProject', () => {
     )
   })
 })
+
+describe('weekByProject: the languages and kind of work of a project (WOR-173)', () => {
+  const monday = (events: EventPayload[], overrides = {}) =>
+    week([{ date: '2026-11-02', sessions: [cli(events, overrides)] }])
+  const editOf = (changedPath: string) => ({
+    ...at(event('code_edit'), '2026-11-02T10:00:00.000Z', 'main'),
+    changedPath,
+  })
+
+  it('tells the languages and kind the project has, in its text heading', () => {
+    const projects = weekByProject(monday([editOf('src/a.ts')], { languages: ['TypeScript'], kindOfWork: 'CLI' }))
+
+    expect(projects[0].label).toBe('TypeScript, CLI')
+    expect(renderWeekByProject(projects).split('\n')[0]).toBe('## cli (TypeScript, CLI)')
+  })
+
+  it('tells the languages of the files changed over the whole week, across days', () => {
+    const tuesday = cli([{ ...editOf('tools/a.py'), capturedAt: '2026-11-03T10:00:00.000Z' }], {
+      languages: ['TypeScript'],
+      kindOfWork: 'CLI',
+    })
+    const monday = cli([editOf('tools/b.py'), editOf('tools/c.py')], { languages: ['TypeScript'], kindOfWork: 'CLI' })
+
+    const [project] = weekByProject(
+      week([
+        { date: '2026-11-02', sessions: [monday] },
+        { date: '2026-11-03', sessions: [tuesday] },
+      ])
+    )
+
+    expect(project.label).toBe('Python, CLI')
+  })
+
+  it('takes the stack languages when only Markdown was changed', () => {
+    const [project] = weekByProject(monday([editOf('README.md')], { languages: ['TypeScript'], kindOfWork: 'CLI' }))
+
+    expect(project.label).toBe('TypeScript, CLI')
+  })
+
+  it("tells a correction's languages whatever was changed", () => {
+    const [project] = weekByProject(
+      monday([editOf('a.py')], { languages: ['Go'], languagesCorrected: true, kindOfWork: 'Backend' })
+    )
+
+    expect(project.label).toBe('Go, Backend')
+  })
+
+  it('gives each project of the week its own label', () => {
+    const web = session([at(event('testing'), '2026-11-02T11:00:00.000Z', 'main')], {
+      project: 'web',
+      projectId: 2,
+      branches: ['main'],
+      languages: ['TypeScript'],
+      kindOfWork: 'Full-stack',
+    })
+    const projects = weekByProject(
+      week([
+        {
+          date: '2026-11-02',
+          sessions: [cli([at(event('testing'), '2026-11-02T10:00:00.000Z', 'main')], { kindOfWork: 'CLI' }), web],
+        },
+      ])
+    )
+
+    expect(projects.map((project) => project.label)).toEqual(['CLI', 'TypeScript, Full-stack'])
+  })
+
+  it('adds no label, and keeps the heading it had, for a project with nothing to say', () => {
+    const projects = weekByProject(monday([at(event('testing'), '2026-11-02T10:00:00.000Z', 'main')]))
+
+    expect(projects[0]).not.toHaveProperty('label')
+    expect(renderWeekByProject(projects).split('\n')[0]).toBe('## cli')
+  })
+})

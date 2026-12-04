@@ -342,6 +342,34 @@ describe('workscribe week', () => {
     expect(mockPostToWebhook).toHaveBeenCalledWith('https://hooks.example.com/abc', '# Week summary')
   })
 
+  describe('the languages and kind of work of a project (WOR-173)', () => {
+    const CLI_STACK = { languages: ['TypeScript'], frameworks: ['Commander'], tools: [] }
+    const weekOfCli = () =>
+      vi.mocked(loadDayThreads).mockReturnValue([block([{ ...MY_APP, stack: CLI_STACK }], { date: '2026-08-17' })])
+
+    it('tells them in the heading of the project in the text of the week', async () => {
+      weekOfCli()
+      mockCreateSummaryWriter.mockReturnValue(new TemplateProvider())
+
+      await makeProgram().parseAsync(['week'], { from: 'user' })
+
+      const printed = mockLog.plain.mock.calls.map(([line]) => String(line)).join('\n')
+      expect(printed).toContain('## my-app (TypeScript, CLI)')
+    })
+
+    it('keeps the keys of the week JSON as they were, with no label on a project', async () => {
+      weekOfCli()
+      mockReadConfig.mockReturnValue({ ...BASE_CONFIG, summary: { format: 'json' } })
+      mockCreateSummaryWriter.mockReturnValue(new TemplateProvider())
+
+      await makeProgram().parseAsync(['week'], { from: 'user' })
+
+      const json = JSON.parse(mockLog.plain.mock.calls[0][0] as string)
+      expect(Object.keys(json).sort()).toEqual(['by', 'hidden', 'projects', 'scope', 'weekEnd', 'weekStart'])
+      expect(Object.keys(json.projects[0]).sort()).toEqual(['branches', 'project'])
+    })
+  })
+
   it("gives each thread of the week git's commits for its own window, across days and blocks", async () => {
     const summarizeWeek = vi.fn().mockResolvedValue('# Week')
     mockCreateSummaryWriter.mockReturnValue({ summarizeWeek })
