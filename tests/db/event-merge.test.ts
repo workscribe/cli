@@ -11,7 +11,6 @@ import type { EventMerge } from '../../src/capture/merge-rules'
 
 // Migration 006 normalises stored events using the user's config — keep it off the real one
 vi.mock('../../src/config', () => ({ readConfig: vi.fn(() => ({ capture: { aiTools: true } })) }))
-vi.mock('../../src/profiles/loader', () => ({ getActiveProfileRules: vi.fn(() => []) }))
 
 const WORKSPACE = '/code/app'
 const SUB_FOLDER = '/code/app/sub'

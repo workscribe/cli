@@ -1,8 +1,8 @@
-// Every rule of the language profiles in `workscribe-profiles` (python-pip is part of python), as a command and what
-// it is classified as now, with no profile installed. Shared by the rules test and the data job test.
+// Every rule of the language profiles the CLI used to download (python-pip is part of python), as a command and what it
+// is classified as now. Shared by the rules test and the data job test.
 export type Row = [command: string, category: string, metadata: Record<string, unknown>]
 
-export const PROFILE_RULES: Record<string, Row[]> = {
+export const LANGUAGE_RULE_TABLE: Record<string, Row[]> = {
   python: [
     ['pip3 install requests', 'dependencies', { tool: 'pip3' }],
     ['python3 -m pip install requests', 'dependencies', { tool: 'pip' }],

@@ -1,5 +1,5 @@
 // Reclassifies stored `other` events with the classifier as it is when this runs — so on an install that first
-// opens its database with a later release, later rules and the user's active profiles apply too. That's fine:
+// opens its database with a later release, later rules apply too. That's fine:
 // it only ever improves `other` rows, never touches any other row or a stored command, and skips what it can't classify.
 import { normalizeCommand } from '../../normalize/patterns'
 import { reclassifiedEvent } from '../../normalize/reclassify'

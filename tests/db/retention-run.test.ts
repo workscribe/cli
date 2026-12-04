@@ -12,7 +12,6 @@ import { localDateStr } from '../../src/utils/format'
 import { countRows, insertEventAt, openTemporaryDatabase } from '../helpers/retention-db'
 
 vi.mock('../../src/config', () => ({ readConfig: vi.fn(() => ({ capture: { aiTools: true } })) }))
-vi.mock('../../src/profiles/loader', () => ({ getActiveProfileRules: vi.fn(() => []) }))
 
 const LIMIT_DAYS = 100
 const POLICY = {

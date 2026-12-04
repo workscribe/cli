@@ -127,6 +127,24 @@ describe('workscribe config', () => {
     })
 
     it.each([
+      ['capture.profiles', 'python'],
+      ['capture.profiles.0', 'python'],
+      ['Capture.Profiles', 'go'],
+    ])('refuses the removed profiles setting %s without reading or writing the config', async (key, value) => {
+      const exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => {
+        throw new Error('exit')
+      }) as never)
+      onTestFinished(() => exitSpy.mockRestore())
+
+      await expect(makeProgram().parseAsync(['config', 'set', key, value], { from: 'user' })).rejects.toThrow('exit')
+
+      expect(mockLog.error).toHaveBeenCalledWith(expect.stringContaining('Profiles were removed'))
+      expect(exitSpy).toHaveBeenCalledWith(1)
+      expect(mockReadConfig).not.toHaveBeenCalled()
+      expect(mockWriteConfig).not.toHaveBeenCalled()
+    })
+
+    it.each([
       ['ai.provider', 'openai'],
       ['ai.apiKey', 'sk-new'],
       ['summary.engine', 'ollama'],

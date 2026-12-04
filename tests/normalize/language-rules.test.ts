@@ -1,16 +1,14 @@
 import { describe, it, expect, vi } from 'vitest'
 import { reportedExitCode } from '../../src/normalize/exit-evidence'
 import { normalizeCommand } from '../../src/normalize/patterns'
-import { getActiveProfileRules } from '../../src/profiles/loader'
-import { PROFILE_RULES } from './language-rule-table'
+import { LANGUAGE_RULE_TABLE } from './language-rule-table'
 
-// No profile, config or AI-tool registry of the machine running the tests
-vi.mock('../../src/profiles/loader', () => ({ getActiveProfileRules: vi.fn(() => []) }))
+// No config or AI-tool registry of the machine running the tests
 vi.mock('../../src/config/registry', () => ({ loadAIToolRegistry: vi.fn(() => []) }))
-vi.mock('../../src/config', () => ({ readConfig: vi.fn(() => ({ capture: { aiTools: true, profiles: [] } })) }))
+vi.mock('../../src/config', () => ({ readConfig: vi.fn(() => ({ capture: { aiTools: true } })) }))
 
 describe('language rules', () => {
-  describe.each(Object.entries(PROFILE_RULES))('%s', (_language, rows) => {
+  describe.each(Object.entries(LANGUAGE_RULE_TABLE))('%s', (_language, rows) => {
     it.each(rows)('%s is %s', (command, category, metadata) => {
       const event = normalizeCommand(command)
       expect(event.category).toBe(category)
@@ -169,23 +167,6 @@ describe('language rules', () => {
         tool: 'clippy',
       })
       expect(exitCode).toBeNull()
-    })
-  })
-
-  describe('with a profile installed', () => {
-    it('still applies a profile rule after the built-in ones', () => {
-      vi.mocked(getActiveProfileRules).mockReturnValueOnce([
-        {
-          match: (command) =>
-            command.startsWith('frobnicate') ? { category: 'building', metadata: { tool: 'frob' } } : null,
-        },
-      ])
-      // The rules are built on first use and kept, so a fresh module is needed to see the mocked profile
-      vi.resetModules()
-      return import('../../src/normalize/patterns').then(({ normalizeCommand: freshNormalize }) => {
-        expect(freshNormalize('frobnicate all').category).toBe('building')
-        expect(freshNormalize('cargo clippy').category).toBe('linting')
-      })
     })
   })
 })

@@ -8,7 +8,6 @@ import { localDateOf } from '../../src/utils/format'
 
 // Migration 006 normalises stored events using the user's config — keep it off the real one
 vi.mock('../../src/config', () => ({ readConfig: vi.fn(() => ({ capture: { aiTools: true } })) }))
-vi.mock('../../src/profiles/loader', () => ({ getActiveProfileRules: vi.fn(() => []) }))
 
 const KEY = 'api|2026-10-28T09:00:00.000Z'
 const ANCHOR = { projectId: 4, firstEventId: 7, lastEventId: 9, isMixed: false }

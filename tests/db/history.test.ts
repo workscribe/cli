@@ -8,7 +8,6 @@ import type { EventDimensions } from '../../src/db/dimensions'
 
 // Migration 006 normalises stored events using the user's config — keep it off the real one
 vi.mock('../../src/config', () => ({ readConfig: vi.fn(() => ({ capture: { aiTools: true } })) }))
-vi.mock('../../src/profiles/loader', () => ({ getActiveProfileRules: vi.fn(() => []) }))
 
 function database(): DatabaseSync {
   const db = new DatabaseSync(':memory:')

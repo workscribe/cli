@@ -13,7 +13,6 @@ export function createTestConfig(overrides: Partial<WorkscribeConfig> = {}): Wor
       ignore: ['cd', 'ls', 'll', 'la', 'ls -la', 'ls -l', 'ls -a', 'pwd', 'clear', 'exit', 'history', 'man'],
       aiTools: true,
       includeAiderPrompt: true,
-      profiles: [],
       agentEdits: true,
       agentMessages: false,
       excludePaths: [],

@@ -15,7 +15,6 @@ import {
 import { getMetaValue, setMetaValue } from '../../src/db/jobs/store'
 
 vi.mock('../../src/config', () => ({ readConfig: vi.fn(() => ({ capture: { aiTools: true } })) }))
-vi.mock('../../src/profiles/loader', () => ({ getActiveProfileRules: vi.fn(() => []) }))
 
 const NOW = new Date('2026-10-29T12:00:00.000Z')
 

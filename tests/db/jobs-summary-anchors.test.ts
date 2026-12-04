@@ -9,7 +9,6 @@ import type { DataJob } from '../../src/db/jobs/types'
 
 // Migration 006 normalises stored events using the user's config — keep it off the real one
 vi.mock('../../src/config', () => ({ readConfig: vi.fn(() => ({ capture: { aiTools: true } })) }))
-vi.mock('../../src/profiles/loader', () => ({ getActiveProfileRules: vi.fn(() => []) }))
 
 // Midday UTC, so the local day is the same in every time zone the tests run in
 const at = (minutes: number) => new Date(Date.parse('2026-10-28T12:00:00.000Z') + minutes * 60_000).toISOString()

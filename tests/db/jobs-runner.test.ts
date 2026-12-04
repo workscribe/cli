@@ -13,7 +13,6 @@ import type { MigrationDatabase } from '../../src/db/migration-types'
 
 // Migration 006 normalises stored events using the user's config — keep it off the real one
 vi.mock('../../src/config', () => ({ readConfig: vi.fn(() => ({ capture: { aiTools: true } })) }))
-vi.mock('../../src/profiles/loader', () => ({ getActiveProfileRules: vi.fn(() => []) }))
 
 const FIXED_TIME = new Date('2026-10-29T12:00:00.000Z')
 

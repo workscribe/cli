@@ -14,7 +14,6 @@ vi.mock('../../src/utils/paths', async () => {
   return { WORKSCRIBE_DIR: directory, DB_PATH: databasePath }
 })
 vi.mock('../../src/config', () => ({ readConfig: vi.fn() }))
-vi.mock('../../src/profiles/loader', () => ({ getActiveProfileRules: vi.fn(() => []) }))
 vi.mock('../../src/config/registry', () => ({ loadAIToolRegistry: vi.fn(() => []) }))
 
 import fs from 'fs'

@@ -28,7 +28,6 @@ export const EXPORTS_DIR = path.join(xdgDataDir, 'exports')
 // Copies of the database taken before a data upgrade (src/db/jobs/backup.ts) — private, newest 3 kept
 export const BACKUPS_DIR = path.join(xdgDataDir, 'backups')
 export const PAUSE_FLAG_PATH = path.join(xdgStateDir, 'paused')
-export const PROFILES_DIR = path.join(xdgDataDir, 'profiles')
 // Fixed at ~/.workscribe/alerts.pending so shell hooks can check it without knowing XDG paths.
 // Content is irrelevant — its presence signals pending alerts.
 export const ALERTS_PENDING_PATH = path.join(LEGACY_DIR, 'alerts.pending')

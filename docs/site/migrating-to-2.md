@@ -47,6 +47,6 @@ Until those settings are removed, `summary`, `week`, `export` and `status` print
 
 **VS Code status bar:** unchanged. It shows a session's saved summary when there is one, otherwise the template.
 
-**Profiles:** profile rules keep classifying your commands. Profile `aiContext` text is no longer used.
+**Profiles:** the profile system has since been removed. The rules for Go, Rust, Python, Ruby, PHP, .NET and Java are built in, so nothing needs installing, `workscribe profile` and the `capture.profiles` setting no longer exist, and an old `capture.profiles` in your config is ignored. You can delete the downloaded profiles in `~/.workscribe/profiles/` (or `profiles/` in your Workscribe data folder).
 
 **`workscribe config set ai.…` or `summary.engine`:** refused with a message pointing to the agent skill.

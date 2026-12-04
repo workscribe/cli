@@ -1,5 +1,5 @@
 // Classifies compound shell commands — `cd app && pnpm nx test shell 2>&1 | tail -40; npx tsc` — by their most
-// telling step. Pure: the rule matcher is passed in, so this module doesn't load the rules (or the profiles).
+// telling step. Pure: the rule matcher is passed in, so this module doesn't load the rules.
 import { commandSteps, isGlueStep, simpleCommandOf } from '../capture/command-steps'
 import { DEFAULT_EXCLUDED_CATEGORIES } from '../summary/exclusions'
 import type { NormalizedEvent } from './patterns'

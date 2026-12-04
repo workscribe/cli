@@ -9,7 +9,6 @@ import { localDateStr } from '../../src/utils/format'
 import { insertEventAt, openTemporaryDatabase } from '../helpers/retention-db'
 
 vi.mock('../../src/config', () => ({ readConfig: vi.fn(() => ({ capture: { aiTools: true } })) }))
-vi.mock('../../src/profiles/loader', () => ({ getActiveProfileRules: vi.fn(() => []) }))
 
 const POLICY = { status: 'ok' as const, retention: { days: 100, keepForever: false, summaryDays: null } }
 const DAY_ONE = new Date(2026, 10, 23, 9)

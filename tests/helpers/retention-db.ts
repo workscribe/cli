@@ -10,7 +10,7 @@ import { GATE_JOB_NAMES } from '../../src/db/retention-run'
 
 // A real SQLite database in a temp folder, for the tests of removing old data (WOR-179): a file, with the write-ahead
 // log on, because the removal's locks and its effect on the file's bytes are part of what is tested. Closed and
-// deleted when the test ends. Tests that use it mock `../../src/config` and `../../src/profiles/loader`, which the
+// deleted when the test ends. Tests that use it mock `../../src/config`, which the
 // migrations read.
 
 export interface TemporaryDatabase {

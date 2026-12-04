@@ -11,7 +11,6 @@ import { getMetaValue, setMetaValue } from '../../src/db/jobs/store'
 
 // Migration 006 normalises stored events using the user's config — keep it off the real one
 vi.mock('../../src/config', () => ({ readConfig: vi.fn(() => ({ capture: { aiTools: true } })) }))
-vi.mock('../../src/profiles/loader', () => ({ getActiveProfileRules: vi.fn(() => []) }))
 
 const SECRET = 'FAKESECRETVALUE'
 const COMMAND_WITH_SECRET = `run --password=${SECRET}`

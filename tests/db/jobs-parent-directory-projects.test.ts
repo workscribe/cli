@@ -11,7 +11,6 @@ import { addProject, projectsDatabase } from '../helpers/projects-db'
 
 // Migration 006 normalises stored events using the user's config — keep it off the real one
 vi.mock('../../src/config', () => ({ readConfig: vi.fn(() => ({ capture: { aiTools: true } })) }))
-vi.mock('../../src/profiles/loader', () => ({ getActiveProfileRules: vi.fn(() => []) }))
 
 const HOME = '/home/dev'
 const PARENT = '/home/dev/sandbox/workscribe'

@@ -10,7 +10,6 @@ import { linkEventFile, upsertFile, upsertProject } from '../../src/db/dimension
 
 // Migration 006 normalises stored events using the user's config — keep it off the real one
 vi.mock('../../src/config', () => ({ readConfig: vi.fn(() => ({ capture: { aiTools: true } })) }))
-vi.mock('../../src/profiles/loader', () => ({ getActiveProfileRules: vi.fn(() => []) }))
 
 const CLI_ROOT = '/s/workscribe/workscribe-cli'
 const SITE_ROOT = '/s/workscribe/workscribe-landing-page'

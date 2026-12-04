@@ -2,6 +2,7 @@ import fs from 'fs'
 import path from 'path'
 import { CONFIG_PATH } from '../utils/paths'
 import { DEFAULT_TICKET_PATTERN } from '../capture/tickets'
+import { withoutRemovedProfiles } from './removed-settings'
 import { DEFAULT_RETENTION, retentionPolicyOf, type RetentionConfig, type RetentionPolicy } from './retention'
 import type { SummaryScope } from './summary-scope'
 
@@ -33,7 +34,6 @@ export interface WorkscribeConfig {
     ignore: string[]
     aiTools: boolean
     includeAiderPrompt: boolean
-    profiles: string[]
     // Coding agents' file edits: the path and line counts, never the text. On by default, like editor saves
     agentEdits: boolean
     // Coding agents' own recaps and compaction summaries: free text, so off by default; redacted and capped when on
@@ -86,7 +86,6 @@ const DEFAULTS: WorkscribeConfig = {
     ignore: ['cd', 'ls', 'll', 'la', 'ls -la', 'ls -l', 'ls -a', 'pwd', 'clear', 'exit', 'history', 'man'],
     aiTools: true,
     includeAiderPrompt: true,
-    profiles: [],
     agentEdits: true,
     agentMessages: false,
     excludePaths: [],
@@ -114,7 +113,8 @@ export function readConfig(): WorkscribeConfig {
     // `telemetry` was removed (WOR-181): a config written before that still holds it, with its install ID. It is
     // dropped here, so it never reaches `config list` or a bug report, and leaves the file with the next save.
     const { telemetry: _removedTelemetry, ...parsed } = JSON.parse(raw)
-    return deepMerge(DEFAULTS, parsed)
+    // `capture.profiles` was removed (WOR-171) and is dropped the same way, from inside `capture`
+    return deepMerge(DEFAULTS, withoutRemovedProfiles(parsed))
   } catch {
     return deepMerge(DEFAULTS, {})
   }

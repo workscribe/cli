@@ -16,7 +16,6 @@ vi.mock('../../src/utils/paths', async () => {
 vi.mock('../../src/config', () => ({
   readConfig: vi.fn(() => ({ session: { idleTimeout: 30 }, capture: { aiTools: true } })),
 }))
-vi.mock('../../src/profiles/loader', () => ({ getActiveProfileRules: vi.fn(() => []) }))
 vi.mock('../../src/config/registry', () => ({ loadAIToolRegistry: vi.fn(() => []) }))
 
 import fs from 'fs'

@@ -326,7 +326,6 @@ describe('captureCommand — bounded stored command', () => {
     const { normalizeCommand: realNormalize } =
       await vi.importActual<typeof import('../../src/normalize/patterns')>('../../src/normalize/patterns')
     mockNormalize.mockImplementation(realNormalize)
-    mockReadConfig.mockReturnValue({ ...BASE_CONFIG, capture: { ...BASE_CONFIG.capture, profiles: [] } })
 
     captureCommand({ command: COMMIT_THEN_SWITCH, cwd: '/repo', exitCode: 0, durationMs: 10 })
 

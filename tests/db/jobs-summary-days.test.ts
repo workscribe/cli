@@ -9,7 +9,6 @@ import { localDateOf } from '../../src/utils/format'
 import { getSummaryBySource, saveAnchoredSummary } from '../../src/db/summary-store'
 
 vi.mock('../../src/config', () => ({ readConfig: vi.fn(() => ({ capture: { aiTools: true } })) }))
-vi.mock('../../src/profiles/loader', () => ({ getActiveProfileRules: vi.fn(() => []) }))
 
 const THREAD_START = '2026-10-28T09:00:00.000Z'
 const KEY = `api|${THREAD_START}`

@@ -8,11 +8,10 @@ import { getJobRow } from '../../src/db/jobs/store'
 import { languageCommandsJob } from '../../src/db/jobs/language-commands'
 import { dropOldSessionsJob } from '../../src/db/jobs/drop-old-sessions'
 import { normalizeCommand } from '../../src/normalize/patterns'
-import { PROFILE_RULES } from '../normalize/language-rule-table'
+import { LANGUAGE_RULE_TABLE } from '../normalize/language-rule-table'
 
-// The job reads commands the way capture does, which reads the user's config and profiles
+// The job reads commands the way capture does, which reads the user's config
 vi.mock('../../src/config', () => ({ readConfig: vi.fn(() => ({ capture: { aiTools: true } })) }))
-vi.mock('../../src/profiles/loader', () => ({ getActiveProfileRules: vi.fn(() => []) }))
 vi.mock('../../src/config/registry', () => ({ loadAIToolRegistry: vi.fn(() => []) }))
 
 interface StoredEvent {
@@ -76,14 +75,38 @@ describe('language-commands job', () => {
 
   // The job looks only at rows whose command contains a tool word: a language rule whose tool is missing from that
   // list would classify new commands and silently skip the stored ones
-  it.each(Object.entries(PROFILE_RULES))('reaches every %s command a language rule classifies', (_language, rows) => {
+  it.each(Object.entries(LANGUAGE_RULE_TABLE))(
+    'reaches every %s command a language rule classifies',
+    (_language, rows) => {
+      const db = database()
+      const events = rows.map(([command]) => insert(db, { command, category: 'other' }))
+
+      runJob(db)
+
+      const moved = events.map((event) => row(db, event).category)
+      expect(moved).toEqual(rows.map(([, category]) => category))
+    }
+  )
+
+  // The everyday tools the removed developer profile classified (WOR-171) are in the job's word filter too
+  it.each([
+    ['npm ci', 'dependencies'],
+    ['npm link', 'dependencies'],
+    ['npm pack', 'releasing'],
+    ['npm version patch', 'versioning'],
+    ['npm audit', 'exploring'],
+    ['npm outdated', 'exploring'],
+    ['npm ls --depth=0', 'exploring'],
+    ['node --version', 'running'],
+    ['scp build.tar.gz deploy@host:/srv', 'infrastructure'],
+    ['openssl rand -hex 16', 'building'],
+  ])('moves the everyday tool command %s from other to %s', (command, expected) => {
     const db = database()
-    const events = rows.map(([command]) => insert(db, { command, category: 'other' }))
+    const event = insert(db, { command, category: 'other', metadata: '{"hint":"x","tool":"y"}' })
 
     runJob(db)
 
-    const moved = events.map((event) => row(db, event).category)
-    expect(moved).toEqual(rows.map(([, category]) => category))
+    expect(row(db, event).category).toBe(expected)
   })
 
   it('stores what a new capture would, so capture and the job agree', () => {

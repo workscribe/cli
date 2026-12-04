@@ -134,11 +134,6 @@ export function registerStatus(program: Command): void {
       const skillHint = agents.length > 0 ? ' · AI-written ones via the agent skill below' : ''
       log.plain(`  Summaries    ${chalk.cyan('template')} ${chalk.dim(`(offline)${skillHint}`)}`)
 
-      const activeProfiles = config.capture.profiles
-      log.plain(
-        `  Profiles     ${activeProfiles.length > 0 ? chalk.cyan(activeProfiles.join(', ')) : chalk.dim('none')}`
-      )
-
       log.plain(retentionStatusLine(currentRetentionStatus()))
       for (const line of formatDataLines(getDataStatus())) log.plain(line)
 
@@ -168,12 +163,7 @@ export function registerStatus(program: Command): void {
           log.plain(
             `  ${chalk.yellow('⚠')}  ${otherCount} of ${weekTotal} events (${otherPct}%) are uncategorised this week.`
           )
-          log.plain(
-            chalk.dim(
-              '     Run workscribe profile detect  — scan current directory for matching profiles\n' +
-                '     Run workscribe profile suggest  — analyse your command history'
-            )
-          )
+          log.plain(chalk.dim('     Run workscribe events to see which commands were captured'))
         }
       }
 

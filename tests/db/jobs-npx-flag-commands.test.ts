@@ -9,9 +9,8 @@ import { npxFlagCommandsJob } from '../../src/db/jobs/npx-flag-commands'
 import { dropOldSessionsJob } from '../../src/db/jobs/drop-old-sessions'
 import { normalizeCommand } from '../../src/normalize/patterns'
 
-// The job normalises stored events the way capture does, which reads the user's config and profiles
+// The job normalises stored events the way capture does, which reads the user's config
 vi.mock('../../src/config', () => ({ readConfig: vi.fn(() => ({ capture: { aiTools: true } })) }))
-vi.mock('../../src/profiles/loader', () => ({ getActiveProfileRules: vi.fn(() => []) }))
 vi.mock('../../src/config/registry', () => ({ loadAIToolRegistry: vi.fn(() => []) }))
 
 interface StoredEvent {

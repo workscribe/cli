@@ -1,8 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
-// The real normalizer runs inside migration 006 — keep it off the user's config, profiles and AI-tool registry
+// The real normalizer runs inside migration 006 — keep it off the user's config and AI-tool registry
 vi.mock('../../src/config', () => ({ readConfig: vi.fn(() => ({ capture: { aiTools: true } })) }))
-vi.mock('../../src/profiles/loader', () => ({ getActiveProfileRules: vi.fn(() => []) }))
 vi.mock('../../src/config/registry', () => ({
   loadAIToolRegistry: vi.fn(() => [
     { tool: 'claude', displayName: 'Claude Code', pattern: '^claude\\b', hook: 'claude-code', contextSource: 'hook' },

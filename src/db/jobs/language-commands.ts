@@ -4,14 +4,14 @@ import { normalizeCommand } from '../../normalize/patterns'
 import type { NormalizedEvent } from '../../normalize/patterns'
 
 // Moves stored Go, Rust, Python, Ruby, PHP, .NET and Java commands to the category the built-in language rules give
-// them (WOR-170). Before, only users with the language's profile got `testing` for `dotnet test`; for everyone else the
-// row is `other` (told as a hint), `running` or a generic `building` (`mvn test`). Each row is read the way a new
-// capture reads it, and moves only when that gives another category: it never moves a row to `other` or to an AI session
-// (a user who turned AI tools off must not get sessions from an old command), and never touches another category, the
-// stored command or the exit code. Like the other jobs that read the rules, it reads the machine's own profiles too, so
-// a rerun of capture and the job agree. That also means any candidate row that now reads differently moves, whatever
-// changed its category (an older rule, a profile), not only the language rules. Grouping doesn't read `category`, so threads don't need rebuilding. Bump the
-// version when the language rules change.
+// them (WOR-170), and in version 2 the commands of the few everyday tools the removed `developer` profile classified
+// (`npm ci`, `node --version`, `scp`, `openssl`; WOR-171). Before, only users with the language's (since removed) profile got `testing` for `dotnet test`; for
+// everyone else the row is `other` (told as a hint), `running` or a generic `building` (`mvn test`). Each row is read
+// the way a new capture reads it, and moves only when that gives another category: it never moves a row to `other` or to
+// an AI session (a user who turned AI tools off must not get sessions from an old command), and never touches another
+// category, the stored command or the exit code. That also means any candidate row that now reads differently moves,
+// whatever changed its category (an older rule), not only the language rules. Grouping doesn't read `category`, so
+// threads don't need rebuilding. Bump the version when the language rules change.
 
 const JOB_NAME = 'language-commands'
 const VERIFY_PAGE_SIZE = 500
@@ -80,6 +80,11 @@ const LANGUAGE_WORDS = [
   'java',
   'checkstyle',
   'spotbugs',
+  // Not languages: the everyday tools built in from the former `developer` profile (WOR-171)
+  'npm',
+  'node',
+  'scp',
+  'openssl',
 ]
 const WORD_FILTER = LANGUAGE_WORDS.map(() => 'command LIKE ?').join(' OR ')
 const WORD_PATTERNS = LANGUAGE_WORDS.map((word) => `%${word}%`)
@@ -175,8 +180,8 @@ function verify(db: MigrationDatabase): JobVerification {
 
 export const languageCommandsJob: DataJob = {
   name: JOB_NAME,
-  version: 1,
-  description: 'Move stored language-tool commands to the category the built-in rules give them',
+  version: 2,
+  description: 'Move stored language-tool and everyday-tool commands to the category the built-in rules give them',
   // Moved rows are simply not candidates for a move any more, so a rerun has nothing to clear first
   prepare: () => undefined,
   runBatch,
