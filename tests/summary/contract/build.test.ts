@@ -32,6 +32,7 @@ const SESSION_KEYS = [
   'project',
   'repoName',
   'repoPath',
+  'stack',
   'startedAt',
   'tickets',
 ]
@@ -199,6 +200,13 @@ describe('threadToJson', () => {
       agentSessions: [],
       tickets: [],
     })
+  })
+
+  it("tells what the thread's project is made of, and null when that is not known (WOR-172)", () => {
+    const stack = { languages: ['TypeScript'], frameworks: ['Next.js', 'React'], tools: ['Vitest'] }
+
+    expect(soloThreadToJson([capturedRow('npm test')], { stack }).stack).toEqual(stack)
+    expect(soloThreadToJson([capturedRow('npm test')]).stack).toBeNull()
   })
 
   it('lists every branch the thread touched, with branch the latest of them', () => {

@@ -96,6 +96,7 @@ export function threadToJson(
     eventCount: thread.eventCount,
     blockId: block.id,
     alongside: block.threads.filter((other) => other.id !== thread.id).map((other) => other.key),
+    stack: thread.stack,
     agentSessions: thread.agentSessions.map((agentSession) =>
       agentSessionToJson(agentSession, thread.events, { includeRecap: includeAgentRecaps === true })
     ),

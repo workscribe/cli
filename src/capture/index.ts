@@ -1,6 +1,14 @@
 import fs from 'fs'
 import os from 'os'
-import { insertEvent, getLastEvent, mergeRecentEdit, getLastEventForCwd } from '../db'
+import {
+  insertEvent,
+  getLastEvent,
+  mergeRecentEdit,
+  getLastEventForCwd,
+  readStoredProjectStack,
+  saveStoredProjectStack,
+  touchStoredProjectStack,
+} from '../db'
 import { editMetadata, type EditCounts } from './edit-counts'
 import { redact } from './redact'
 import { commandHint } from './hint'
@@ -22,6 +30,8 @@ import { loadAIToolRegistry } from '../config/registry'
 import { effectiveDirectory } from '../normalize/git-directory'
 import { readCommitMessageFile } from './commit-message-file'
 import { eventDimensions, fileEventDimensions, projectRecord } from './dimensions'
+import { refreshProjectStack } from './project-stack'
+import { readProjectFiles } from '../stack/project-files'
 import { attributeCommand, type Attribution } from './attribution'
 import { commandFileLinks } from './file-links'
 import type { AgentSessionRef } from '../db/agent-sessions'
@@ -31,6 +41,7 @@ import {
   FILE_RENAME_CATEGORY,
   fileActionOfEvent,
   type EventDimensions,
+  type ProjectRecord,
 } from '../db/dimensions'
 import type { TicketKeys } from '../db/tickets'
 import type { WorkscribeConfig } from '../config'
@@ -78,6 +89,20 @@ interface IdeMetadataInput {
 function ideEventMetadata({ type, counts, isCreate, from }: IdeMetadataInput): string | null {
   if (type === 'code_edit') return editMetadata(counts, isCreate ? FILE_CREATE_ACTION : undefined)
   return type === FILE_RENAME_CATEGORY && from ? JSON.stringify({ from }) : null
+}
+
+/**
+ * Reads the stack of each project the event just written belongs to, when its stored one is missing or a week old
+ * (WOR-172). `refreshProjectStack` never throws: a stack is never worth a failed capture.
+ */
+function refreshStacksOf(projects: (ProjectRecord | null)[], config: WorkscribeConfig): void {
+  const dependencies = {
+    store: { read: readStoredProjectStack, save: saveStoredProjectStack, touch: touchStoredProjectStack },
+    readFiles: readProjectFiles,
+    isExcludedRoot: (root: string) => isExcluded({ cwd: root }, config.capture.excludePaths),
+    now: Date.now,
+  }
+  for (const project of projects) refreshProjectStack(project, dependencies)
 }
 
 interface AttributionContext {
@@ -215,6 +240,7 @@ export function captureCommand(opts: {
       agentSession: opts.agentSession,
       merge: mergeRuleOf(opts),
     })
+    refreshStacksOf([dimensions.project], config)
     return
   }
 
@@ -311,4 +337,5 @@ export function captureCommand(opts: {
     agentSession: opts.agentSession,
     merge,
   })
+  refreshStacksOf([dimensions.project, attribution.kind === 'project' ? attribution.project : null], config)
 }

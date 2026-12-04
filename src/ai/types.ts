@@ -1,5 +1,6 @@
 import type { StoryCommit } from '../summary/story-commits'
 import type { GitMove } from '../normalize/git-move'
+import type { ProjectStack } from '../stack/types'
 
 export interface EventPayload {
   category: string
@@ -68,6 +69,8 @@ export interface SessionPayload {
   startedIn?: string[]
   /** For a thread: its project's id, so the week groups projects by identity; null outside any project */
   projectId?: number | null
+  /** For a thread: what its project is made of (WOR-172), null when never detected. Not told in any summary yet (WOR-173). */
+  stack?: ProjectStack | null
   events: EventPayload[]
   /** The agent conversations its events came from (ids match `EventPayload.agentSessionId`) */
   agentSessions?: AgentSessionPayload[]

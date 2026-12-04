@@ -1,6 +1,7 @@
 import type { EVENTS_SCHEMA_VERSION, HISTORY_SCHEMA_VERSION, SESSIONS_SCHEMA_VERSION } from './constants'
 import type { LocationContext } from '../payload'
 import type { GitCommit } from '../git-commits'
+import type { ProjectStack } from '../../stack/types'
 
 export interface EventJson {
   capturedAt: string
@@ -61,6 +62,9 @@ export interface SessionJson {
   blockId: number
   /** The `key`s of the block's other threads, in block order */
   alongside: string[]
+  /** What the project is made of, detected from its root folder's marker files and dependency names: names only, from a
+   * fixed vocabulary. Null for work outside any project and for a project not detected yet (WOR-172) */
+  stack: ProjectStack | null
   agentSessions: AgentSessionJson[]
   /** Ticket keys the thread's branches and commits name (`tickets.pattern`), sorted; may be incomplete for history
    * until the `ticket-refs` upgrade has run */

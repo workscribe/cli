@@ -648,6 +648,7 @@ describe('workscribe summary (daily)', () => {
           durationMinutes: 60,
           activeMinutes: 30,
           projectId: 4,
+          stack: null,
           alongside: [],
           events: [
             {

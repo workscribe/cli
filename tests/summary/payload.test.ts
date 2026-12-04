@@ -530,6 +530,25 @@ describe('threadToPayload: where its sessions started', () => {
   })
 })
 
+describe('threadToPayload: what its project is made of (WOR-172)', () => {
+  const context = { projects: {}, homeDir: '/Users/dev' }
+  const stack = { languages: ['Go'], frameworks: [], tools: ['Docker'] }
+
+  it("carries the project's stack for the story to use", () => {
+    const payload = threadToPayload(thread([makeEvent({ cwd: '/Users/dev/api' })], { stack }), block([]), { context })
+
+    expect(payload.stack).toEqual(stack)
+  })
+
+  it('carries null when the stack was never detected', () => {
+    const payload = threadToPayload(thread([makeEvent({ cwd: '/Users/dev/api' })], { stack: null }), block([]), {
+      context,
+    })
+
+    expect(payload.stack).toBeNull()
+  })
+})
+
 describe('spanToPayload: what was read', () => {
   const exploring = makeEvent({
     id: 2,
