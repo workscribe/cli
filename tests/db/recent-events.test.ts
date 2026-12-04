@@ -2,11 +2,10 @@ import { describe, it, expect, vi } from 'vitest'
 import { DatabaseSync } from 'node:sqlite'
 import { applyMigrations } from '../../src/db/migrate'
 import { MIGRATIONS } from '../../src/db/migrations'
-import { countOtherEventsSince, countOtherEventTools, sinceIso } from '../../src/db/recent-events'
+import { countOtherEventsSince, sinceIso } from '../../src/db/recent-events'
 
 // Migration 006 normalises stored events using the user's config — keep it off the real one
 vi.mock('../../src/config', () => ({ readConfig: vi.fn(() => ({ capture: { aiTools: true } })) }))
-vi.mock('../../src/profiles/loader', () => ({ getActiveProfileRules: vi.fn(() => []) }))
 
 const NOW = Date.parse('2026-11-09T10:00:00.000Z')
 
@@ -36,9 +35,5 @@ describe('the last days of events', () => {
 
   it("leaves out the boundary day's events from before the cutoff", () => {
     expect(countOtherEventsSince(db, sinceIso(7, NOW))).toEqual({ total: 2, otherCount: 1 })
-  })
-
-  it('counts the unclassified tools in the window only', () => {
-    expect(countOtherEventTools(db, sinceIso(7, NOW))).toEqual([{ tool: 'make', count: 1 }])
   })
 })

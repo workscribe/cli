@@ -24,7 +24,6 @@ _workscribe_completion() {
   case "$prev" in
     completions) COMPREPLY=( $(compgen -W "bash zsh fish" -- "$cur") ); return ;;
     config)      COMPREPLY=( $(compgen -W "get set list" -- "$cur") ); return ;;
-    profile)     COMPREPLY=( $(compgen -W "list add remove update detect suggest" -- "$cur") ); return ;;
   esac
   COMPREPLY=( $(compgen -W "$commands" -- "$cur") )
 }
@@ -50,7 +49,6 @@ ${commandList}
       case $words[2] in
         completions) local -a shells; shells=('bash' 'zsh' 'fish'); _describe 'shell' shells ;;
         config)      local -a sub; sub=('get:Get a value' 'set:Set a value' 'list:List all values'); _describe 'subcommand' sub ;;
-        profile)     local -a sub; sub=('list' 'add' 'remove' 'update' 'detect' 'suggest'); _describe 'subcommand' sub ;;
       esac
       ;;
   esac
@@ -67,7 +65,6 @@ export function fishCompletion(commands: CompletionCommand[]): string {
     ),
     'complete -c workscribe -n "__fish_seen_subcommand_from completions" -a "bash zsh fish"',
     'complete -c workscribe -n "__fish_seen_subcommand_from config"      -a "get set list"',
-    'complete -c workscribe -n "__fish_seen_subcommand_from profile"     -a "list add remove update detect suggest"',
   ]
   return lines.join('\n')
 }

@@ -7,7 +7,6 @@ import { fileActionOfEvent, type EventDimensions, type ProjectRecord } from '../
 
 // Migration 006 normalises stored events using the user's config — keep it off the real one
 vi.mock('../../src/config', () => ({ readConfig: vi.fn(() => ({ capture: { aiTools: true } })) }))
-vi.mock('../../src/profiles/loader', () => ({ getActiveProfileRules: vi.fn(() => []) }))
 
 const API: ProjectRecord = { identity: 'remote:github.com/acme/api', kind: 'remote', name: 'api', root: '/code/api' }
 

@@ -1,5 +1,4 @@
 import { loadAIToolRegistry } from '../config/registry'
-import { getActiveProfileRules } from '../profiles/loader'
 import { debugLog } from '../utils/logger'
 import { classifyCompound, UNCLASSIFIED } from './compound'
 import { commitMessageOf } from './commit-message'
@@ -163,6 +162,12 @@ const BASE_RULES: Rule[] = [
 
   dependencyRule(/^npm\s+(uninstall|remove|rm|un)\b/, 'npm', REMOVE_WORDS, 'remove'),
 
+  // npm's everyday subcommands, built in from the former `developer` profile (WOR-171). `ci` and `link` take no packages here
+  makeRule(/^npm\s+(ci|link)(?![\w-])/, 'dependencies', (match) => ({ tool: 'npm', subcommand: match[1] })),
+  makeRule(/^npm\s+pack(?![\w-])/, 'releasing', () => ({ tool: 'npm', subcommand: 'pack' })),
+  makeRule(/^npm\s+version(?![\w-])/, 'versioning', () => ({ tool: 'npm', subcommand: 'version' })),
+  makeRule(/^npm\s+(audit|outdated|ls)(?![\w-])/, 'exploring', (match) => ({ tool: 'npm', subcommand: match[1] })),
+
   makeRule(/^(yarn|pnpm)\s+(remove|rm|uninstall|un)\b/, 'dependencies', (match, command) =>
     dependencyMetadata(match[1], command, REMOVE_WORDS, 'remove')
   ),
@@ -210,6 +215,7 @@ const BASE_RULES: Rule[] = [
   makeRule(/^go\s+build\b/, 'building', () => ({ tool: 'go' })),
   makeRule(/^docker\s+build\b/, 'building', () => ({ tool: 'docker' })),
   makeRule(/^(mvn|gradle)\b/, 'building', (match) => ({ tool: match[1] })),
+  makeRule(/^openssl(?![\w-])/, 'building', () => ({ tool: 'openssl' })),
 
   // ─── Dev server / running ─────────────────────────────────────────────────
   makeRule(/^npm\s+run\s+(dev|start|serve)\b/, 'running', (_m, cmd) => ({
@@ -227,6 +233,8 @@ const BASE_RULES: Rule[] = [
     const parts = cmd.split(/\s+/)
     return { tool: 'ssh', target: parts[parts.length - 1] }
   }),
+
+  makeRule(/^scp(?![\w-])/, 'infrastructure', () => ({ tool: 'scp' })),
 
   makeRule(/^kubectl\b/, 'infrastructure', (_m, cmd) => {
     const parts = cmd.split(/\s+/)
@@ -273,6 +281,8 @@ const BASE_RULES: Rule[] = [
   // ─── Scripts ──────────────────────────────────────────────────────────────
   makeRule(/^(bash|sh|zsh|fish)\s+\S+/, 'running', (match) => ({ shell: match[1] })),
   makeRule(/^node\s+\S+\.(?:js|mjs|cjs)\b/, 'running', () => ({ runtime: 'node' })),
+  // Any other `node …` (`node --version`, a bare `node`): `node -e` is a read, which the read-only rule decides first
+  makeRule(/^node(?![\w-])/, 'running', () => ({ runtime: 'node' })),
   makeRule(/^python3?\s+\S+\.py\b/, 'running', () => ({ runtime: 'python' })),
 
   // ─── Linting / code quality ───────────────────────────────────────────────
@@ -316,16 +326,12 @@ function aiToolRules(): Rule[] {
   })
 }
 
-export function buildRules(profileRules: Array<{ match(cmd: string): NormalizedEvent | null }> = []): Rule[] {
-  return [...BASE_RULES, ...profileRules, ...aiToolRules()]
-}
-
-// Built on first use, not at import: the active profiles come from the config and profile files, and
-// importing this module (via capture, or the database's migrations) shouldn't read either
+// Built on first use, not at import: the AI-tool registry is read from disk, and importing this module
+// (via capture, or the database's migrations) shouldn't read it
 let activeRules: Rule[] | null = null
 
 function getRules(): Rule[] {
-  activeRules ??= buildRules(getActiveProfileRules())
+  activeRules ??= [...BASE_RULES, ...aiToolRules()]
   return activeRules
 }
 

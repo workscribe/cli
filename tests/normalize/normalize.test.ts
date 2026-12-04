@@ -722,6 +722,48 @@ describe('normalizeCommand', () => {
     })
   })
 
+  describe('everyday tools the developer profile used to classify (WOR-171)', () => {
+    it.each([
+      ['npm ci', 'dependencies', { tool: 'npm', subcommand: 'ci' }],
+      ['npm link', 'dependencies', { tool: 'npm', subcommand: 'link' }],
+      ['npm pack', 'releasing', { tool: 'npm', subcommand: 'pack' }],
+      ['npm version patch', 'versioning', { tool: 'npm', subcommand: 'version' }],
+      ['npm audit', 'exploring', { tool: 'npm', subcommand: 'audit' }],
+      ['npm outdated', 'exploring', { tool: 'npm', subcommand: 'outdated' }],
+      ['npm ls --depth=0', 'exploring', { tool: 'npm', subcommand: 'ls' }],
+      ['node --version', 'running', { runtime: 'node' }],
+      ['node', 'running', { runtime: 'node' }],
+      ['node scripts/build.js', 'running', { runtime: 'node' }],
+      ['scp build.tar.gz deploy@host:/srv', 'infrastructure', { tool: 'scp' }],
+      ['openssl rand -hex 16', 'building', { tool: 'openssl' }],
+    ])('%s is %s', (command, expectedCategory, expectedMetadata) => {
+      const result = normalize(command)
+
+      expect(result.category).toBe(expectedCategory)
+      expect(result.metadata).toMatchObject(expectedMetadata)
+    })
+
+    it('leaves code on the command line a read', () => {
+      expect(category('node -e "console.log(1)"')).toBe('exploring')
+    })
+
+    it('leaves npm install a dependency run that names its packages', () => {
+      const result = normalize('npm install zod')
+
+      expect(result.category).toBe('dependencies')
+      expect(result.metadata.packages).toEqual(['zod'])
+    })
+
+    it('does not take another binary for the tool it starts with', () => {
+      expect(category('nodemon server.js')).toBe('other')
+      expect(category('node-sass in.scss')).toBe('other')
+      expect(category('npm-check-updates')).toBe('other')
+      expect(category('scp-tool sync')).toBe('other')
+      expect(category('npm audit-ci')).toBe('other')
+      expect(category('npm ls-remote')).toBe('other')
+    })
+  })
+
   describe('npx commands', () => {
     it('classifies npx vitest as test_run', () => {
       const result = normalize('npx vitest run tests/foo.test.ts')

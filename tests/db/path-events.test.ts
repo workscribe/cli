@@ -5,7 +5,6 @@ import { MIGRATIONS } from '../../src/db/migrations'
 import { countEventsUnderFolder } from '../../src/db/path-events'
 
 vi.mock('../../src/config', () => ({ readConfig: vi.fn(() => ({ capture: { aiTools: true } })) }))
-vi.mock('../../src/profiles/loader', () => ({ getActiveProfileRules: vi.fn(() => []) }))
 
 function databaseWith(events: { cwd: string; filePath?: string }[]): DatabaseSync {
   const db = new DatabaseSync(':memory:')

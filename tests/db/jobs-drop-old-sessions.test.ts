@@ -10,7 +10,6 @@ import type { DataJob } from '../../src/db/jobs/types'
 
 // Migration 006 normalises stored events using the user's config — keep it off the real one
 vi.mock('../../src/config', () => ({ readConfig: vi.fn(() => ({ capture: { aiTools: true } })) }))
-vi.mock('../../src/profiles/loader', () => ({ getActiveProfileRules: vi.fn(() => []) }))
 
 // The old tables as `sqlite_master` lists them, by name
 const OLD_TABLES_BY_NAME = [...OLD_TABLES].sort()

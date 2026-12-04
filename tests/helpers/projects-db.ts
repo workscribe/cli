@@ -2,7 +2,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { applyMigrations } from '../../src/db/migrate'
 import { MIGRATIONS } from '../../src/db/migrations'
 
-// A real in-memory database with projects in it. A test file mocks `../../src/config` and `../../src/profiles/loader`
+// A real in-memory database with projects in it. A test file mocks `../../src/config`
 // itself (migration 006 normalises stored events using the user's config), since mocks belong to the file that makes them.
 
 export function projectsDatabase(): DatabaseSync {

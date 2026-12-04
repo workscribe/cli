@@ -13,7 +13,6 @@ import { registerExclude } from './exclude'
 import { registerUndo } from './undo'
 import { registerClear } from './clear'
 import { registerUninstall } from './uninstall'
-import { registerProfile } from './profile'
 import { registerNote } from './note'
 import { registerWeek } from './week'
 import { registerBugReport } from './bug-report'
@@ -42,7 +41,6 @@ export function registerAllCommands(program: Command): void {
   registerUndo(program)
   registerClear(program)
   registerUninstall(program)
-  registerProfile(program)
   registerNote(program)
   registerWeek(program)
   registerBugReport(program)

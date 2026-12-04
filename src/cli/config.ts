@@ -3,7 +3,12 @@ import chalk from 'chalk'
 import { readConfig, writeConfig, getConfigValue, setConfigValue } from '../config'
 import { isSummaryScope, SUMMARY_SCOPE_KEY, SUMMARY_SCOPES } from '../config/summary-scope'
 import { REMOVED_AI_SETTING_MESSAGE, isRemovedAiSetting } from '../summary/legacy-ai'
-import { REMOVED_TELEMETRY_SETTING_MESSAGE, isRemovedTelemetrySetting } from '../config/removed-settings'
+import {
+  REMOVED_PROFILES_SETTING_MESSAGE,
+  REMOVED_TELEMETRY_SETTING_MESSAGE,
+  isRemovedProfilesSetting,
+  isRemovedTelemetrySetting,
+} from '../config/removed-settings'
 import { log } from '../utils/logger'
 import { getDb } from '../db'
 import { requestTicketRelink } from '../db/jobs/ticket-refs'
@@ -103,6 +108,10 @@ export function registerConfig(program: Command): void {
       }
       if (isRemovedTelemetrySetting(key)) {
         log.error(REMOVED_TELEMETRY_SETTING_MESSAGE)
+        process.exit(1)
+      }
+      if (isRemovedProfilesSetting(key)) {
+        log.error(REMOVED_PROFILES_SETTING_MESSAGE)
         process.exit(1)
       }
       if (key === SUMMARY_SCOPE_KEY && !isSummaryScope(value)) {

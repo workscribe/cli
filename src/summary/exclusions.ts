@@ -5,7 +5,7 @@
 // `other` is intentionally kept — hints give the summary context for commands that don't fit known patterns
 // (e.g. docker compose up, make deploy, terraform apply).
 // Imports only types and the file categories, which come from a module with no database in it, so the template engine and
-// the --json contract can use this without loading profiles or the DB.
+// the --json contract can use this without loading the rules or the DB.
 import type { SessionPayload } from '../ai/types'
 import { FILE_DELETE_CATEGORY, FILE_RENAME_CATEGORY } from '../db/dimensions'
 

@@ -11,7 +11,7 @@ import { insertEventRecord, type NewEvent } from './event-writer'
 import { mergeIntoRecentEdit, type RecentEdit } from './edit-merge'
 import { saveAnchoredSummary } from './summary-store'
 import { deleteEventRows, hasOldSessionLinks, OLD_SESSION_LINKS } from './event-delete'
-import { countOtherEventsSince, countOtherEventTools, sinceIso } from './recent-events'
+import { countOtherEventsSince, sinceIso } from './recent-events'
 import {
   agentSessionIdsOfDate,
   deleteEmptyAgentSessions,
@@ -174,10 +174,6 @@ export function deleteEventsForDate(date: string): number {
     deleteEmptyAgentSessions(db, agentSessionIds)
     return result.changes
   })
-}
-
-export function getOtherEventToolCounts(days: number): { tool: string; count: number }[] {
-  return countOtherEventTools(getDb(), sinceIso(days))
 }
 
 export function getRecentOtherRate(days: number): { total: number; otherCount: number } {

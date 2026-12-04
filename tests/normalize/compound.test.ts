@@ -1,6 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
-// Only the built-in rules: no profiles or AI-tool registry from the machine running the tests
-vi.mock('../../src/profiles/loader', () => ({ getActiveProfileRules: vi.fn(() => []) }))
+// Only the built-in rules: no AI-tool registry from the machine running the tests
 vi.mock('../../src/config/registry', () => ({
   loadAIToolRegistry: vi.fn(() => [
     { tool: 'claude', displayName: 'Claude Code', pattern: '^claude\\b', hook: 'claude-code', contextSource: 'hook' },

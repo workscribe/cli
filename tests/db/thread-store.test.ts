@@ -16,7 +16,6 @@ import { buildDayBlocks } from '../../src/sessions/blocks'
 
 // Migration 006 normalises stored events using the user's config — keep it off the real one
 vi.mock('../../src/config', () => ({ readConfig: vi.fn(() => ({ capture: { aiTools: true } })) }))
-vi.mock('../../src/profiles/loader', () => ({ getActiveProfileRules: vi.fn(() => []) }))
 
 const DATE = '2026-10-28'
 const RANGE = { start: '2026-10-28T00:00:00.000Z', end: '2026-10-29T00:00:00.000Z' }

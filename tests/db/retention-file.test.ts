@@ -12,7 +12,6 @@ import { CLEANUP_KEY } from '../../src/db/retention-state'
 import { openTemporaryDatabase } from '../helpers/retention-db'
 
 vi.mock('../../src/config', () => ({ readConfig: vi.fn(() => ({ capture: { aiTools: true } })) }))
-vi.mock('../../src/profiles/loader', () => ({ getActiveProfileRules: vi.fn(() => []) }))
 
 // What a secret that no pattern caught looks like in a stored command: a marker nothing else in the file contains
 const MARKER = 'XQZ-RETENTION-MARKER-7f3a9c'

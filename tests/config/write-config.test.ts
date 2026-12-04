@@ -28,6 +28,17 @@ describe('writeConfig', () => {
     expect(readConfig().capture.excludePaths).toEqual(['/work/client'])
   })
 
+  it('leaves capture.profiles out of the file when an old config is read and saved again (WOR-171)', () => {
+    fs.mkdirSync(configFolder, { recursive: true })
+    fs.writeFileSync(CONFIG_PATH, JSON.stringify({ capture: { aiTools: false, profiles: ['python'] } }))
+
+    writeConfig(readConfig())
+
+    const saved = fs.readFileSync(CONFIG_PATH, 'utf-8')
+    expect(saved).not.toContain('profiles')
+    expect(JSON.parse(saved).capture.aiTools).toBe(false)
+  })
+
   it('writes a file beside the config and renames it over, never writing the config in place', () => {
     const writeSpy = vi.spyOn(fs, 'writeFileSync')
     const renameSpy = vi.spyOn(fs, 'renameSync')

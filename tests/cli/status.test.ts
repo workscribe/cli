@@ -85,7 +85,7 @@ const mockOtherHealth = AI_HOOK_INTEGRATIONS['other-agent'].checkHealth as Retur
 const BASE_CONFIG = {
   ai: { provider: 'anthropic', apiKey: 'sk-test', model: null },
   session: { idleTimeout: 30 },
-  capture: { profiles: [] },
+  capture: {},
 }
 
 function makeProgram() {
@@ -125,7 +125,7 @@ describe('workscribe status', () => {
     it('lists each excluded folder', async () => {
       mockReadConfig.mockReturnValue({
         ...BASE_CONFIG,
-        capture: { profiles: [], excludePaths: ['/w/client', '/w/other'] },
+        capture: { excludePaths: ['/w/client', '/w/other'] },
       })
 
       await makeProgram().parseAsync(['status'], { from: 'user' })
@@ -182,25 +182,12 @@ describe('workscribe status', () => {
     })
   })
 
-  describe('profiles', () => {
-    it('shows active profiles when configured', async () => {
-      mockReadConfig.mockReturnValue({ ...BASE_CONFIG, capture: { profiles: ['flutter', 'android'] } })
-      await makeProgram().parseAsync(['status'], { from: 'user' })
-      expect(mockLog.plain).toHaveBeenCalledWith(expect.stringContaining('flutter'))
-    })
-
-    it('shows "none" when no profiles are active', async () => {
-      await makeProgram().parseAsync(['status'], { from: 'user' })
-      expect(mockLog.plain).toHaveBeenCalledWith(expect.stringContaining('none'))
-    })
-  })
-
   describe('other event rate hint', () => {
     it('shows a hint when other events exceed 25% of total', async () => {
       mockGetRecentOtherRate.mockReturnValue({ total: 100, otherCount: 30 })
       await makeProgram().parseAsync(['status'], { from: 'user' })
       expect(mockLog.plain).toHaveBeenCalledWith(expect.stringContaining('30%'))
-      expect(mockLog.plain).toHaveBeenCalledWith(expect.stringContaining('workscribe profile'))
+      expect(mockLog.plain).toHaveBeenCalledWith(expect.stringContaining('workscribe events'))
     })
 
     it('does not show a hint when other events are below 25%', async () => {

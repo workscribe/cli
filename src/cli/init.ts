@@ -3,10 +3,8 @@ import fs from 'fs'
 import path from 'path'
 import prompts from 'prompts'
 import chalk from 'chalk'
-import { CONFIG_PATH, PROFILES_DIR, REQUIRED_DIRS } from '../utils/paths'
+import { CONFIG_PATH, REQUIRED_DIRS } from '../utils/paths'
 import { readConfig, writeConfig, WorkscribeConfig } from '../config'
-import { detectProfilesForDirectory } from '../profiles/loader'
-import { installProfile, cacheManifest } from '../profiles/fetcher'
 import { getDb } from '../db'
 import { log } from '../utils/logger'
 import { loadAIToolRegistry } from '../config/registry'
@@ -66,10 +64,6 @@ function runDataDirectoriesStep(): void {
       }
       log.info(`${dir} already exists`)
     }
-  }
-
-  if (!fs.existsSync(PROFILES_DIR)) {
-    fs.mkdirSync(PROFILES_DIR, { recursive: true, mode: 0o700 })
   }
 }
 
@@ -307,38 +301,6 @@ async function runAgentSkillStep(): Promise<void> {
   }
 }
 
-// Profile detection (part of environment scan, no separate step)
-async function runProfileDetectionStep(config: WorkscribeConfig): Promise<void> {
-  try {
-    await cacheManifest()
-    const detected = detectProfilesForDirectory(process.cwd())
-    const alreadyActive = new Set(config.capture.profiles)
-    const toPrompt = detected.filter((entry) => !alreadyActive.has(entry.name))
-
-    if (toPrompt.length > 0) {
-      log.plain('')
-      for (const entry of toPrompt) {
-        const { install } = await prompts({
-          type: 'confirm',
-          name: 'install',
-          message: `${entry.displayName} project detected. Enable the ${entry.displayName} profile?`,
-          initial: true,
-        })
-        if (install) {
-          await installProfile(entry.name)
-          config.capture.profiles = [...new Set([...config.capture.profiles, entry.name])]
-          log.success(`${entry.displayName} profile enabled`)
-        }
-      }
-      writeConfig(config)
-    } else if (detected.length === 0) {
-      log.info('No project profiles detected — run workscribe profile detect from your project directory')
-    }
-  } catch {
-    log.info('Could not reach profile registry — run workscribe profile detect after connecting')
-  }
-}
-
 // ── What to do next ───────────────────────────────────────────────────────
 function printNextSteps(shell: Shell | null): void {
   log.plain('')
@@ -391,7 +353,6 @@ export function registerInit(program: Command): void {
       const shell = await runShellHookStep(program)
       await runAIToolsStep()
       await runAgentSkillStep()
-      await runProfileDetectionStep(config)
 
       if (!fs.existsSync(CONFIG_PATH)) {
         writeConfig(config)

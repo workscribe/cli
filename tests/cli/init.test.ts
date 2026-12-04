@@ -21,7 +21,6 @@ vi.mock('../../src/config', () => ({
 vi.mock('../../src/utils/paths', () => ({
   WORKSCRIBE_DIR: '/home/user/.workscribe',
   CONFIG_PATH: '/home/user/.workscribe/config.json',
-  PROFILES_DIR: '/home/user/.workscribe/profiles',
   UPDATE_CHECK_PATH: '/home/user/.workscribe/update-check.json',
   REQUIRED_DIRS: ['/home/user/.workscribe'],
 }))
@@ -69,15 +68,6 @@ vi.mock('../../src/config/registry', () => ({
     { tool: 'aider', displayName: 'Aider', pattern: '^aider\\b', hook: 'aider', contextSource: null },
     { tool: 'gemini', displayName: 'Gemini', pattern: '^gemini\\b', hook: null, contextSource: null },
   ]),
-}))
-
-vi.mock('../../src/profiles/fetcher', () => ({
-  cacheManifest: vi.fn().mockResolvedValue(undefined),
-  installProfile: vi.fn().mockResolvedValue(undefined),
-}))
-
-vi.mock('../../src/profiles/loader', () => ({
-  detectProfilesForDirectory: vi.fn().mockReturnValue([]),
 }))
 
 vi.mock('prompts', () => ({ default: vi.fn() }))

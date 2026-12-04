@@ -9,7 +9,7 @@ vi.mock('../../src/db', () => ({
   mergeRecentEdit: vi.fn(),
   getLastEventForCwd: vi.fn(),
 }))
-// The normaliser reads the config (active profiles) when it loads, so the mock needs a value up front
+// The normaliser reads the config (the AI-tool setting) when it loads, so the mock needs a value up front
 vi.mock('../../src/config', async () => {
   const { createTestConfig } = await import('../helpers/config')
   return { readConfig: vi.fn(() => createTestConfig()) }
