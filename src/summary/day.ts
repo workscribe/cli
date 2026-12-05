@@ -1,10 +1,12 @@
-// A day's summary, the way `summary` and `export` both tell it: a section per project thread — a saved summary where
-// the agent skill (or a 1.x AI provider) wrote one for it, and the template's story for the rest, with the day's git
-// commits looked up just for those — each followed by the projects worked alongside it, then the day's time worked.
+// A day's summary, the way `summary` and `export` both tell it: a section per project thread, each followed by the
+// projects worked alongside it, then the day's time worked. The command decides whose words (WOR-177): the template's
+// story for every thread, or the saved agent summaries only, and never the two in one output.
+import { withFreshness, type AgentSummary } from './agent-freshness'
+import { formatSessionHeading } from './heading'
 import { DAY_GIT_BUDGET_MS, lookupDayCommits } from './day-commits'
 import { locationContextFrom, threadRepoCwd, threadToPayload } from './payload'
 import { createReadResolver } from './read-resolver'
-import { pickSavedSummary, type SavedSummary } from './store'
+import { pickSavedSummary } from './store'
 import { summariesOfThread, type BlockEvent } from './anchors'
 import { toActiveMinutes } from '../sessions/blocks'
 import { formatDuration } from '../utils/format'
@@ -22,22 +24,34 @@ export interface RenderDayOptions {
   /** The day's blocks and threads, as `loadDayThreads` reads them */
   blocks: DayBlock[]
   config: WorkscribeConfig
-  /** What writes the summaries the skill didn't (the template) */
+  /** What writes the template's story */
   provider: AIProvider
-  /** Ignore saved summaries and tell every thread with the template */
-  fresh?: boolean
+  /** Whose words every thread is told in: the template's (the default) or the saved agent summaries' */
+  source?: SummarySource
+}
+
+export type SummarySource = 'template' | 'agent'
+
+/** What `--agent` says for a thread that has no saved summary: its heading, never the template's story. */
+export const NO_AGENT_SUMMARY = 'No agent summary saved for this session.'
+
+/** A thread's section when it has no agent summary to show. */
+export function noAgentSection(heading: string): string {
+  return `${heading}\n${NO_AGENT_SUMMARY}`
 }
 
 export interface RenderedDay {
   /** Per thread, in block order */
   sessionPayloads: SessionPayload[]
-  /** Per thread: the saved summary shown, or null where the template told it */
-  saved: (SavedSummary | null)[]
+  /** Whose words the sections are told in */
+  source: SummarySource
+  /** Per thread: the agent summary saved for it, whichever source is shown, with the work after it; null where none */
+  saved: (AgentSummary | null)[]
   /** Per thread: its finished text, heading included */
   summaries: string[]
   /** Every thread's text with the projects alongside it, separated by a blank line, then the day's time worked */
   fullSummary: string
-  /** Whether the template told any thread — the left-out events footer only applies then */
+  /** Whether the template told the threads — the left-out events footer only applies then */
   needsGeneration: boolean
   /** Time worked: the blocks' active minutes — never the sum of the threads' */
   activeMinutes: number
@@ -54,25 +68,24 @@ function blockEventsOf(block: DayBlock): BlockEvent[] {
     .map(({ event, threadId }) => ({ id: event.id, threadId }))
 }
 
-/** Each thread's best summary stored in `summary`, in block order. */
-function savedSummariesOf(blocks: DayBlock[]): (SavedSummary | null)[] {
+/** Each thread's best saved summary in `summary`, with the work after it, in block order. */
+function savedSummariesOf(blocks: DayBlock[]): (AgentSummary | null)[] {
   return blocks.flatMap((block) => {
     const attachable = { threads: block.threads, events: blockEventsOf(block) }
-    return block.threads.map((thread) => pickSavedSummary(summariesOfThread(thread.id, attachable, block.summaries)))
+    return block.threads.map((thread) =>
+      withFreshness(pickSavedSummary(summariesOfThread(thread.id, attachable, block.summaries)), thread.events)
+    )
   })
 }
 
-/** git's commits for the threads the template tells, within one budget for the run; null for the others. */
-function gitCommitsFor(threads: DayThread[], saved: (SavedSummary | null)[]): (GitCommit[] | null)[] {
-  const toRender = threads.filter((_thread, index) => saved[index] === null)
-  const windows = toRender.map((thread) => ({
+/** git's commits for the threads, within one budget for the run, in the threads' order. */
+function gitCommitsFor(threads: DayThread[]): (GitCommit[] | null)[] {
+  const windows = threads.map((thread) => ({
     cwd: threadRepoCwd(thread),
     startedAt: thread.startedAt,
     endedAt: thread.endedAt,
   }))
-  const commits = lookupDayCommits(windows, { budgetMs: DAY_GIT_BUDGET_MS })
-  const commitsByThread = new Map(toRender.map((thread, index) => [thread, commits[index]]))
-  return threads.map((thread) => commitsByThread.get(thread) ?? null)
+  return lookupDayCommits(windows, { budgetMs: DAY_GIT_BUDGET_MS })
 }
 
 /** The section with what it adds under it, told or saved alike: where its sessions started, then who worked alongside. */
@@ -104,41 +117,42 @@ export async function renderDay({
   blocks,
   config,
   provider,
-  fresh = false,
+  source = 'template',
 }: RenderDayOptions): Promise<RenderedDay> {
   const threads = blocks.flatMap((block) => block.threads.map((thread) => ({ thread, block })))
-  const saved = fresh ? threads.map(() => null) : savedSummariesOf(blocks)
-  const gitCommits = gitCommitsFor(
-    threads.map(({ thread }) => thread),
-    saved
-  )
+  const saved = savedSummariesOf(blocks)
+  const isTemplate = source === 'template'
+  // The agent's words are shown as saved: git is asked nothing, and no read is looked up, for a story nobody tells
+  const gitCommits = isTemplate ? gitCommitsFor(threads.map(({ thread }) => thread)) : threads.map(() => null)
   const context = locationContextFrom(config)
-  // One budget covers the day's questions to git about what was read. Only a thread whose story is told needs them: a
-  // saved summary is shown as it is. The week and `context` leave reads out.
+  // One budget covers the day's questions to git about what was read. The week and `context` leave reads out.
   const readPaths = createReadResolver()
   const sessionPayloads = threads.map(({ thread, block }, index) =>
     threadToPayload(thread, block, {
       context,
       gitCommits: gitCommits[index],
-      ...(saved[index] === null ? { readPaths } : {}),
+      ...(isTemplate ? { readPaths } : {}),
     })
   )
 
   const summaries: string[] = []
   for (const [index, sessionPayload] of sessionPayloads.entries()) {
-    const savedSummary = saved[index]
-    // The writer returns the thread's finished story, heading included
-    summaries.push(
-      savedSummary ? savedSummary.text : (await provider.summarize({ date, sessions: [sessionPayload] })).trim()
-    )
+    if (isTemplate) {
+      // The writer returns the thread's finished story, heading included
+      summaries.push((await provider.summarize({ date, sessions: [sessionPayload] })).trim())
+      continue
+    }
+    const agentSummary = saved[index]
+    summaries.push(agentSummary ? agentSummary.text : noAgentSection(formatSessionHeading(sessionPayload)))
   }
   const activeMinutes = blocks.reduce((total, block) => total + toActiveMinutes(block.activeSlots), 0)
   return {
+    source,
     sessionPayloads,
     saved,
     summaries,
     fullSummary: joinDay(summaries, sessionPayloads, activeMinutes),
-    needsGeneration: saved.some((entry) => entry === null),
+    needsGeneration: isTemplate,
     activeMinutes,
   }
 }

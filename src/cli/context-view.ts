@@ -2,6 +2,7 @@
 import type { EventRow } from '../db/types'
 import type { AgentSessionInfo } from '../db/agent-sessions'
 import { readConfig } from '../config'
+import { withFreshness, type AgentSummary } from '../summary/agent-freshness'
 import { renderSessionStory } from '../ai/engines/template/story'
 import { spanToPayload, locationContextFrom } from '../summary/payload'
 import { payloadLabelFields, projectLabelFields } from '../summary/project-label'
@@ -11,7 +12,10 @@ import type { ThreadAnswer } from './context-threads'
 export type { WorkSpan } from '../summary/thread-context'
 
 export interface ContextView extends WorkSpan {
+  /** The template's story of the thread, always (WOR-177) */
   summary: string
+  /** The agent summary saved for the thread, with the work after it; null when none */
+  agentSummary: AgentSummary | null
   events: EventRow[]
   agentSessions: AgentSessionInfo[]
   threaded: Pick<ThreadContext, 'thread' | 'block' | 'alongside'>
@@ -40,8 +44,9 @@ export function threadViewOf({ context, events, agentSessions, stack, projectPat
   const { savedSummary, thread, block, alongside, ...span } = context
   return {
     ...span,
-    // The best stored summary for the thread, or the template's so the VS Code status bar is never empty
-    summary: savedSummary ?? renderTemplateSummary(span, { events, agentSessions, stack, projectPaths }),
+    // The template's story, so a saved summary never hides the thread's work and the status bar is never empty
+    summary: renderTemplateSummary(span, { events, agentSessions, stack, projectPaths }),
+    agentSummary: withFreshness(savedSummary, events),
     events,
     agentSessions,
     threaded: { thread, block, alongside },

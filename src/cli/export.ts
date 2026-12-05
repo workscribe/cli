@@ -15,7 +15,7 @@ import {
   describeEmptyScope,
   printExcludedFooter,
   printKeptDayNote,
-  printSavedNote,
+  printAgentNotes,
   printScopeFooter,
   printUnknownDirectoryNote,
 } from './day-notes'
@@ -24,7 +24,15 @@ import { loadDayThreads, requireThreadData } from './thread-day'
 import { keptSummariesOf } from './kept-day'
 import { dateOf } from './date-option'
 import { addScopeOptions, chooseScopeFor, isUnknownDirectory } from './scope-options'
-import { renderViews } from './scoped-day'
+import {
+  addAgentOption,
+  addFreshOption,
+  hasNoAgentSummary,
+  noAgentSummaryOn,
+  renderViews,
+  sourceOf,
+} from './scoped-day'
+import type { SummarySource } from '../summary/day'
 import type { ChosenScope } from './day-scope'
 
 /** How many exports of one day, by scopes with one slug, are told apart before the last name is used. */
@@ -79,7 +87,7 @@ function scopeNameOf({ scope, label }: ChosenScope): string | undefined {
 
 interface ExportDayInput {
   output?: string
-  fresh?: boolean
+  source: SummarySource
   date: string
   choice: ChosenScope
   config: WorkscribeConfig
@@ -87,7 +95,7 @@ interface ExportDayInput {
 
 /** Notes about the summary stay on the console, out of the file. */
 function printExportNotes(view: ScopedDay, { choice, date, config }: ExportDayInput): void {
-  printSavedNote(view.saved)
+  printAgentNotes(view, 'export')
   printScopeFooter(view.hiddenProjects, date, todayDate())
   if (isUnknownDirectory(choice)) printUnknownDirectoryNote(currentDirectory())
   if (view.needsGeneration) {
@@ -101,20 +109,24 @@ function exportKeptDay({ output, date, choice }: ExportDayInput, kept: string[])
   if (choice.scope.kind !== 'all') printKeptDayNote()
 }
 
-/** The same day `workscribe summary` shows, saved summaries included — always as markdown, whatever summary.format. */
+/** The same day `workscribe summary` shows, in the words `--agent` chooses — always as markdown, whatever summary.format. */
 async function exportDay(input: ExportDayInput, blocks: ReturnType<typeof loadDayThreads>): Promise<void> {
-  const { output, fresh, date, choice, config } = input
+  const { output, source, date, choice, config } = input
   const { view } = await renderViews({
     choice,
     date,
     blocks,
     config,
     provider: createSummaryWriter(config),
-    fresh,
+    source,
     failure: 'Export failed',
   })
   if (view.sessionPayloads.length === 0) {
     log.plain(describeEmptyScope(choice.label, date, view.hiddenProjects))
+    return
+  }
+  if (hasNoAgentSummary(view)) {
+    log.plain(noAgentSummaryOn(date))
     return
   }
   writeExport({ output, date, summary: view.fullSummary, scopeName: scopeNameOf(choice) })
@@ -127,7 +139,8 @@ export function registerExport(program: Command): void {
     .description('Export work summary as a markdown file')
     .option('--date <YYYY-MM-DD>', 'date to export (default: today)')
     .option('--output <path>', 'output file path (default: ~/.workscribe/exports/)')
-    .option('--fresh', 'ignore saved summaries and render the template')
+  addFreshOption(exportCommand)
+  addAgentOption(exportCommand)
   addScopeOptions(exportCommand).action(async (options) => {
     const config = readConfig()
     printLegacyAiNotice(config)
@@ -136,7 +149,7 @@ export function registerExport(program: Command): void {
     requireThreadData()
     const input = {
       output: options.output,
-      fresh: options.fresh,
+      source: sourceOf(options),
       date,
       choice: chooseScopeFor(options, config),
       config,

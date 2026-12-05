@@ -238,22 +238,45 @@ describe('workscribe export', () => {
       is_mixed: 0,
     }
 
-    it('writes the summary the agent skill saved, and says so on the console, not in the file', async () => {
+    it('writes the summary the agent skill saved with --agent, and no template', async () => {
       const mockProvider = { summarize: vi.fn() }
       mockLoadDayThreads.mockReturnValue(dayOf([COMMIT_EVENT], [skillSummary]))
       mockCreateSummaryWriter.mockReturnValue(mockProvider)
 
-      await makeProgram().parseAsync(['export', '--date', '2026-05-28'], { from: 'user' })
+      await makeProgram().parseAsync(['export', '--date', '2026-05-28', '--agent'], { from: 'user' })
 
       expect(mockProvider.summarize).not.toHaveBeenCalled()
       const [, content] = mockFs.writeFileSync.mock.calls[0] as [string, string]
       expect(content).toBe(
         '# Work Summary — 2026-05-28\n\n## myapp (main) — 1h 30m\n- Shipped the login fix\n\nTime worked: 1h 30m\n'
       )
-      expect(mockLog.plain).toHaveBeenCalledWith(expect.stringContaining('written by the Workscribe agent skill'))
     })
 
-    it('renders the template instead with --fresh', async () => {
+    it('writes the template by default and says on the console, not in the file, that a summary is saved', async () => {
+      mockLoadDayThreads.mockReturnValue(dayOf([COMMIT_EVENT], [skillSummary]))
+      mockCreateSummaryWriter.mockReturnValue(new TemplateProvider())
+
+      await makeProgram().parseAsync(['export', '--date', '2026-05-28'], { from: 'user' })
+
+      const [, content] = mockFs.writeFileSync.mock.calls[0] as [string, string]
+      expect(content).not.toContain('Shipped the login fix')
+      expect(content).not.toContain('agent summary')
+      expect(mockLog.plain).toHaveBeenCalledWith(
+        expect.stringContaining('1 session has an agent summary saved — workscribe export --agent shows it')
+      )
+    })
+
+    it('writes no file with --agent when no agent summary is saved for the day', async () => {
+      mockLoadDayThreads.mockReturnValue(dayOf([COMMIT_EVENT], []))
+      mockCreateSummaryWriter.mockReturnValue({ summarize: vi.fn() })
+
+      await makeProgram().parseAsync(['export', '--date', '2026-05-28', '--agent'], { from: 'user' })
+
+      expect(mockFs.writeFileSync).not.toHaveBeenCalled()
+      expect(mockLog.plain).toHaveBeenCalledWith('No agent summary saved for 2026-05-28.')
+    })
+
+    it('renders the template with --fresh, which older scripts still pass', async () => {
       mockLoadDayThreads.mockReturnValue(dayOf([COMMIT_EVENT], [skillSummary]))
       mockCreateSummaryWriter.mockReturnValue(new TemplateProvider())
 
@@ -448,6 +471,16 @@ describe('workscribe export: the scope (WOR-199)', () => {
 
     expect(exported()[0]).toContain('workscribe-2026-05-28.md')
     expect(exported()[1]).toContain('Fixed the refresh race.')
+  })
+
+  it('exports the kept summaries with --agent too, saying they are the agent summaries saved for the day', async () => {
+    mockLoadDayThreads.mockReturnValue([])
+    vi.mocked(keptSummariesOf).mockReturnValue(['## api (main) — 1h\n\nFixed the refresh race.'])
+
+    await makeProgram().parseAsync(['export', '--date', '2026-05-28', '--agent'], { from: 'user' })
+
+    expect(exported()[1]).toContain('Fixed the refresh race.')
+    expect(exported()[1]).toContain('agent summaries that were saved for it')
   })
 
   it('tells the user the kept summaries are the whole day when a scope was asked for', async () => {

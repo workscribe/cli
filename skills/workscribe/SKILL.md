@@ -5,7 +5,7 @@ description: Summarize the developer's recent work from Workscribe's captured te
 
 # Workscribe work summaries
 
-Workscribe records the developer's commands, IDE saves, AI-tool sessions and commits on their machine. This skill reads that record, writes a short outcome-focused summary per work session, and saves it back — after which `workscribe summary`, `workscribe context` and the VS Code status bar show your summary instead of Workscribe's built-in one.
+Workscribe records the developer's commands, IDE saves, AI-tool sessions and commits on their machine. This skill reads that record, writes a short outcome-focused summary per work session, and saves it back — after which `workscribe summary --agent`, `workscribe export --agent` and `workscribe context --agent` show your summary. The plain `workscribe summary`, `workscribe export` and `workscribe context` keep telling Workscribe's own, which always covers every event, so work done after you saved is never hidden.
 
 ## Rules that keep the record clean
 
@@ -63,7 +63,7 @@ If it reports that **no session matches the key**, new activity regrouped the da
 
 ## 4. Tell the user
 
-Show the summaries, then say they were saved to Workscribe: `workscribe summary` (including `--slack`), `workscribe context` and the VS Code status bar now use them for those sessions. `workscribe summary` shows the project of the directory it runs in; `workscribe summary --all` shows the whole day. `workscribe summary --fresh` shows Workscribe's own summary for that run without removing yours.
+Show the summaries, then say they were saved to Workscribe and how to see them again: `workscribe summary --agent`, `workscribe export --agent` and `workscribe context --agent`. From inside a repo `workscribe summary` shows that project; `workscribe summary --all` shows the whole day, and `--agent` goes with either. It says how many events came after a summary was written, so the user knows when to ask you again. The plain `workscribe summary` shows Workscribe's own summary of the day, and `--slack` or `--webhook` post whichever one was shown.
 
 ## Privacy
 

@@ -119,13 +119,13 @@ workscribe config set projects./full/path/to/repo correct-name
 This shouldn't happen — headings are generated from your data. If you're seeing this, run `workscribe --version` to check your installed version.
 
 **Bullet points are off-topic:**
-If the session shows a summary your coding agent saved (or one an AI provider wrote in 1.x), `--fresh` renders the template from your captured activity instead:
+`workscribe summary` tells Workscribe's own summary, built from your captured activity. If the bullets are off in one your coding agent saved (or one an AI provider wrote in 1.x), you are looking at it with `--agent`:
 
 ```bash
-workscribe summary --fresh
+workscribe summary --agent
 ```
 
-To have the agent write a better one, ask it again — the Workscribe skill replaces the saved summary.
+Drop the flag to see the template instead. To have the agent write a better one, ask it again — the Workscribe skill replaces the saved summary.
 
 ---
 
@@ -137,7 +137,7 @@ That's expected: `workscribe summary` always uses the offline template engine, w
 workscribe skill install
 ```
 
-Then, in Claude Code, Codex, GitHub Copilot or Cursor, ask *"summarize my work today"* (or type `/workscribe` in Claude Code). The summary the agent writes is saved, so `workscribe summary` shows it from then on.
+Then, in Claude Code, Codex, GitHub Copilot or Cursor, ask *"summarize my work today"* (or type `/workscribe` in Claude Code). The summary the agent writes is saved, and `workscribe summary --agent` shows it from then on; plain `workscribe summary` keeps telling Workscribe's own.
 
 ---
 

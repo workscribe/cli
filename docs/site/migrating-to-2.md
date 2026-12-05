@@ -29,7 +29,7 @@ Until those settings are removed, `summary`, `week`, `export` and `status` print
 
 **Offline, no set-up:** keep running `workscribe summary`. You'll get outcome bullets — commits, tests and builds, dependencies, notes — instead of prose.
 
-**AI-written:** ask your coding agent to *"summarize my work today"* (or type `/workscribe` in Claude Code). The summary is saved, so `workscribe summary`, `--slack` and the VS Code status bar show it.
+**AI-written:** ask your coding agent to *"summarize my work today"* (or type `/workscribe` in Claude Code). The summary is saved, and `workscribe summary --agent` (also `export --agent` and `context --agent`) shows it; the plain commands, `--slack` and the VS Code status bar keep telling Workscribe's own.
 
 ---
 
@@ -39,13 +39,13 @@ Until those settings are removed, `summary`, `week`, `export` and `status` print
 
 **Ollama users:** Ollama support is removed too. The template engine is fully offline, so summaries still never leave your machine. AI-written prose now comes only from the agent skill, which sends session data to the agent's model provider — there's no longer a fully offline way to get prose.
 
-**Summaries you already have:** summaries written in 1.x are kept in your database and still shown for their sessions. `workscribe summary --fresh` shows the template version instead.
+**Summaries you already have:** summaries written in 1.x are kept in your database, and `workscribe summary --agent` shows them for their sessions. The plain `workscribe summary` tells the template.
 
 **Weekly digests:** always rendered fresh by the template. Old files in `~/.workscribe/weekly-cache/` aren't used any more; you can delete them.
 
-**Slack, webhooks and cron:** unchanged. `workscribe summary --slack` and scheduled runs post the template summary, or the skill's saved summary for sessions your agent summarized.
+**Slack, webhooks and cron:** unchanged. `workscribe summary --slack` and scheduled runs post the template summary; add `--agent` to post the skill's saved summaries instead.
 
-**VS Code status bar:** unchanged. It shows a session's saved summary when there is one, otherwise the template.
+**VS Code status bar:** it shows the template. A summary the skill saved is in `context --json`'s `agentSummary`, and `workscribe context --agent` prints it.
 
 **Profiles:** the profile system has since been removed. The rules for Go, Rust, Python, Ruby, PHP, .NET and Java are built in, so nothing needs installing, `workscribe profile` and the `capture.profiles` setting no longer exist, and an old `capture.profiles` in your config is ignored. You can delete the downloaded profiles in `~/.workscribe/profiles/` (or `profiles/` in your Workscribe data folder).
 

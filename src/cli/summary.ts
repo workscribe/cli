@@ -21,14 +21,21 @@ import {
   printExcludedFooter,
   printKeptDayNote,
   printRecapsOffHint,
-  printSavedNote,
+  printAgentNotes,
   printScopeFooter,
   printUnknownDirectoryNote,
 } from './day-notes'
 import type { ChosenScope } from './day-scope'
 import { addScopeOptions, chooseScopeFor, isUnknownDirectory, scopeJsonOf } from './scope-options'
 import type { ScopeJson } from '../summary/directory-scope'
-import { renderViews } from './scoped-day'
+import {
+  addAgentOption,
+  addFreshOption,
+  hasNoAgentSummary,
+  noAgentSummaryOn,
+  renderViews,
+  sourceOf,
+} from './scoped-day'
 import { loadDayThreads, requireThreadData } from './thread-day'
 import { addSummaryFormatOption, addWeekLayoutOption, parseSummaryFormat, runWeekCommand } from './week'
 import { dateOf } from './date-option'
@@ -44,6 +51,10 @@ interface SessionSummaryJson {
   /** The other projects worked in its block */
   alongside: string[]
   bullets: string[]
+  /** With `--agent` only: whether the bullets are a saved agent summary or there is none for the session */
+  source?: 'agent' | 'none'
+  /** With `--agent` only, and only when the summary is older than the session's work: the events after it */
+  newerEvents?: number
 }
 
 /** Parse bullet output into a clean string array. Handles both - and • prefixes. */
@@ -58,14 +69,22 @@ function stripHeading(summary: string): string {
   return summary.replace(/^## .+\n/, '')
 }
 
+/** What `--agent` adds to a session of the document: whose words the bullets are, and the work after them. */
+function agentFieldsOf(saved: ScopedDay['saved'][number]): Pick<SessionSummaryJson, 'source' | 'newerEvents'> {
+  if (saved === null) return { source: 'none' }
+  return saved.newerEvents > 0 ? { source: 'agent', newerEvents: saved.newerEvents } : { source: 'agent' }
+}
+
 function toJsonOutput(day: ScopedDay, date: string, scope: ScopeJson): string {
+  const isAgent = day.source === 'agent'
   const sessions: SessionSummaryJson[] = day.sessionPayloads.map((sessionPayload, index) => ({
     project: sessionPayload.project,
     branch: sessionPayload.branch,
     durationMinutes: sessionPayload.durationMinutes,
     activeMinutes: sessionPayload.activeMinutes ?? null,
     alongside: sessionPayload.alongside ?? [],
-    bullets: parseBullets(stripHeading(day.summaries[index])),
+    bullets: isAgent && day.saved[index] === null ? [] : parseBullets(stripHeading(day.summaries[index])),
+    ...(isAgent ? agentFieldsOf(day.saved[index]) : {}),
   }))
   const hidden = { projects: day.hiddenProjects }
   return JSON.stringify({ date, activeMinutes: day.activeMinutes, scope, hidden, sessions }, null, 2)
@@ -98,7 +117,7 @@ function printMarkdownDay(view: ScopedDay, { choice, date, config }: PrintContex
   log.plain('')
   log.plain(view.fullSummary)
   log.plain('')
-  printSavedNote(view.saved)
+  printAgentNotes(view, 'summary')
   printScopeFooter(view.hiddenProjects, date, todayDate())
   if (isUnknownDirectory(choice)) printUnknownDirectoryNote(currentDirectory())
   if (view.needsGeneration) {
@@ -114,8 +133,9 @@ function printDay(view: ScopedDay, context: PrintContext): void {
   const isEmptyScope = view.sessionPayloads.length === 0
   // JSON and text are only the document or the text on stdout, so they can be piped or pasted
   if (format === 'json') log.plain(toJsonOutput(view, date, scopeJsonOf(choice)))
-  else if (format === 'text') log.plain(isEmptyScope ? emptyScope : toPlainText(view.fullSummary))
   else if (isEmptyScope) log.plain(emptyScope)
+  else if (hasNoAgentSummary(view)) log.plain(noAgentSummaryOn(date))
+  else if (format === 'text') log.plain(toPlainText(view.fullSummary))
   else printMarkdownDay(view, context)
 }
 
@@ -125,16 +145,18 @@ export function registerSummary(program: Command): void {
     .description('Generate a work summary')
     .option('--date <YYYY-MM-DD>', 'date to summarize (default: today)')
     .option('--week', 'summarize the current week')
-    .option('--fresh', 'ignore saved summaries and render the template')
     .option('--verbose', 'show all captured events, including those left out of the summary')
     .option('--slack', 'post summary to Slack webhook from config')
     .option('--webhook <url>', 'post summary to a custom webhook URL')
+  addFreshOption(summaryCommand)
+  addAgentOption(summaryCommand)
   addScopeOptions(summaryCommand)
   addSummaryFormatOption(addWeekLayoutOption(summaryCommand)).action(async (options) => {
     if (options.by !== undefined && !options.week) fail('--by only applies to --week')
     const formatOption = parseSummaryFormat(options.format)
     // ── Weekly branch: the same handler as `workscribe week` ──────────────────
     if (options.week) {
+      if (options.agent) fail('--agent is not available for the week yet')
       await runWeekCommand(options)
       return
     }
@@ -165,7 +187,7 @@ export function registerSummary(program: Command): void {
     }
 
     const keepsStdoutToOutput = keepsStdoutClean(format)
-    const { day, view } = await renderViews({ choice, date, blocks, config, provider, fresh: options.fresh })
+    const { day, view } = await renderViews({ choice, date, blocks, config, provider, source: sourceOf(options) })
     if (view.needsGeneration && options.verbose) {
       if (keepsStdoutToOutput) log.notice(`--verbose is skipped with the ${format} format, to keep the output clean`)
       else printCapturedEvents(view.sessionPayloads, buildExcludedSet(config.summary?.includeCategories ?? []))
@@ -176,6 +198,8 @@ export function registerSummary(program: Command): void {
     const isProjectPost = options.project !== undefined
     if (isProjectPost && view.sessionPayloads.length === 0) return
     const posted = isProjectPost ? view : day
+    // Nothing the agent saved is nothing to post: sections that only say so would reach the channel
+    if (hasNoAgentSummary(posted)) return
     await postSummary({ options, config, summary: posted.fullSummary, statusToStderr: keepsStdoutToOutput })
   })
 }

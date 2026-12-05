@@ -84,7 +84,7 @@ describe('renderDay: what was read', () => {
     command: 'cat a.ts',
   })
 
-  it('asks git about what was read only for threads whose story is told, never for one with a saved summary', async () => {
+  it('asks git about what was read for every thread the template tells, saved summary or not', async () => {
     const cliThread = thread([reading(1, 0, 'cli'), reading(5, 50, 'cli')], {
       id: 10,
       projectId: CLI,
@@ -106,7 +106,19 @@ describe('renderDay: what was read', () => {
     const resolver = vi.mocked(createReadResolver).mock.results.at(-1)?.value
     const folders = resolver.repoRootOf.mock.calls.map(([folder]: [string]) => folder)
     expect(folders).toContain('/Users/dev/cli')
-    expect(folders).not.toContain('/Users/dev/landing-page')
+    expect(folders).toContain('/Users/dev/landing-page')
+  })
+
+  it("asks git about nothing when it tells the agent's words", async () => {
+    const blocks = [block([CLI_THREAD], { id: 5, activeSlots: 16, summaries: [] })]
+    vi.mocked(lookupDayCommits).mockClear()
+    vi.mocked(createReadResolver).mockClear()
+
+    await renderDay({ date: '2026-10-28', blocks, config: CONFIG, provider: templateProvider(), source: 'agent' })
+
+    expect(lookupDayCommits).not.toHaveBeenCalled()
+    const resolver = vi.mocked(createReadResolver).mock.results.at(-1)?.value
+    expect(resolver.repoRootOf).not.toHaveBeenCalled()
   })
 })
 
@@ -169,7 +181,7 @@ describe('renderDay', () => {
       expect(day.fullSummary).not.toContain('Started in: workscribe/\nAlongside: cli')
     })
 
-    it('says it under a saved summary too, as Alongside is, and not in the text itself', async () => {
+    it("says it under an agent's saved summary too, as Alongside is, and not in the text itself", async () => {
       const saved = summaryRow({
         project_id: CLI,
         first_event_id: 1,
@@ -183,6 +195,7 @@ describe('renderDay', () => {
         blocks: dayWith(startedFromParent, [saved]),
         config: CONFIG,
         provider: templateProvider(),
+        source: 'agent',
       })
 
       expect(day.fullSummary).toContain('## cli — 1h\n- Fixed the race\nStarted in: workscribe/\nAlongside: vscode')
@@ -217,16 +230,110 @@ describe('renderDay', () => {
     expect(day.fullSummary).toContain('## api\n- From the template\n\nTime worked')
   })
 
-  it("shows the summary saved for a small thread worked in between a busier project's events", async () => {
+  it("shows the summary saved for a small thread worked in between a busier project's events, with --agent", async () => {
     const provider = templateProvider()
 
-    const day = await renderDay({ date: '2026-10-28', blocks: dayOf([summaryRow({})]), config: CONFIG, provider })
+    const day = await renderDay({
+      date: '2026-10-28',
+      blocks: dayOf([summaryRow({})]),
+      config: CONFIG,
+      provider,
+      source: 'agent',
+    })
 
     expect(day.summaries[2]).toBe('## landing-page — 5m\n- Rewrote the README')
     expect(day.saved.map((entry) => entry?.fromSkill ?? null)).toEqual([null, null, true])
     expect(day.fullSummary).toContain('- Rewrote the README\nAlongside: cli, vscode')
-    expect(provider.summarize).toHaveBeenCalledTimes(2)
-    expect(day.needsGeneration).toBe(true)
+    expect(provider.summarize).not.toHaveBeenCalled()
+    expect(day.needsGeneration).toBe(false)
+  })
+
+  describe('whose words a day is told in (WOR-177)', () => {
+    it('tells every thread with the template, a saved summary never replacing one', async () => {
+      const provider = templateProvider()
+
+      const day = await renderDay({ date: '2026-10-28', blocks: dayOf([summaryRow({})]), config: CONFIG, provider })
+
+      expect(day.source).toBe('template')
+      expect(day.summaries).toEqual([
+        '## cli\n- From the template',
+        '## vscode\n- From the template',
+        '## landing-page\n- From the template',
+      ])
+      expect(day.fullSummary).not.toContain('Rewrote the README')
+      expect(provider.summarize).toHaveBeenCalledTimes(3)
+      expect(day.needsGeneration).toBe(true)
+    })
+
+    it('still knows which threads have a saved summary, so the command can say so', async () => {
+      const day = await renderDay({
+        date: '2026-10-28',
+        blocks: dayOf([summaryRow({})]),
+        config: CONFIG,
+        provider: templateProvider(),
+      })
+
+      expect(day.saved.map((entry) => entry?.fromSkill ?? null)).toEqual([null, null, true])
+    })
+
+    it('tells a thread with no saved summary by its heading and a sentence, never by the template', async () => {
+      const provider = templateProvider()
+
+      const day = await renderDay({
+        date: '2026-10-28',
+        blocks: dayOf([summaryRow({})]),
+        config: CONFIG,
+        provider,
+        source: 'agent',
+      })
+
+      expect(day.summaries[0]).toBe('## cli\nNo agent summary saved for this session.')
+      expect(day.summaries[1]).toBe('## vscode\nNo agent summary saved for this session.')
+      expect(day.fullSummary).not.toContain('From the template')
+    })
+
+    it('says how much work came after a saved summary: events after it was written, a merged edit included', async () => {
+      const merged = row({
+        id: 5,
+        captured_at: '2026-10-28T13:40:00.000Z',
+        cwd: '/Users/dev/cli',
+        repo_name: 'cli',
+        metadata: JSON.stringify({ lastEditAt: '2026-10-28T21:30:00.000Z' }),
+      })
+      const later = row({ id: 7, captured_at: '2026-10-28T22:00:00.000Z', cwd: '/Users/dev/cli', repo_name: 'cli' })
+      const { events: _events, ...cliFields } = CLI_THREAD
+      const cliThread = thread([event(1, 0, 'cli'), merged, later], cliFields)
+      const saved = summaryRow({
+        project_id: CLI,
+        first_event_id: 1,
+        last_event_id: 5,
+        source_key: 'cli|2026-10-28T12:09:00.000Z',
+        created_at: '2026-10-28T20:00:00.000Z',
+      })
+      const blocks = [block([cliThread], { id: 5, activeSlots: 16, summaries: [saved] })]
+
+      const day = await renderDay({
+        date: '2026-10-28',
+        blocks,
+        config: CONFIG,
+        provider: templateProvider(),
+        source: 'agent',
+      })
+
+      expect(day.saved[0]).toMatchObject({ newerEvents: 2, lastNewerAt: '2026-10-28T22:00:00.000Z' })
+    })
+
+    it('counts nothing for a saved summary written after all of its thread’s work', async () => {
+      const day = await renderDay({
+        date: '2026-10-28',
+        blocks: dayOf([summaryRow({})]),
+        config: CONFIG,
+        provider: templateProvider(),
+        source: 'agent',
+      })
+
+      expect(day.saved[2]).toMatchObject({ newerEvents: 0, lastNewerAt: null })
+    })
   })
 
   it("never shows a mapped summary that fits no thread, like session 183's", async () => {
@@ -242,7 +349,7 @@ describe('renderDay', () => {
     expect(day.saved).toEqual([null, null, null])
   })
 
-  it('shows a mapped summary on the thread that holds most of its range, and never a template row', async () => {
+  it('shows a mapped summary on the thread that holds most of its range with --agent, and never a template row', async () => {
     const mapped = summaryRow({
       project_id: CLI,
       first_event_id: 1,
@@ -266,14 +373,21 @@ describe('renderDay', () => {
       blocks: dayOf([mapped, template]),
       config: CONFIG,
       provider: templateProvider(),
+      source: 'agent',
     })
 
     expect(day.summaries[0]).toBe('old cli summary')
-    expect(day.saved[0]).toEqual({ text: 'old cli summary', fromSkill: false })
+    expect(day.saved[0]).toEqual({
+      text: 'old cli summary',
+      fromSkill: false,
+      createdAt: '2026-10-28T20:00:00.000Z',
+      newerEvents: 0,
+      lastNewerAt: null,
+    })
     expect(day.saved[1]).toBeNull()
   })
 
-  it('asks git only about the threads the template tells, from a folder inside each repo', async () => {
+  it('asks git about every thread the template tells, from a folder inside each repo', async () => {
     await renderDay({
       date: '2026-10-28',
       blocks: dayOf([summaryRow({})]),
@@ -285,22 +399,10 @@ describe('renderDay', () => {
       [
         { cwd: '/Users/dev/cli', startedAt: '2026-10-28T12:09:00.000Z', endedAt: '2026-10-28T13:48:00.000Z' },
         { cwd: '/Users/dev/vscode', startedAt: VSCODE_THREAD.startedAt, endedAt: VSCODE_THREAD.endedAt },
+        { cwd: '/Users/dev/landing-page', startedAt: SITE_THREAD.startedAt, endedAt: SITE_THREAD.endedAt },
       ],
       { budgetMs: 3000 }
     )
-  })
-
-  it('ignores saved summaries with fresh', async () => {
-    const day = await renderDay({
-      date: '2026-10-28',
-      blocks: dayOf([summaryRow({})]),
-      config: CONFIG,
-      provider: templateProvider(),
-      fresh: true,
-    })
-
-    expect(day.saved).toEqual([null, null, null])
-    expect(day.summaries[2]).toBe('## landing-page\n- From the template')
   })
 
   it('lets a failing writer throw, so the command can say so', async () => {

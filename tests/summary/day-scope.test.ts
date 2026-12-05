@@ -94,9 +94,15 @@ function provider() {
   }
 }
 
-async function scoped(scope: DirectoryScope, label: string, summaries: SummaryRow[] = [], writer = provider()) {
+async function scoped(
+  scope: DirectoryScope,
+  label: string,
+  summaries: SummaryRow[] = [],
+  writer = provider(),
+  source: 'template' | 'agent' = 'template'
+) {
   const blocks = dayBlocks(summaries)
-  const day = await renderDay({ date: DATE, blocks, config: CONFIG, provider: writer })
+  const day = await renderDay({ date: DATE, blocks, config: CONFIG, provider: writer, source })
   const view = await scopeDay(day, {
     date: DATE,
     blocks,
@@ -227,17 +233,26 @@ describe('scopeDay: a thread that is only partly in scope', () => {
 })
 
 describe('scopeDay: saved summaries', () => {
-  it('shows the saved summary of a thread shown, as it was saved, and leaves the whole day untouched', async () => {
-    const { day, view } = await scoped(inProject(SITE), 'landing-page', [summaryRow({})])
+  it('tells a thread shown with the template, whatever was saved for it', async () => {
+    const { view } = await scoped(inProject(SITE), 'landing-page', [summaryRow({})])
+
+    expect(view.summaries).toEqual(['## landing-page\n- From the template'])
+    expect(view.saved.map((entry) => entry?.fromSkill)).toEqual([true])
+    expect(view.needsGeneration).toBe(true)
+  })
+
+  it('shows the saved summary of a thread shown with --agent, as it was saved, and leaves the whole day untouched', async () => {
+    const { day, view } = await scoped(inProject(SITE), 'landing-page', [summaryRow({})], provider(), 'agent')
 
     expect(view.summaries).toEqual(['## landing-page — 5m\n- Rewrote the README'])
     expect(view.saved.map((entry) => entry?.fromSkill)).toEqual([true])
     expect(day.summaries).toContain('## landing-page — 5m\n- Rewrote the README')
     expect(day.summaries).toHaveLength(4)
+    expect(view.needsGeneration).toBe(false)
   })
 
   it('never gives the saved summary of a thread hidden to one that is shown', async () => {
-    const { view } = await scoped(inProject(CLI), 'cli', [summaryRow({})])
+    const { view } = await scoped(inProject(CLI), 'cli', [summaryRow({})], provider(), 'agent')
 
     expect(view.summaries.join('\n')).not.toContain('Rewrote the README')
   })
@@ -254,6 +269,22 @@ describe('scopeDay: saved summaries', () => {
     expect(view.summaries.join('\n')).not.toContain('Everything')
   })
 
+  it('tells a partly shown thread with no project by no story at all with --agent: its summary covers other folders', async () => {
+    const saved = summaryRow({
+      project_id: null,
+      first_event_id: 5,
+      last_event_id: 6,
+      text: '## elsewhere\n- Everything',
+    })
+    const writer = provider()
+    const { view } = await scoped(inProject(CLI), 'cli', [saved], writer, 'agent')
+
+    expect(view.summaries[1]).toMatch(/^## .+\nNo agent summary saved for this session\.$/)
+    expect(view.summaries.join('\n')).not.toContain('Everything')
+    expect(view.summaries.join('\n')).not.toContain('From the template')
+    expect(writer.summarize).not.toHaveBeenCalled()
+  })
+
   it('shows the saved summary of a thread with no project when all of its events are in scope', async () => {
     const saved = summaryRow({
       project_id: null,
@@ -261,7 +292,13 @@ describe('scopeDay: saved summaries', () => {
       last_event_id: 6,
       text: '## elsewhere\n- Everything',
     })
-    const { view } = await scoped({ kind: 'directory', directory: '/Users/dev', projectIds: [] }, 'dev', [saved])
+    const { view } = await scoped(
+      { kind: 'directory', directory: '/Users/dev', projectIds: [] },
+      'dev',
+      [saved],
+      provider(),
+      'agent'
+    )
 
     expect(view.summaries.join('\n')).toContain('Everything')
   })

@@ -611,13 +611,13 @@ describe('workscribe summary (daily)', () => {
       expect(hinted()).toBe(false)
     })
 
-    it('is not printed for a day whose summaries were all saved: nothing the setting changes is shown', async () => {
+    it('is not printed for a day told in the agent’s words: nothing the setting changes is shown', async () => {
       mockReadConfig.mockReturnValue({ ...BASE_CONFIG, capture: { agentMessages: false } })
       vi.mocked(loadDayThreads).mockReturnValue([
         block([withClaude], { date: '2026-08-17', summaries: [savedRow('skill', '## my-app\n- Saved')] }),
       ])
 
-      await makeProgram().parseAsync(['summary'], { from: 'user' })
+      await makeProgram().parseAsync(['summary', '--agent'], { from: 'user' })
 
       expect(hinted()).toBe(false)
     })
@@ -803,24 +803,27 @@ describe('workscribe summary (daily)', () => {
     })
   })
 
-  it('still shows a summary a 1.x AI provider wrote for the thread, and says where it came from', async () => {
+  it('still shows a summary a 1.x AI provider wrote for the thread with --agent, and tells no template', async () => {
+    dayOf([MY_APP], { summaries: [savedRow('provider', '## my-app — 1h\n- Cached work')] })
+    const summarize = mockSummarize()
+
+    await makeProgram().parseAsync(['summary', '--agent'], { from: 'user' })
+
+    expect(summarize).not.toHaveBeenCalled()
+    expect(mockLog.plain).toHaveBeenCalledWith('## my-app — 1h\n- Cached work\n\nTime worked: 1h')
+  })
+
+  it('tells the template, not a 1.x summary, without --agent, and says one is saved', async () => {
     dayOf([MY_APP], { summaries: [savedRow('provider', '## my-app — 1h\n- Cached work')] })
     const summarize = mockSummarize()
 
     await makeProgram().parseAsync(['summary'], { from: 'user' })
 
-    expect(summarize).not.toHaveBeenCalled()
-    expect(mockLog.plain).toHaveBeenCalledWith('## my-app — 1h\n- Cached work\n\nTime worked: 1h')
-    expect(mockLog.plain).toHaveBeenCalledWith(expect.stringContaining('1 written by an AI provider in Workscribe 1.x'))
-  })
-
-  it('renders the template instead of a 1.x summary when --fresh is passed', async () => {
-    dayOf([MY_APP], { summaries: [savedRow('provider', '## my-app — 1h\n- Cached work')] })
-    const summarize = mockSummarize()
-
-    await makeProgram().parseAsync(['summary', '--fresh'], { from: 'user' })
-
     expect(summarize).toHaveBeenCalledTimes(1)
+    expect(mockLog.plain).not.toHaveBeenCalledWith(expect.stringContaining('Cached work'))
+    expect(mockLog.plain).toHaveBeenCalledWith(
+      expect.stringContaining('1 session has an agent summary saved — workscribe summary --agent shows it')
+    )
   })
 
   it('prints JSON when summary.format is json, with active time and the projects alongside', async () => {
@@ -900,7 +903,7 @@ describe('workscribe summary (daily)', () => {
     dayOf([MY_APP], { summaries: [savedRow('skill', '## my-app — 1h\n* **From** the `skill`')] })
     mockSummarize()
 
-    await makeProgram().parseAsync(['summary', '--format', 'text'], { from: 'user' })
+    await makeProgram().parseAsync(['summary', '--agent', '--format', 'text'], { from: 'user' })
 
     expect(mockLog.plain).toHaveBeenCalledTimes(1)
     const text = mockLog.plain.mock.calls[0][0]
@@ -986,7 +989,7 @@ describe('workscribe summary (daily)', () => {
     dayOf([MY_APP], { summaries: [savedRow('legacy', '## my-app — 1h\n- From 1.x')] })
     const summarize = mockSummarize()
 
-    await makeProgram().parseAsync(['summary'], { from: 'user' })
+    await makeProgram().parseAsync(['summary', '--agent'], { from: 'user' })
 
     expect(summarize).not.toHaveBeenCalled()
     expect(mockLog.plain).toHaveBeenCalledWith('## my-app — 1h\n- From 1.x\n\nTime worked: 1h')
@@ -1001,15 +1004,101 @@ describe('workscribe summary (daily)', () => {
     expect(summarize).toHaveBeenCalledTimes(1)
   })
 
-  it('shows a summary the agent skill saved for the thread instead of rendering the template', async () => {
+  it('shows the summary the agent skill saved for the thread with --agent, and renders no template', async () => {
+    dayOf([MY_APP], { summaries: [savedRow('skill', '## my-app (main) — 1h\n- Written by the agent')] })
+    const summarize = mockSummarize()
+
+    await makeProgram().parseAsync(['summary', '--agent'], { from: 'user' })
+
+    expect(summarize).not.toHaveBeenCalled()
+    expect(mockLog.plain).toHaveBeenCalledWith('## my-app (main) — 1h\n- Written by the agent\n\nTime worked: 1h')
+    expect(mockLog.plain).not.toHaveBeenCalledWith(expect.stringContaining('agent summary saved'))
+  })
+
+  it('renders the template for a thread with a saved skill summary, so the work after it is told', async () => {
     dayOf([MY_APP], { summaries: [savedRow('skill', '## my-app (main) — 1h\n- Written by the agent')] })
     const summarize = mockSummarize()
 
     await makeProgram().parseAsync(['summary'], { from: 'user' })
 
+    expect(summarize).toHaveBeenCalledTimes(1)
+    expect(mockLog.plain).toHaveBeenCalledWith('## my-app\n- Shipped a fix\n\nTime worked: 1h')
+    expect(mockLog.plain).not.toHaveBeenCalledWith(expect.stringContaining('Written by the agent'))
+  })
+
+  it('says, under --agent, how many events came after a summary was written', async () => {
+    dayOf([MY_APP], {
+      summaries: [
+        { ...savedRow('skill', '## my-app — 1h\n- Written by the agent'), created_at: '2026-08-17T08:00:00.000Z' },
+      ],
+    })
+    mockSummarize()
+
+    await makeProgram().parseAsync(['summary', '--agent'], { from: 'user' })
+
+    expect(mockLog.plain).toHaveBeenCalledWith(expect.stringContaining('my-app: 1 event since the summary was written'))
+  })
+
+  it('says nothing about newer work for a summary written after all of its thread’s events', async () => {
+    dayOf([MY_APP], { summaries: [savedRow('skill', '## my-app — 1h\n- Written by the agent')] })
+    mockSummarize()
+
+    await makeProgram().parseAsync(['summary', '--agent'], { from: 'user' })
+
+    expect(mockLog.plain).not.toHaveBeenCalledWith(expect.stringContaining('since the summary was written'))
+  })
+
+  it('says there is no agent summary, once, when none is saved for the day, and tells no template', async () => {
+    const summarize = mockSummarize()
+
+    await makeProgram().parseAsync(['summary', '--agent'], { from: 'user' })
+
+    expect(mockLog.plain).toHaveBeenCalledWith('No agent summary saved for 2026-08-17.')
     expect(summarize).not.toHaveBeenCalled()
-    expect(mockLog.plain).toHaveBeenCalledWith('## my-app (main) — 1h\n- Written by the agent\n\nTime worked: 1h')
-    expect(mockLog.plain).toHaveBeenCalledWith(expect.stringContaining('1 written by the Workscribe agent skill'))
+  })
+
+  it('posts the template by default, and the agent summaries with --agent', async () => {
+    dayOf([MY_APP], { summaries: [savedRow('skill', '## my-app — 1h\n- Written by the agent')] })
+    mockSummarize()
+
+    await makeProgram().parseAsync(['summary', '--webhook', 'https://example.com/hook'], { from: 'user' })
+    await makeProgram().parseAsync(['summary', '--agent', '--webhook', 'https://example.com/hook'], { from: 'user' })
+
+    expect(mockPostToWebhook.mock.calls.map((call) => call[1])).toEqual([
+      '## my-app\n- Shipped a fix\n\nTime worked: 1h',
+      '## my-app — 1h\n- Written by the agent\n\nTime worked: 1h',
+    ])
+  })
+
+  it('posts nothing with --agent when no agent summary is saved, instead of sections that say so', async () => {
+    dayOf([MY_APP, API])
+    mockSummarize()
+
+    await makeProgram().parseAsync(['summary', '--agent', '--webhook', 'https://example.com/hook'], { from: 'user' })
+
+    expect(mockPostToWebhook).not.toHaveBeenCalled()
+  })
+
+  it('refuses --agent for the week, which is built later', async () => {
+    throwOnExit()
+
+    await expect(makeProgram().parseAsync(['summary', '--week', '--agent'], { from: 'user' })).rejects.toThrow()
+
+    expect(mockLog.error).toHaveBeenCalledWith(expect.stringContaining('--agent is not available for the week yet'))
+  })
+
+  it('shows the kept summaries of a day whose events were removed, with or without --agent', async () => {
+    vi.mocked(loadDayThreads).mockReturnValue([])
+    vi.mocked(keptSummariesOf).mockReturnValue(['## api (main) — 1h\n\nFixed the refresh race.'])
+    mockSummarize()
+
+    for (const args of [['summary'], ['summary', '--agent']]) {
+      mockLog.plain.mockClear()
+      await makeProgram().parseAsync(args, { from: 'user' })
+      const printed = mockLog.plain.mock.calls.map((call) => String(call[0])).join('\n')
+      expect(printed).toContain('Fixed the refresh race.')
+      expect(printed).toContain('agent summaries that were saved for it')
+    }
   })
 
   it('prefers the skill summary over a 1.x AI summary', async () => {
@@ -1021,12 +1110,12 @@ describe('workscribe summary (daily)', () => {
     })
     mockSummarize()
 
-    await makeProgram().parseAsync(['summary'], { from: 'user' })
+    await makeProgram().parseAsync(['summary', '--agent'], { from: 'user' })
 
     expect(mockLog.plain).toHaveBeenCalledWith('## my-app — 1h\n- Skill text\n\nTime worked: 1h')
   })
 
-  it('asks git only about the threads the template tells, and hands their commits to the writer', async () => {
+  it('asks git about every thread the template tells, saved summary or not, and hands the commits to the writer', async () => {
     dayOf([MY_APP, API], { summaries: [savedRow('skill', '## my-app — 1h\n- From the skill')] })
     const gitCommit = { hash: 'a1b2c3d', subject: 'feat: refresh tokens', committedAt: '2026-08-17T09:30:00.000Z' }
     vi.mocked(lookupDayCommits).mockReturnValue([[gitCommit]])
@@ -1035,7 +1124,10 @@ describe('workscribe summary (daily)', () => {
     await makeProgram().parseAsync(['summary'], { from: 'user' })
 
     expect(lookupDayCommits).toHaveBeenCalledWith(
-      [{ cwd: '/Users/dev/api', startedAt: API.startedAt, endedAt: API.endedAt }],
+      [
+        { cwd: '/Users/dev/my-app', startedAt: MY_APP.startedAt, endedAt: MY_APP.endedAt },
+        { cwd: '/Users/dev/api', startedAt: API.startedAt, endedAt: API.endedAt },
+      ],
       { budgetMs: 3000 }
     )
     expect(summarize.mock.calls[0][0].sessions[0].commits).toContainEqual(
@@ -1043,37 +1135,67 @@ describe('workscribe summary (daily)', () => {
     )
   })
 
-  it('generates only the threads without a saved summary', async () => {
+  it('shows only the saved summaries with --agent, and for a thread with none its heading and no template', async () => {
     dayOf([MY_APP, API], { summaries: [savedRow('skill', '## my-app — 1h\n- From the skill')] })
     const summarize = mockSummarize()
 
-    await makeProgram().parseAsync(['summary'], { from: 'user' })
+    await makeProgram().parseAsync(['summary', '--agent'], { from: 'user' })
 
-    expect(summarize).toHaveBeenCalledTimes(1)
-    expect(summarize.mock.calls[0][0].sessions[0].project).toBe('api')
+    expect(summarize).not.toHaveBeenCalled()
+    expect(lookupDayCommits).not.toHaveBeenCalled()
     expect(mockLog.plain).toHaveBeenCalledWith(
-      '## my-app — 1h\n- From the skill\n\n## api\n- Shipped a fix\n\nTime worked: 1h'
+      '## my-app — 1h\n- From the skill\n\n## api\nNo agent summary saved for this session.\n\nTime worked: 1h'
     )
   })
 
-  it('turns a saved skill summary into bullets in JSON mode', async () => {
+  it('turns a saved skill summary into bullets in JSON mode with --agent, saying whose words they are', async () => {
     mockReadConfig.mockReturnValue({ ...BASE_CONFIG, summary: { format: 'json' } })
-    dayOf([MY_APP], { summaries: [savedRow('skill', '## my-app (main) — 1h\n- First outcome\n- Second outcome')] })
+    dayOf([MY_APP, API], { summaries: [savedRow('skill', '## my-app (main) — 1h\n- First outcome\n- Second outcome')] })
+    mockSummarize()
+
+    await makeProgram().parseAsync(['summary', '--agent'], { from: 'user' })
+
+    const [entry, none] = JSON.parse(mockLog.plain.mock.calls[0][0]).sessions
+    expect(entry.bullets).toEqual(['First outcome', 'Second outcome'])
+    expect(entry.source).toBe('agent')
+    expect(entry).not.toHaveProperty('newerEvents')
+    expect(none).toMatchObject({ bullets: [], source: 'none' })
+  })
+
+  it('counts the work after a saved summary in the JSON with --agent', async () => {
+    mockReadConfig.mockReturnValue({ ...BASE_CONFIG, summary: { format: 'json' } })
+    dayOf([MY_APP], {
+      summaries: [{ ...savedRow('skill', '## my-app — 1h\n- From the skill'), created_at: '2026-08-17T08:00:00.000Z' }],
+    })
+    mockSummarize()
+
+    await makeProgram().parseAsync(['summary', '--agent'], { from: 'user' })
+
+    expect(JSON.parse(mockLog.plain.mock.calls[0][0]).sessions[0]).toMatchObject({ source: 'agent', newerEvents: 1 })
+  })
+
+  it('adds nothing about saved summaries to the JSON without --agent', async () => {
+    mockReadConfig.mockReturnValue({ ...BASE_CONFIG, summary: { format: 'json' } })
+    dayOf([MY_APP], { summaries: [savedRow('skill', '## my-app — 1h\n- From the skill')] })
     mockSummarize()
 
     await makeProgram().parseAsync(['summary'], { from: 'user' })
 
     const [entry] = JSON.parse(mockLog.plain.mock.calls[0][0]).sessions
-    expect(entry.bullets).toEqual(['First outcome', 'Second outcome'])
+    expect(Object.keys(entry).sort()).toEqual(
+      ['activeMinutes', 'alongside', 'branch', 'bullets', 'durationMinutes', 'project'].sort()
+    )
+    expect(entry.bullets).toEqual(['Shipped a fix'])
   })
 
-  it('renders the template instead of the skill summary with --fresh', async () => {
+  it('accepts --fresh from older scripts and changes nothing: the template is told either way', async () => {
     dayOf([MY_APP], { summaries: [savedRow('skill', '## my-app — 1h\n- From the skill')] })
     const summarize = mockSummarize()
 
     await makeProgram().parseAsync(['summary', '--fresh'], { from: 'user' })
 
     expect(summarize).toHaveBeenCalledTimes(1)
+    expect(mockLog.plain).toHaveBeenCalledWith('## my-app\n- Shipped a fix\n\nTime worked: 1h')
   })
 
   it('names the "elsewhere" thread by its directory', async () => {

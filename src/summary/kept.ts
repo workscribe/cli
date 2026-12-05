@@ -13,7 +13,7 @@ export interface KeptSummaryRow {
 }
 
 const REMOVED_NOTE =
-  'The captured activity for this day has been removed. These are the summaries that were saved for it.'
+  'The captured activity for this day has been removed. These are the agent summaries that were saved for it.'
 
 /** One summary per thread, the best one, in the order they were saved. Template rows are stored leftovers and are not shown. */
 export function keptSummaryTexts(rows: KeptSummaryRow[]): string[] {

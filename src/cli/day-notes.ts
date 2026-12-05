@@ -1,8 +1,11 @@
-// What `summary` and `export` print under a day's summary: which sessions came from saved summaries, and which
-// events the template left out. Both go to the console — never into an exported file.
+// What `summary` and `export` print under a day's summary: the agent summaries saved for it, and which events the
+// template left out. Both go to the console — never into an exported file.
 import chalk from 'chalk'
 import { log } from '../utils/logger'
 import { countExcludedEvents } from '../summary/exclusions'
+import { timeAgo } from '../utils/format'
+import type { AgentSummary } from '../summary/agent-freshness'
+import type { ScopedDay } from '../summary/day-scope'
 import {
   emptyScopeText,
   keptDayText,
@@ -12,7 +15,6 @@ import {
 } from '../summary/scope-notes'
 import type { WorkscribeConfig } from '../config'
 import type { SessionPayload } from '../ai/types'
-import type { SavedSummary } from '../summary/store'
 
 /** "today", or "on 2026-11-20". */
 function whenOf(date: string, today: string): string {
@@ -50,16 +52,53 @@ export function printExcludedFooter(sessionPayloads: SessionPayload[], excluded:
   log.plain('')
 }
 
-/** Says which sessions came from saved summaries, so it's clear why --fresh would change the output. */
-export function printSavedNote(saved: (SavedSummary | null)[]): void {
-  const fromSkill = saved.filter((entry) => entry?.fromSkill).length
-  const fromLegacyProvider = saved.filter((entry) => entry && !entry.fromSkill).length
-  const parts = [
-    fromSkill > 0 ? `${fromSkill} written by the Workscribe agent skill` : null,
-    fromLegacyProvider > 0 ? `${fromLegacyProvider} written by an AI provider in Workscribe 1.x` : null,
-  ].filter((part): part is string => part !== null)
-  if (parts.length === 0) return
-  log.plain(chalk.dim(`  (${parts.join(', ')} — use --fresh for the template summary)`))
+/** The session a note about its saved summary is for, with that summary. */
+interface AgentNoteSession {
+  project: string | null
+  saved: AgentSummary | null
+}
+
+/** The commands that take `--agent` and print these notes. */
+export type DayCommandName = 'summary' | 'export'
+
+/** The saved summaries `--agent` would show, so the plain command says they exist and how to see them. */
+export function agentSummaryHintOf(saved: (AgentSummary | null)[], command: DayCommandName): string | null {
+  const count = saved.filter((entry) => entry !== null).length
+  if (count === 0) return null
+  const noun = count === 1 ? 'session has an agent summary' : 'sessions have agent summaries'
+  return `${count} ${noun} saved — workscribe ${command} --agent shows ${count === 1 ? 'it' : 'them'}`
+}
+
+/** One line per session whose saved summary is older than its work, so it is clear what the summary leaves out. */
+export function staleAgentNotesOf(sessions: AgentNoteSession[], now = Date.now()): string[] {
+  return sessions.flatMap(({ project, saved }) => {
+    if (saved === null || saved.newerEvents === 0 || saved.lastNewerAt === null) return []
+    const noun = saved.newerEvents === 1 ? 'event' : 'events'
+    const when = timeAgo(saved.lastNewerAt, now)
+    return [
+      `${project ?? 'unknown'}: ${saved.newerEvents} ${noun} since the summary was written (latest: ${when}) — run the workscribe skill again to update it`,
+    ]
+  })
+}
+
+/**
+ * Under the agent's words, what each summary leaves out; under the template, that agent summaries exist. To the
+ * console, never into the text, a post or an exported file.
+ */
+export function printAgentNotes(
+  view: Pick<ScopedDay, 'source' | 'saved' | 'sessionPayloads'>,
+  command: DayCommandName
+): void {
+  if (view.source === 'agent') {
+    const sessions = view.sessionPayloads.map((payload, index) => ({
+      project: payload.project,
+      saved: view.saved[index],
+    }))
+    for (const note of staleAgentNotesOf(sessions)) log.plain(chalk.dim(`  ℹ ${note}`))
+    return
+  }
+  const hint = agentSummaryHintOf(view.saved, command)
+  if (hint !== null) log.plain(chalk.dim(`  (${hint})`))
 }
 
 // The coding agent whose `Stop` hook sends the reply a recap is made of: Antigravity's sends none
