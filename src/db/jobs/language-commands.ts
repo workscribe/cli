@@ -1,6 +1,7 @@
 import type { MigrationDatabase } from '../migration-types'
 import type { BatchResult, DataJob, JobVerification } from './types'
 import { normalizeCommand } from '../../normalize/patterns'
+import { isResolvedMetadata } from '../../normalize/project-scripts/resolve'
 import type { NormalizedEvent } from '../../normalize/patterns'
 
 // Moves stored Go, Rust, Python, Ruby, PHP, .NET and Java commands to the category the built-in language rules give
@@ -144,8 +145,17 @@ function readCandidates(db: MigrationDatabase, afterId: number, limit: number): 
     .all(afterId, ...MOVABLE_CATEGORIES, ...WORD_PATTERNS, limit) as unknown as StoredEvent[]
 }
 
+/**
+ * Whether capture resolved this row through the project's own files (WOR-202). The job reads a command without them, so
+ * it would read `npm run typecheck` as the generic run it is without a `package.json`, and move the row back.
+ */
+function isResolvedThroughProject(event: StoredEvent): boolean {
+  return isResolvedMetadata(event.metadata)
+}
+
 /** What a new capture says this row is, when that is another category the job may move it to. */
 function newClassification(event: StoredEvent): NormalizedEvent | null {
+  if (isResolvedThroughProject(event)) return null
   const classified = normalizeCommand(event.command)
   const isMovable = classified.category !== event.category && !NEVER_MOVED_TO.has(classified.category)
   return isMovable ? classified : null

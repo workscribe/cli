@@ -1,0 +1,16 @@
+{
+  "name": "next-app",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "next lint",
+    "typecheck": "tsc --noEmit",
+    "test": "jest",
+    "test:e2e": "playwright test",
+    "format": "prettier --write .",
+    "db:migrate": "prisma migrate deploy",
+    "postinstall": "prisma generate"
+  }
+}

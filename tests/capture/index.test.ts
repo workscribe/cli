@@ -335,7 +335,7 @@ describe('captureCommand — bounded stored command', () => {
   it('classifies the whole command, so a message in the heredoc is still read', () => {
     captureCommand({ command: COMMIT_THEN_SWITCH, cwd: '/repo', exitCode: 0, durationMs: 10 })
 
-    expect(mockNormalize).toHaveBeenCalledWith(COMMIT_THEN_SWITCH)
+    expect(mockNormalize).toHaveBeenCalledWith(COMMIT_THEN_SWITCH, expect.anything())
   })
 
   it('reads the commit message from the heredoc the stored command no longer has', async () => {

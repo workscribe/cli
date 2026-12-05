@@ -31,6 +31,7 @@ import { effectiveDirectory } from '../normalize/git-directory'
 import { readCommitMessageFile } from './commit-message-file'
 import { eventDimensions, fileEventDimensions, projectRecord } from './dimensions'
 import { refreshProjectStack } from './project-stack'
+import { packageScriptResolver } from './project-scripts'
 import { readProjectFiles } from '../stack/project-files'
 import { attributeCommand, type Attribution } from './attribution'
 import { commandFileLinks } from './file-links'
@@ -262,7 +263,15 @@ export function captureCommand(opts: {
   if (!isMergeable && isDuplicate(storedCommand, cwd, last ?? undefined)) return
 
   // 4. Normalize to typed event — first, because the repo depends on which step did the work
-  const { category, metadata: normalizedMetadata, matchedStep } = normalizeCommand(safeCommand)
+  // A script the project defines (`npm run lint`) is what its `package.json` says it runs (WOR-202); nothing is read for
+  // any other command
+  const {
+    category,
+    metadata: normalizedMetadata,
+    matchedStep,
+  } = normalizeCommand(safeCommand, {
+    resolver: packageScriptResolver({ cwd, home: os.homedir() }),
+  })
 
   if (category === 'ai_session' && config.capture.aiTools === false) return
 

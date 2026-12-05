@@ -764,6 +764,26 @@ describe('normalizeCommand', () => {
     })
   })
 
+  describe('end-to-end test runners (WOR-202)', () => {
+    it.each([
+      ['playwright test', 'playwright'],
+      ['playwright test --project=chromium', 'playwright'],
+      ['npx playwright test', 'playwright'],
+      ['cypress run', 'cypress'],
+      ['cypress run --browser chrome', 'cypress'],
+      ['npx cypress run', 'cypress'],
+    ])('files %s as testing', (command, tool) => {
+      expect(normalize(command)).toMatchObject({ category: 'testing', metadata: { tool } })
+    })
+
+    it.each([['playwright install'], ['playwright codegen'], ['cypress open'], ['cypress verify']])(
+      'does not take %s, which runs no test, for a test run',
+      (command) => {
+        expect(category(command)).not.toBe('testing')
+      }
+    )
+  })
+
   describe('npx commands', () => {
     it('classifies npx vitest as test_run', () => {
       const result = normalize('npx vitest run tests/foo.test.ts')

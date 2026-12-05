@@ -1,6 +1,7 @@
 import type { MigrationDatabase } from '../migration-types'
 import type { BatchResult, DataJob, JobVerification } from './types'
 import { normalizeCommand } from '../../normalize/patterns'
+import { isResolvedMetadata } from '../../normalize/project-scripts/resolve'
 import { stdinScriptCount } from '../../normalize/stdin-scripts'
 
 // Moves stored `python3 - <<EOF` commands out of `exploring` (WOR-215). A script read from standard input was taken for
@@ -51,7 +52,11 @@ function readCandidates(db: MigrationDatabase, afterId: number, limit: number): 
 }
 
 function isMovable(event: StoredEvent): boolean {
-  return stdinScriptCount(event.command) > 0 && normalizeCommand(event.command).category !== EXPLORING
+  return (
+    !isResolvedMetadata(event.metadata) &&
+    stdinScriptCount(event.command) > 0 &&
+    normalizeCommand(event.command).category !== EXPLORING
+  )
 }
 
 function runBatch(db: MigrationDatabase, afterId: number, limit: number): BatchResult {
@@ -59,7 +64,7 @@ function runBatch(db: MigrationDatabase, afterId: number, limit: number): BatchR
   if (events.length === 0) return { lastId: null, issues: [] }
   const update = db.prepare('UPDATE events SET category = ?, metadata = ? WHERE id = ?')
   for (const event of events) {
-    if (stdinScriptCount(event.command) === 0) continue
+    if (isResolvedMetadata(event.metadata) || stdinScriptCount(event.command) === 0) continue
     const { category, metadata } = normalizeCommand(event.command)
     if (category !== EXPLORING) update.run(category, movedMetadata(event.metadata, metadata), event.id)
   }

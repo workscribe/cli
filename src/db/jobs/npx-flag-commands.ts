@@ -1,6 +1,7 @@
 import type { MigrationDatabase } from '../migration-types'
 import type { BatchResult, DataJob, JobVerification } from './types'
 import { normalizeCommand } from '../../normalize/patterns'
+import { isResolvedMetadata } from '../../normalize/project-scripts/resolve'
 
 // Moves stored `npx <flag> <tool>` commands out of `running` (WOR-174). Before, `npx --no-install eslint` took the flag
 // for the tool and was stored as `running`, so past days miss their test, lint and type-check runs. Each row is read
@@ -51,7 +52,11 @@ function readCandidates(db: MigrationDatabase, afterId: number, limit: number): 
 }
 
 function isMovable(event: StoredEvent): boolean {
-  return NPX_WITH_FLAG.test(event.command) && normalizeCommand(event.command).category !== RUNNING
+  return (
+    !isResolvedMetadata(event.metadata) &&
+    NPX_WITH_FLAG.test(event.command) &&
+    normalizeCommand(event.command).category !== RUNNING
+  )
 }
 
 function runBatch(db: MigrationDatabase, afterId: number, limit: number): BatchResult {
@@ -59,7 +64,7 @@ function runBatch(db: MigrationDatabase, afterId: number, limit: number): BatchR
   if (events.length === 0) return { lastId: null, issues: [] }
   const update = db.prepare('UPDATE events SET category = ?, metadata = ? WHERE id = ?')
   for (const event of events) {
-    if (!NPX_WITH_FLAG.test(event.command)) continue
+    if (isResolvedMetadata(event.metadata) || !NPX_WITH_FLAG.test(event.command)) continue
     const { category, metadata } = normalizeCommand(event.command)
     if (category !== RUNNING) update.run(category, movedMetadata(event.metadata, metadata), event.id)
   }
