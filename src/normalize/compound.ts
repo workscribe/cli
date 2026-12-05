@@ -8,6 +8,9 @@ import { READ_ONLY_CATEGORY } from './read-only'
 /** Matches a step: `command` is its simple form (one line, redirections gone), `raw` the step as written. */
 export type MatchCommand = (command: string, raw: string) => NormalizedEvent
 
+/** Refines what a step matched, given its simple form: a script the project defines is what it runs (WOR-202). */
+export type RefineStep = (event: NormalizedEvent, simpleCommand: string) => NormalizedEvent
+
 export const UNCLASSIFIED: NormalizedEvent = { category: 'other', metadata: {} }
 
 // When a compound command runs several things, the event takes the step that says most about the work:
@@ -52,17 +55,26 @@ function primaryStepEvent(stepEvents: NormalizedEvent[]): NormalizedEvent {
  * most telling step names the event — falling back to the whole command when no step is recognised. When only reads
  * are recognised next to an unknown step, it's `other`: as a whole, `git status && ./deploy.sh` would match `^git`.
  */
-export function classifyCompound(command: string, matchCommand: MatchCommand): NormalizedEvent {
+export function classifyCompound(
+  command: string,
+  matchCommand: MatchCommand,
+  refineStep: RefineStep = (event) => event
+): NormalizedEvent {
   const workSteps = commandSteps(command).filter((step) => !isGlueStep(step))
-  // Matched as a whole (so heredoc text inside it is still there), but it's the one work step that ran
+  // Matched as a whole (so heredoc text inside it is still there), but it's the one work step that ran. Refined only
+  // when it is that one step: with several, each step is refined by itself below
+  const matchedWhole = matchCommand(command, command)
   const wholeCommandEvent = {
-    ...matchCommand(command, command),
+    ...(workSteps.length === 1 ? refineStep(matchedWhole, simpleCommandOf(workSteps[0])) : matchedWhole),
     matchedStep: workSteps.length === 1 ? workSteps[0] : command,
   }
   const isRecognisedSingleCommand = workSteps.length <= 1 && wholeCommandEvent.category !== UNCLASSIFIED.category
   if (isRecognisedSingleCommand || workSteps.length === 0) return wholeCommandEvent
 
-  const stepEvents = workSteps.map((step) => ({ ...matchCommand(simpleCommandOf(step), step), matchedStep: step }))
+  const stepEvents = workSteps.map((step) => {
+    const simpleCommand = simpleCommandOf(step)
+    return { ...refineStep(matchCommand(simpleCommand, step), simpleCommand), matchedStep: step }
+  })
   const primaryEvent = primaryStepEvent(stepEvents)
   if (primaryEvent.category !== UNCLASSIFIED.category) return primaryEvent
   const isAnyStepRecognised = stepEvents.some((event) => event.category !== UNCLASSIFIED.category)

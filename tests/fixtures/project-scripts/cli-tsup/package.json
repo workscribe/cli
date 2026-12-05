@@ -1,0 +1,14 @@
+{
+  "name": "cli-tsup",
+  "private": true,
+  "scripts": {
+    "build": "tsup",
+    "dev": "tsup --watch",
+    "test": "vitest run",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "release": "release-it",
+    "prepare": "husky",
+    "verify": "npm run lint && npm run typecheck && npm run test"
+  }
+}

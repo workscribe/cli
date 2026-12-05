@@ -1,6 +1,8 @@
 import { loadAIToolRegistry } from '../config/registry'
 import { debugLog } from '../utils/logger'
 import { classifyCompound, UNCLASSIFIED } from './compound'
+import { INITIAL_RESOLUTION, movesDirectory, REFINED_CATEGORIES, refineStep } from './project-scripts/resolve'
+import type { ResolutionState, ScriptResolver } from './project-scripts/resolve'
 import { commitMessageOf } from './commit-message'
 import { dependencyMetadata, extractPackages, INSTALL_WORDS, REMOVE_WORDS } from './dependency-metadata'
 import { withoutGitGlobalOptions } from './git-invocation'
@@ -16,6 +18,8 @@ export interface NormalizedEvent {
   metadata: Record<string, unknown>
   /** The step that set the category, as written (or the whole command) — for capture, never stored */
   matchedStep?: string
+  /** Internal: a fallback that names a script and says nothing of it, which the project's scripts may refine (WOR-202). Never returned by `normalizeCommand`. */
+  generic?: true
 }
 
 // Nx targets → categories: `nx build app`, `nx run app:test`, `nx run-many -t lint`, `nx affected --target=e2e`
@@ -55,6 +59,16 @@ const stdinScriptRule: Rule = {
     const runtime = stdinScriptInterpreters(raw).find((name) => !SCRIPT_SHELLS.has(name))
     return runtime === undefined ? null : { category: 'running', metadata: { runtime, source: 'stdin' } }
   },
+}
+
+/** A rule whose result is a fallback the project's own scripts may refine: it names a script and says nothing of it. */
+function genericRule(rule: Rule): Rule {
+  return {
+    match(command, context) {
+      const result = rule.match(command, context)
+      return result === null ? null : { ...result, generic: true }
+    },
+  }
 }
 
 const BASE_RULES: Rule[] = [
@@ -200,6 +214,8 @@ const BASE_RULES: Rule[] = [
   makeRule(/^pnpm\s+test\b/, 'testing', () => ({ tool: 'pnpm' })),
   makeRule(/^bun\s+test\b/, 'testing', () => ({ tool: 'bun' })),
   makeRule(/^(jest|vitest)\b/, 'testing', (match) => ({ tool: match[1] })),
+  // End-to-end runners (WOR-202): `playwright test`, `cypress run`, bare as a package script has them, or through npx
+  makeRule(/^(?:npx\s+)?(playwright\s+test|cypress\s+run)\b/, 'testing', (match) => ({ tool: match[1].split(' ')[0] })),
   makeRule(/^pytest\b/, 'testing', () => ({ tool: 'pytest' })),
   makeRule(/^go\s+test\b/, 'testing', () => ({ tool: 'go' })),
   makeRule(/^cargo\s+test\b/, 'testing', () => ({ tool: 'cargo' })),
@@ -290,15 +306,19 @@ const BASE_RULES: Rule[] = [
   makeRule(/^(prettier|dprint)\b/, 'linting', (match) => ({ tool: match[1] })),
 
   // ─── generic run scripts ──────────────────────────────────────────────────
-  makeRule(/^npm\s+run\s+\S+/, 'running', (_m, cmd) => ({
-    tool: 'npm',
-    script: cmd.split(/\s+/)[2],
-  })),
+  genericRule(
+    makeRule(/^npm\s+run\s+\S+/, 'running', (_m, cmd) => ({
+      tool: 'npm',
+      script: cmd.split(/\s+/)[2],
+    }))
+  ),
 
-  makeRule(/^bun\s+run\s+\S+/, 'running', (_m, cmd) => ({
-    tool: 'bun',
-    script: cmd.split(/\s+/)[2],
-  })),
+  genericRule(
+    makeRule(/^bun\s+run\s+\S+/, 'running', (_m, cmd) => ({
+      tool: 'bun',
+      script: cmd.split(/\s+/)[2],
+    }))
+  ),
 
   // ─── File operations ──────────────────────────────────────────────────────
   makeRule(/^(cp|rsync)\b/, 'files', (match) => ({ tool: match[1] })),
@@ -350,6 +370,53 @@ function matchRules(command: string, context: RuleContext): NormalizedEvent {
  * Classifies a captured command — compound ones by their most telling step (see `./compound`). `matchedStep` says
  * which step that was, as written, so capture can tell which repo a `git -C …` step worked in.
  */
-export function normalizeCommand(command: string): NormalizedEvent {
-  return classifyCompound(command, (simple, raw) => matchRules(simple, { raw, original: command }))
+export function normalizeCommand(command: string, options: NormalizeOptions = {}): NormalizedEvent {
+  const { generic: _generic, ...event } = classifyWith(command, {
+    resolver: options.resolver,
+    state: INITIAL_RESOLUTION,
+  })
+  return event
+}
+
+export interface NormalizeOptions {
+  /**
+   * Reads the scripts of the project the command ran in (WOR-202): a generic step that runs one, such as `npm run lint`, is
+   * then filed by what the script does. Without it nothing is read and the result is what the rules alone say, as for a
+   * stored command.
+   */
+  resolver?: ScriptResolver
+}
+
+/**
+ * A step of a script's body, which npm runs with `node_modules/.bin` on the path: `mocha` there is what `npx mocha` is
+ * anywhere else. A step no rule knows as written is tried that way, and the result is used only when it is a category a
+ * script may refine a step into, so an unknown tool never becomes the generic `npx` run.
+ */
+function matchScriptStep(simple: string, context: RuleContext): NormalizedEvent {
+  const event = matchRules(simple, context)
+  if (event.category !== UNCLASSIFIED.category) return event
+  const asNpx = matchRules(`npx ${simple}`, { ...context, raw: `npx ${context.raw}` })
+  return REFINED_CATEGORIES.has(asNpx.category) ? asNpx : event
+}
+
+interface ClassifyOptions {
+  resolver?: ScriptResolver
+  state: ResolutionState
+  /** The command is the body of a package script, whose steps may name tools the way `node_modules/.bin` does */
+  isScriptBody?: boolean
+}
+
+function classifyWith(command: string, { resolver, state, isScriptBody = false }: ClassifyOptions): NormalizedEvent {
+  // A command that changes folder first may not have run where the hook says, so no project file is read for it
+  const activeResolver = resolver !== undefined && !movesDirectory(command) ? resolver : undefined
+  const refine = activeResolver
+    ? (event: NormalizedEvent, simpleCommand: string) =>
+        refineStep(event, simpleCommand, {
+          resolver: activeResolver,
+          state,
+          classifyBody: (body, nextState) => classifyWith(body, { resolver, state: nextState, isScriptBody: true }),
+        })
+    : undefined
+  const match = isScriptBody ? matchScriptStep : matchRules
+  return classifyCompound(command, (simple, raw) => match(simple, { raw, original: command }), refine)
 }

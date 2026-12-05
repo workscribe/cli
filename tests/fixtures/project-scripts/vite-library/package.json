@@ -1,0 +1,14 @@
+{
+  "name": "vite-library",
+  "private": true,
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "release": "npm run build && npm publish",
+    "prepublishOnly": "npm run build"
+  }
+}

@@ -108,6 +108,14 @@ Two engineer types of the product spec have no kind, on purpose: **security** (a
 
 A wrong guess can be [corrected in the config](/configuration#correcting-a-projects-kind-of-work-and-languages), with any name you like. A newly popular framework is recognised once a release adds it to the list Workscribe reads: until then correct the project once, and it stays corrected.
 
+### Commands that run your project's scripts
+
+`npm run lint`, `yarn typecheck` and `pnpm run test:e2e` name a script that lives in your `package.json`, and the name alone says little. When Workscribe captures one, it looks the script up in the nearest `package.json` and files the command by what the script runs: `npm run lint` with `"lint": "eslint ."` is a lint run, `npm run typecheck` with `"typecheck": "tsc --noEmit"` a build, `yarn test:e2e` with `"test:e2e": "playwright test"` a test run. A script that runs other scripts (`"check": "npm run lint && npm run typecheck"`) is filed by its most telling step, up to three scripts deep.
+
+Only a command the rules don't already know by name is refined: `npm test`, `npm run build`, `npm run dev` and `yarn start` keep what they were. A script whose text says too little stays as it was (`release-it`, `next lint`, `turbo run lint`: no rule knows these tools yet), and so does anything that can't be read: no `package.json` in reach, no such script, a command that changes folder first (`cd web && yarn lint`) or names another project (`--prefix`, `-F`, `--cwd`). A script may only turn a command into a test, build, lint, release, dependency, infrastructure or database run: one that pushes, tags or only reads is not told as such.
+
+The effect on a summary: a lint run is left out of the story by default, like any lint run, and counted in the footer, so `npm run lint` no longer adds to "Ran N commands"; a type check or a build is told as a build, and a test script as tests. Only what Workscribe captures from now on is refined: past days keep the category they were captured with.
+
 ### Scripts and commit sizes
 
 A commit says its short hash and how much it changed when git can tell: `Committed: fix: token refresh race (385100a, 5 files, +86 −31)`. A commit git doesn't return, such as one amended or rebased away, or any commit when git isn't asked (no committer email, the time budget spent, or `workscribe context`, which never asks git), is told by its subject alone. A session's heading names its project and branches but not how long it took: the day's `Time worked:` line is the one time told. Workscribe asks git for each day's commits once per repository, within the same time budget as the commits themselves, and tells a commit it can't size, like a merge, by its subject alone. The week's commit lines carry sizes too.

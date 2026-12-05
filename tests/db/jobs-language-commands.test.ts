@@ -6,6 +6,9 @@ import { JOBS } from '../../src/db/jobs'
 import { runPendingJobs } from '../../src/db/jobs/runner'
 import { getJobRow } from '../../src/db/jobs/store'
 import { languageCommandsJob } from '../../src/db/jobs/language-commands'
+import { readOnlyCommandsJob } from '../../src/db/jobs/read-only-commands'
+import { npxFlagCommandsJob } from '../../src/db/jobs/npx-flag-commands'
+import { stdinScriptCommandsJob } from '../../src/db/jobs/stdin-script-commands'
 import { dropOldSessionsJob } from '../../src/db/jobs/drop-old-sessions'
 import { normalizeCommand } from '../../src/normalize/patterns'
 import { LANGUAGE_RULE_TABLE } from '../normalize/language-rule-table'
@@ -224,6 +227,48 @@ describe('language-commands job', () => {
     languageCommandsJob.runBatch(db, 0, 100)
 
     expect([row(db, moved), row(db, left)]).toEqual(before)
+  })
+
+  describe('a row capture resolved through the project’s package.json (WOR-202)', () => {
+    const RESOLVED = '{"tool":"npm","script":"typecheck","resolvedFrom":"package.json"}'
+
+    it('is left alone: the job reads the command without the project’s files and would move it back', () => {
+      const db = database()
+      const event = insert(db, { command: 'npm run typecheck', category: 'building', metadata: RESOLVED })
+
+      runJob(db)
+
+      expect(row(db, event)).toMatchObject({ category: 'building', metadata: RESOLVED })
+    })
+
+    it('is counted as nothing left to move', () => {
+      const db = database()
+      insert(db, { command: 'npm run typecheck', category: 'building', metadata: RESOLVED })
+
+      expect(languageCommandsJob.verify(db)).toMatchObject({ unresolved: 0, hasPassed: true })
+    })
+
+    it('does not make the job leave a row without it alone: the same command unresolved still moves', () => {
+      const db = database()
+      const event = insert(db, { command: 'npm ci', category: 'other', metadata: '{"tool":"npm","hint":"npm ci"}' })
+
+      runJob(db)
+
+      expect(row(db, event).category).toBe('dependencies')
+    })
+
+    it.each([
+      ['read-only-commands', readOnlyCommandsJob],
+      ['npx-flag-commands', npxFlagCommandsJob],
+      ['stdin-script-commands', stdinScriptCommandsJob],
+    ])('is left alone by the %s job as well', (_name, job) => {
+      const db = database()
+      const event = insert(db, { command: 'npm run typecheck', category: 'building', metadata: RESOLVED })
+
+      runPendingJobs(db, [job], { ensureBackup: () => 'ready' })
+
+      expect(row(db, event)).toMatchObject({ category: 'building', metadata: RESOLVED })
+    })
   })
 
   it('is listed before drop-old-sessions, so a stuck check there cannot keep it from running', () => {
