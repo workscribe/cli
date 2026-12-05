@@ -101,8 +101,9 @@ const PROJECT_REPO = {
   project: { identity: 'remote:github.com/workscribe/cli', kind: 'remote' },
 }
 
-function savedAnswer(text: string) {
-  return { ...THREAD_ANSWER, context: { ...THREAD_ANSWER.context, savedSummary: text } }
+function savedAnswer(text: string, createdAt = '2099-01-01T00:00:00.000Z') {
+  const savedSummary = { text, fromSkill: true, createdAt }
+  return { ...THREAD_ANSWER, context: { ...THREAD_ANSWER.context, savedSummary } }
 }
 
 function printedJson() {
@@ -135,7 +136,7 @@ describe('workscribe context --file', () => {
       durationMinutes: 77,
       branch: 'feature/auth',
       eventCount: 3,
-      schemaVersion: 1,
+      schemaVersion: 2,
       thread: THREAD_ANSWER.context.thread,
       block: THREAD_ANSWER.context.block,
       alongside: THREAD_ANSWER.context.alongside,
@@ -215,12 +216,33 @@ describe('workscribe context --file', () => {
     })
   })
 
-  it('shows the summary saved for the thread instead of the template', async () => {
+  it('tells the template in summary and the saved summary in agentSummary, never the one for the other', async () => {
     vi.mocked(lookUpFileThread).mockReturnValueOnce(savedAnswer('## landing-page — 15m\n- Rewrote the README'))
 
     await makeProgram().parseAsync(['context', '--file', '/repo/README.md', '--json'], { from: 'user' })
 
-    expect(printedJson().summary).toBe('## landing-page — 15m\n- Rewrote the README')
+    expect(printedJson().summary).toContain('add auth middleware')
+    expect(printedJson().summary).not.toContain('Rewrote the README')
+    expect(printedJson().agentSummary).toBe('## landing-page — 15m\n- Rewrote the README')
+  })
+
+  it('has a null agentSummary when nothing was saved for the thread', async () => {
+    vi.mocked(lookUpFileThread).mockReturnValueOnce(THREAD_ANSWER)
+
+    await makeProgram().parseAsync(['context', '--file', '/repo/README.md', '--json'], { from: 'user' })
+
+    expect(printedJson().agentSummary).toBeNull()
+  })
+
+  it('gives the same document with --agent --json: the flag only changes the text output', async () => {
+    vi.mocked(lookUpFileThread).mockReturnValue(savedAnswer('- Rewrote the README'))
+
+    await makeProgram().parseAsync(['context', '--file', '/repo/README.md', '--json'], { from: 'user' })
+    const plain = printedJson()
+    mockLog.plain.mockClear()
+    await makeProgram().parseAsync(['context', '--file', '/repo/README.md', '--json', '--agent'], { from: 'user' })
+
+    expect(printedJson()).toEqual(plain)
   })
 
   it("builds the file details from the thread's own events", async () => {
@@ -250,7 +272,16 @@ describe('workscribe context --file', () => {
     await makeProgram().parseAsync(['context', '--file', '/repo/README.md', '--json'], { from: 'user' })
 
     expect(Object.keys(printedJson())).toEqual(
-      expect.arrayContaining(['repoName', 'date', 'startedAt', 'timeAgo', 'summary', 'schemaVersion', 'file'])
+      expect.arrayContaining([
+        'repoName',
+        'date',
+        'startedAt',
+        'timeAgo',
+        'summary',
+        'agentSummary',
+        'schemaVersion',
+        'file',
+      ])
     )
     expect(printedJson().file).toEqual(details)
   })
@@ -263,10 +294,40 @@ describe('workscribe context --file', () => {
     expect(getFileDetails).not.toHaveBeenCalled()
   })
 
-  it('prints the heading, the projects worked alongside and the summary in the text output', async () => {
+  it('prints the template in the text output, and says nothing of the saved summary', async () => {
     vi.mocked(lookUpFileThread).mockReturnValueOnce(savedAnswer('- Rewrote the README'))
 
     await makeProgram().parseAsync(['context', '--file', '/repo/README.md'], { from: 'user' })
+
+    const lines = mockLog.plain.mock.calls.map((call) => call[0] as string)
+    expect(lines.join('\n')).toContain('add auth middleware')
+    expect(lines).not.toContain('  - Rewrote the README')
+  })
+
+  it('prints only the saved summary with --agent, or says there is none, and never the template', async () => {
+    vi.mocked(lookUpFileThread).mockReturnValueOnce(THREAD_ANSWER)
+
+    await makeProgram().parseAsync(['context', '--file', '/repo/README.md', '--agent'], { from: 'user' })
+
+    const lines = mockLog.plain.mock.calls.map((call) => call[0] as string)
+    expect(lines).toContain('  No agent summary saved for this session.')
+    expect(lines.join('\n')).not.toContain('add auth middleware')
+  })
+
+  it('says under --agent how much work came after the saved summary', async () => {
+    vi.mocked(lookUpFileThread).mockReturnValueOnce(savedAnswer('- Rewrote the README', '2000-01-01T00:00:00.000Z'))
+
+    await makeProgram().parseAsync(['context', '--file', '/repo/README.md', '--agent'], { from: 'user' })
+
+    const lines = mockLog.plain.mock.calls.map((call) => call[0] as string)
+    expect(lines).toContain('  - Rewrote the README')
+    expect(lines.join('\n')).toMatch(/workscribe\/landing-page: 1 event since the summary was written/)
+  })
+
+  it('prints the heading, the projects worked alongside and the summary in the text output', async () => {
+    vi.mocked(lookUpFileThread).mockReturnValueOnce(savedAnswer('- Rewrote the README'))
+
+    await makeProgram().parseAsync(['context', '--file', '/repo/README.md', '--agent'], { from: 'user' })
 
     const lines = mockLog.plain.mock.calls.map((call) => call[0] as string)
     expect(lines.some((line) => line.includes('Last worked on README.md'))).toBe(true)
@@ -285,7 +346,7 @@ describe('workscribe context (repo mode)', () => {
     await makeProgram().parseAsync(['context', '--json'], { from: 'user' })
 
     expect(lookUpProjectThread).toHaveBeenCalledWith('remote:github.com/workscribe/cli')
-    expect(printedJson()).toMatchObject({ schemaVersion: 1, eventCount: 3, repoName: 'workscribe/landing-page' })
+    expect(printedJson()).toMatchObject({ schemaVersion: 2, eventCount: 3, repoName: 'workscribe/landing-page' })
     expect(printedJson()).not.toHaveProperty('file')
   })
 

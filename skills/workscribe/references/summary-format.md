@@ -1,6 +1,6 @@
 # Summary format
 
-One block per session, in exactly the shape Workscribe uses everywhere else, so saved summaries look native in `workscribe summary`, `workscribe context` and the VS Code status bar.
+One block per session, in exactly the shape Workscribe uses everywhere else, so saved summaries look native in `workscribe summary --agent`, `workscribe export --agent` and `workscribe context --agent`.
 
 ## Heading
 

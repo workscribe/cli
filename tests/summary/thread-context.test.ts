@@ -119,7 +119,7 @@ describe('buildThreadContext', () => {
 
     const context = buildThreadContext(input({ thread: THREADS[0], summaries: own }))
 
-    expect(context.savedSummary).toBe('by the skill')
+    expect(context.savedSummary?.text).toBe('by the skill')
   })
 
   it("serves a summary saved for a small thread worked in between a busier project's events", () => {
@@ -141,7 +141,7 @@ describe('buildThreadContext', () => {
       text: 'Rewrote the landing-page README',
     })
 
-    expect(buildThreadContext(input({ blockEvents, summaries: [saved] })).savedSummary).toBe(
+    expect(buildThreadContext(input({ blockEvents, summaries: [saved] })).savedSummary?.text).toBe(
       'Rewrote the landing-page README'
     )
     expect(

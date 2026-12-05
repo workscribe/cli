@@ -9,15 +9,23 @@ import { log } from '../utils/logger'
 import { getFileDetails, type FileSpan } from './context-file'
 import { lookUpFileThread, lookUpProjectThread } from './context-threads'
 import { threadViewOf, type ContextView, type WorkSpan } from './context-view'
+import { staleAgentNotesOf } from './day-notes'
+import { NO_AGENT_SUMMARY } from '../summary/day'
 import type { FileDetails } from '../summary/file-details'
 import type { ThreadContext } from '../summary/thread-context'
 
-/** The first version of the `context --json` document; the fields before it are kept exactly as they were. */
-export const CONTEXT_SCHEMA_VERSION = 1
+/**
+ * The version of the `context --json` document. 2: `summary` is always the template's story (WOR-177), where it was the
+ * saved summary when one existed, and the saved one moved to `agentSummary`.
+ */
+export const CONTEXT_SCHEMA_VERSION = 2
 
 export interface SessionContextJson extends WorkSpan {
   timeAgo: string
+  /** The template's story of the thread; the saved agent summary is `agentSummary` */
   summary: string | null
+  /** The agent summary saved for the thread (whatever `--agent` says), or null */
+  agentSummary: string | null
   schemaVersion: number
   // Added after the first fields; an answer always has them now (before WOR-151 an old session's answer had null)
   thread: ThreadContext['thread']
@@ -36,6 +44,7 @@ function toContextJson(view: ContextView): SessionContextJson {
     branch: view.branch,
     eventCount: view.eventCount,
     summary: view.summary,
+    agentSummary: view.agentSummary?.text ?? null,
     schemaVersion: CONTEXT_SCHEMA_VERSION,
     thread: view.threaded.thread,
     block: view.threaded.block,
@@ -56,7 +65,14 @@ function toFileContextJson(view: ContextView, filePath: string): SessionContextJ
   return { ...toContextJson(view), file: getFileDetails(filePath, span, { showRecaps }) }
 }
 
-function printContext(view: ContextView, heading: string): void {
+/** The text under the facts: the template's story, or with `--agent` the saved summary alone and what it leaves out. */
+function summaryLinesOf(view: ContextView, isAgent: boolean): string[] {
+  if (!isAgent) return view.summary.split('\n')
+  const stale = staleAgentNotesOf([{ project: view.repoName, saved: view.agentSummary }]).map((note) => `(${note})`)
+  return [...(view.agentSummary?.text ?? NO_AGENT_SUMMARY).split('\n'), ...(stale.length > 0 ? ['', ...stale] : [])]
+}
+
+function printContext(view: ContextView, heading: string, isAgent: boolean): void {
   log.plain('')
   log.plain(`  ${chalk.bold(heading)}: ${chalk.cyan(timeAgo(view.startedAt))}`)
   log.plain('')
@@ -68,7 +84,7 @@ function printContext(view: ContextView, heading: string): void {
   if (alongside.length > 0) log.plain(`  Alongside ${chalk.dim(alongside.join(', '))}`)
 
   log.plain('')
-  for (const line of view.summary.split('\n')) {
+  for (const line of summaryLinesOf(view, isAgent)) {
     log.plain(`  ${line}`)
   }
 
@@ -80,7 +96,12 @@ function printNothing(isJson: boolean, message: string): void {
   else log.plain(`  ${message}`)
 }
 
-function runFileContext(file: string, isJson: boolean): void {
+interface ContextRunOptions {
+  isJson: boolean
+  isAgent: boolean
+}
+
+function runFileContext(file: string, { isJson, isAgent }: ContextRunOptions): void {
   const filePath = path.normalize(file)
   const answer = lookUpFileThread(filePath)
   if (!answer) {
@@ -89,10 +110,10 @@ function runFileContext(file: string, isJson: boolean): void {
   }
   const view = threadViewOf(answer)
   if (isJson) log.plain(JSON.stringify(toFileContextJson(view, filePath)))
-  else printContext(view, `Last worked on ${path.basename(filePath)}`)
+  else printContext(view, `Last worked on ${path.basename(filePath)}`, isAgent)
 }
 
-function runRepoContext(isJson: boolean): void {
+function runRepoContext({ isJson, isAgent }: ContextRunOptions): void {
   const repo = getRepoContext(currentDirectory(), readConfig())
   if (!repo.repoName) {
     printNothing(isJson, 'Not in a git repository. Run workscribe context from a project directory.')
@@ -105,7 +126,7 @@ function runRepoContext(isJson: boolean): void {
   }
   const view = threadViewOf(answer)
   if (isJson) log.plain(JSON.stringify(toContextJson(view)))
-  else printContext(view, `Last worked on ${repo.repoName}`)
+  else printContext(view, `Last worked on ${repo.repoName}`, isAgent)
 }
 
 export function registerContext(program: Command): void {
@@ -113,9 +134,11 @@ export function registerContext(program: Command): void {
     .command('context')
     .description('Show the last work on the current repo')
     .option('--file <path>', 'narrow to the last work that touched this file')
+    .option('--agent', 'show the agent summary saved for the thread instead of the template')
     .option('--json', 'output as JSON instead of formatted text — null when nothing is found')
     .action((opts) => {
-      if (opts.file) runFileContext(opts.file, Boolean(opts.json))
-      else runRepoContext(Boolean(opts.json))
+      const run = { isJson: Boolean(opts.json), isAgent: Boolean(opts.agent) }
+      if (opts.file) runFileContext(opts.file, run)
+      else runRepoContext(run)
     })
 }

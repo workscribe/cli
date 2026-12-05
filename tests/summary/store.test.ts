@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { pickSavedSummary, parseSessionKey, sessionKey, pickBestSummary } from '../../src/summary/store'
+import { pickSavedSummary, parseSessionKey, sessionKey } from '../../src/summary/store'
 import { SESSION_KEY_SQL } from '../../src/db/migrations/005_session_summaries'
 import type { SessionSummaryRow } from '../../src/db/types'
 
@@ -18,33 +18,6 @@ describe('sessionKey', () => {
 
   it('matches the expression migration 005 uses to backfill 1.x summaries', () => {
     expect(SESSION_KEY_SQL).toBe("COALESCE(repo_name, '') || '|' || started_at")
-  })
-})
-
-describe('pickBestSummary', () => {
-  it('is null when nothing is stored', () => {
-    expect(pickBestSummary([])).toBeNull()
-  })
-
-  it('ranks skill over provider over template', () => {
-    const rows = [row('template', 'template'), row('provider', 'provider'), row('skill', 'skill')]
-
-    expect(pickBestSummary(rows)).toBe('skill')
-    expect(pickBestSummary(rows.slice(0, 2))).toBe('provider')
-  })
-
-  it('ignores stale template rows so a live render always wins', () => {
-    expect(pickBestSummary([row('template', 'stale template')])).toBeNull()
-  })
-
-  it('ignores engines this build does not know', () => {
-    expect(pickBestSummary([row('future-engine', 'unknown')])).toBeNull()
-  })
-
-  it('takes the newest among equally ranked engines', () => {
-    const rows = [row('legacy', 'old', '2026-10-01T00:00:00.000Z'), row('ollama', 'new', '2026-10-25T00:00:00.000Z')]
-
-    expect(pickBestSummary(rows)).toBe('new')
   })
 })
 
@@ -76,11 +49,19 @@ describe('pickSavedSummary', () => {
   it('prefers a skill summary over a 1.x AI summary', () => {
     const rows = [row('provider', 'provider'), row('skill', 'skill')]
 
-    expect(pickSavedSummary(rows)).toEqual({ text: 'skill', fromSkill: true })
+    expect(pickSavedSummary(rows)).toEqual({
+      text: 'skill',
+      fromSkill: true,
+      createdAt: '2026-10-25T09:00:00.000Z',
+    })
   })
 
   it.each(['provider', 'ollama', 'legacy'])('still serves a summary a 1.x %s engine wrote', (engine) => {
-    expect(pickSavedSummary([row(engine, 'old')])).toEqual({ text: 'old', fromSkill: false })
+    expect(pickSavedSummary([row(engine, 'old')])).toEqual({
+      text: 'old',
+      fromSkill: false,
+      createdAt: '2026-10-25T09:00:00.000Z',
+    })
   })
 
   it('takes the newest 1.x summary', () => {

@@ -1,9 +1,11 @@
-// A day's summary narrowed to a directory's scope (WOR-198), derived from the whole day's render: `renderDay` picks the
-// saved summaries on whole blocks and tells every thread, and this step only chooses among its sections, so no saved
-// summary changes, none is written, and a post of the whole day uses the whole render as it is. Only a thread with no project that is
-// partly in scope is told again, from the events that are. Everything here is read-only.
+// A day's summary narrowed to a directory's scope (WOR-198), derived from the whole day's render: `renderDay` tells
+// every thread in the words the command chose (the template's or the saved agent summaries'), and this step only
+// chooses among its sections, so no saved summary changes, none is written, and a post of the whole day uses the whole
+// render as it is. Only a thread with no project that is partly in scope is told again, from the events that are.
+// Everything here is read-only.
 import { DAY_GIT_BUDGET_MS, lookupDayCommits } from './day-commits'
-import { joinDay, type RenderedDay } from './day'
+import { formatSessionHeading } from './heading'
+import { joinDay, noAgentSection, type RenderedDay, type SummarySource } from './day'
 import type { ScopeMatcher } from './directory-scope'
 import { locationContextFrom, threadRepoCwd, threadToPayload } from './payload'
 import { createReadResolver } from './read-resolver'
@@ -13,7 +15,7 @@ import type { AIProvider, SessionPayload } from '../ai/types'
 import type { WorkscribeConfig } from '../config'
 import type { DayBlock, DayThread } from '../db/day-threads'
 import type { EventRow } from '../db/types'
-import type { SavedSummary } from './store'
+import type { AgentSummary } from './agent-freshness'
 
 /** A scope as a day is narrowed by it: what holds an event, and what the scope is called. */
 export interface LabelledScope {
@@ -42,7 +44,7 @@ export interface ScopedDay extends Omit<RenderedDay, 'activeMinutes'> {
 /** A thread's section as the scope shows it: its payload, the saved summary it came from if any, and its text. */
 interface Section {
   payload: SessionPayload
-  saved: SavedSummary | null
+  saved: AgentSummary | null
   summary: string
 }
 
@@ -108,12 +110,23 @@ interface TellPartlyOptions {
   config: WorkscribeConfig
   provider: AIProvider
   bounds: SlotBounds
+  source: SummarySource
 }
 
-/** A thread told again from the events in scope: by the template, never by a summary of all its folders. */
+/**
+ * A thread told again from the events in scope: by the template, never by a summary of all its folders. With the
+ * agent's words that is no story at all: its saved summary covers other folders, so there is none for this scope.
+ */
 async function tellPartly(thread: DayThread, events: EventRow[], options: TellPartlyOptions): Promise<Section> {
-  const { date, block, config, provider, bounds } = options
+  const { date, block, config, provider, bounds, source } = options
   const trimmed = trimThreadTo(thread, events)
+  if (source === 'agent') {
+    const payload = {
+      ...threadToPayload(trimmed, block, { context: locationContextFrom(config), gitCommits: null }),
+      activeMinutes: toActiveMinutes(distinctSlotsOf(events, bounds)),
+    }
+    return { payload, saved: null, summary: noAgentSection(formatSessionHeading(payload)) }
+  }
   const [gitCommits] = lookupDayCommits(
     [{ cwd: threadRepoCwd(trimmed), startedAt: trimmed.startedAt, endedAt: trimmed.endedAt }],
     { budgetMs: DAY_GIT_BUDGET_MS }
@@ -142,7 +155,7 @@ export async function scopeDay(day: RenderedDay, options: ScopeDayOptions): Prom
       const decision = decide(thread, scope.matcher)
       if (decision.kind === 'hidden') return null
       if (decision.kind === 'partly') {
-        return tellPartly(thread, decision.events, { date, block, config, provider, bounds })
+        return tellPartly(thread, decision.events, { date, block, config, provider, bounds, source: day.source })
       }
       return { payload: day.sessionPayloads[index], saved: day.saved[index], summary: day.summaries[index] }
     })
@@ -153,11 +166,12 @@ export async function scopeDay(day: RenderedDay, options: ScopeDayOptions): Prom
   const summaries = shown.map((section) => section.summary)
   const activeMinutes = scopedActiveMinutes(blocks, scope.matcher, bounds)
   return {
+    source: day.source,
     sessionPayloads,
     saved: shown.map((section) => section.saved),
     summaries,
     fullSummary: joinDay(summaries, sessionPayloads, activeMinutes, `Time worked in ${scope.label}:`),
-    needsGeneration: shown.some((section) => section.saved === null),
+    needsGeneration: day.source === 'template' && shown.length > 0,
     activeMinutes,
     hiddenProjects: hidden.size,
   }

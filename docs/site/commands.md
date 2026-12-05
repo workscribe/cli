@@ -41,7 +41,7 @@ workscribe summary
 workscribe summary --date 2026-05-20
 workscribe summary --week
 workscribe summary --week --by day
-workscribe summary --fresh
+workscribe summary --agent
 workscribe summary --all
 workscribe summary --project cli
 workscribe summary --format text
@@ -56,7 +56,8 @@ workscribe summary --webhook <url>
 | `--by <project\|day>` | With `--week`: lay the week out by project then branch (the default), or day by day |
 | `--all` | Show the whole day, not only the work of the directory you are in (see [Scoped to where you are](#scoped-to-where-you-are)) |
 | `--project <name>` | Show one project's work, from anywhere. The name can be its full name (`workscribe/cli`), the part after the slash (`cli`), an alias or the name of its folder; if two projects answer to it, give the full name |
-| `--fresh` | Ignore saved summaries and render the template for every session |
+| `--agent` | Show the summaries the agent skill saved for each session, and only those: a session with none says so, and the template never fills the gap. Not available with `--week` yet |
+| `--fresh` | Accepted for older scripts. The plain command always tells the template, so it changes nothing |
 | `--format <markdown\|json\|text>` | Print in this format, overriding `summary.format`. `text` is ready to paste: see [Plain text](#plain-text) |
 | `--verbose` | Show all captured events, including those left out of the summary. Skipped with `json` and `text` |
 | `--slack` | Post the summary to your configured Slack webhook |
@@ -127,10 +128,11 @@ Time worked: 2h 30m
 It works for the day and the week. `--slack` and `--webhook` still send the markdown text.
 
 **Saved summaries:**
-- A summary the agent skill saved for a session is shown instead of the template
-- Summaries an AI provider wrote in Workscribe 1.x are still shown for their sessions
+- `workscribe summary` always tells the template, so work done after a summary was saved is never hidden. A line under it says how many sessions have a saved summary, and that `--agent` shows them
+- `--agent` shows the summaries the agent skill saved instead, and only those (they are the same as the ones a 1.x AI provider wrote, which are still shown for their sessions). A session with none shows its heading and `No agent summary saved for this session.`, and when a summary is older than its session's work a line says how many events came after it
+- With `--format json`, `--agent` adds `source` (`agent` or `none`) to each session, and `newerEvents` when the summary is older than the work
+- `--slack` and `--webhook` post whichever one was shown
 - Template summaries are rendered fresh every time and never stored
-- Use `--fresh` to render the template for every session, ignoring saved summaries for that run
 
 ---
 
@@ -228,7 +230,7 @@ EOF
 - The text must be non-empty and at most 8 KB. Secrets are redacted before it's stored, using the same rules as captured commands (including `redact.extra`).
 - Saving again for the same session replaces the earlier summary.
 - The key must name a thread from `workscribe sessions --json`; a key an older Workscribe listed for a session may match no thread. If the key no longer matches (new activity can regroup a day), run `workscribe sessions --json` again and use the new key.
-- The summary is saved against the thread's events, so it survives the day being regrouped. `workscribe summary`, `workscribe export`, `workscribe context` and the VS Code status bar show it for that thread. `workscribe summary --fresh` renders the template for that run only; the saved summary stays until the skill (or this command) saves a new one. Saved summaries are per thread, so the week (`summary --week`, `week`) doesn't use them yet.
+- The summary is saved against the thread's events, so it survives the day being regrouped. `workscribe summary --agent`, `workscribe export --agent` and `workscribe context --agent` show it for that thread; the plain commands keep telling the template, so work after it is never hidden. The saved summary stays until the skill (or this command) saves a new one. Saved summaries are per thread, so the week (`summary --week`, `week`) doesn't use them yet.
 
 ### Agent skill
 
@@ -439,7 +441,7 @@ Generate a summary and save it as a markdown file.
 workscribe export
 workscribe export --date 2026-05-20
 workscribe export --output ~/Desktop/standup.md
-workscribe export --fresh
+workscribe export --agent
 workscribe export --all
 workscribe export --project cli
 ```
@@ -448,7 +450,8 @@ workscribe export --project cli
 |---|---|
 | `--date <YYYY-MM-DD>` | Export a specific date |
 | `--output <path>` | Custom output path (default: `~/.workscribe/exports/workscribe-<date>.md`) |
-| `--fresh` | Ignore saved summaries and write the template's summary for every session |
+| `--agent` | Write the summaries the agent skill saved, and only those, as `summary --agent` shows them. No file is written when none is saved for the day |
+| `--fresh` | Accepted for older scripts; the export always writes the template unless `--agent` is passed |
 | `--all` | Export the whole day, not only the work of the directory you are in |
 | `--project <name>` | Export one project's day, from anywhere |
 
@@ -456,7 +459,7 @@ workscribe export --project cli
 
 For a day whose events were removed (see [How long data is kept](/privacy#how-long-data-is-kept)), `workscribe summary --date` and `export --date` show the summaries saved for it, with a note that the activity is gone; with `--format json` that is one document with `activityRemoved: true` and `keptSummaries`. A day that never had activity still says so.
 
-The file holds the same day `workscribe summary` shows: a summary the agent skill saved for a thread is used, and the template tells the rest, each thread under its own `## ` heading, with the `Alongside:` lines and the day's `Time worked:` line. It's always markdown, whatever `summary.format` is set to. Notes about the summary (which sessions came from saved summaries, events left out) are printed to the terminal, not written to the file.
+The file holds the same day `workscribe summary` shows: the template's story, or with `--agent` the saved summaries, each thread under its own `## ` heading, with the `Alongside:` lines and the day's `Time worked:` line. It's always markdown, whatever `summary.format` is set to. Notes about the summary (saved summaries that exist, work after them, events left out) are printed to the terminal, not written to the file.
 
 ---
 
@@ -464,7 +467,7 @@ The file holds the same day `workscribe summary` shows: a summary the agent skil
 
 `workscribe sessions --json` and `workscribe events --json` print a versioned, machine-readable view of your activity — what coding-agent skills and other tools read instead of scraping the text output. Each prints one line of compact JSON (pipe it through `jq` to read it).
 
-**Stability:** every document carries its own `schemaVersion`: `sessions --json` is at `2`, `events --json` at `1`. Within a version, fields may be **added** but are never renamed, removed, retyped or given a new meaning — those changes bump that document's `schemaVersion`. Ignore fields you don't recognise.
+**Stability:** every document carries its own `schemaVersion`: `sessions --json` is at `2`, `events --json` at `1`, `context --json` at `2`. Within a version, fields may be **added** but are never renamed, removed, retyped or given a new meaning — those changes bump that document's `schemaVersion`. Ignore fields you don't recognise.
 
 **What changed in `sessions` version 2:** each session is now a project's thread inside a work block, not a stretch of one repo cut at every repo switch. Threads of one block overlap in time, so add up `activeMinutes` per block (or use the block's), never `durationMinutes` across sessions. `repoName` is the project's name (it can differ from the folder name the events were captured under), and `null` for the "elsewhere" thread. `blocks`, `blockId`, `activeMinutes`, `alongside` and `agentSessions` are new. `tickets` was added later in version 2: right after an update, or after `config set tickets.pattern`, it can be incomplete for earlier activity until a command that reads your data (or `workscribe upgrade`) has linked it. So was `stack`: Workscribe reads a project's folder for it the next time it captures an event there, and again at most once a week, so it is `null` for a project with no event since you updated. `kindOfWork` and `languages` came with it, and are `null` and empty in the same cases.
 
@@ -571,6 +574,7 @@ Surface the last work on the current repo — at the moment you need it, not at 
 
 ```bash
 workscribe context
+workscribe context --agent
 workscribe context --file src/auth.ts
 workscribe context --file src/auth.ts --json
 ```
@@ -578,11 +582,12 @@ workscribe context --file src/auth.ts --json
 | Option | Description |
 |---|---|
 | `--file <path>` | Show the last work that touched this file (requires IDE integration) |
+| `--agent` | Show the summary the agent skill saved for the thread instead of the template, or say there is none. With `--json` it changes nothing: the document carries both |
 | `--json` | Output structured JSON instead of formatted text — `null` when nothing is found |
 
 `context` answers with a *thread*: one project's work inside a stretch of work, whatever else you did in between. A save of `README.md` in your site repo gets the site's own thread, not whatever you happened to be doing in another repo at the same time, and the projects worked alongside it are named.
 
-**Without `--file`:** shows the current git repo's latest thread — date, duration, branch, event count, and its summary: one the agent skill saved for it, one an AI provider wrote in 1.x, or else the template. The repo is the project capture links its events to, so changing `projects` or `git.qualifyRepoName` doesn't lose its history.
+**Without `--file`:** shows the current git repo's latest thread — date, duration, branch, event count, and its summary, the template's story of the thread (with `--agent`, the one the agent skill saved for it, or a note that there is none and how much work came after it). The repo is the project capture links its events to, so changing `projects` or `git.qualifyRepoName` doesn't lose its history.
 
 **With `--file`:** narrows to the thread holding the latest change to that file, a save in your editor or an edit by a coding agent such as Claude Code. This is what powers the [VS Code extension](https://marketplace.visualstudio.com/items?itemName=workscribe.workscribe)'s status bar "last worked on" indicator — surfacing "3 days ago" when you switch to a file you haven't touched recently. Neovim and other editor integrations aren't built yet.
 
@@ -602,8 +607,9 @@ It finds today's work too, without running `workscribe summary` first: if the da
   "durationMinutes": 134,
   "branch": "feature/auth",
   "eventCount": 42,
-  "summary": "Implemented authentication middleware.", // the saved summary, else the template's
-  "schemaVersion": 1,
+  "summary": "Implemented authentication middleware.", // the template's story, always
+  "agentSummary": null,                      // the summary the agent skill saved for the thread, or null
+  "schemaVersion": 2,
   "thread": { "key": "acme/api|2026-08-20T10:00:00.000Z", "projectId": 4, "activeMinutes": 95 },
   "block": { "startedAt": "2026-08-20T09:40:00.000Z", "endedAt": "2026-08-20T12:30:00.000Z", "activeMinutes": 130 },
   "alongside": [                             // the other projects in the same stretch of work
@@ -636,7 +642,7 @@ It finds today's work too, without running `workscribe summary` first: if the da
 
 Prints the bare JSON value `null` (not an object) when nothing is found.
 
-On a thread, `startedAt`, `endedAt`, `durationMinutes` and `eventCount` describe that project's own work in the stretch, and `block` the whole stretch. `activeMinutes` counts 5-minute slots with activity, so a block's is never the sum of its threads'. `thread`, `block` and `alongside` were `null` in answers from the old sessions, which Workscribe no longer keeps; an answer now always has them. Every field before `schemaVersion` keeps the meaning and type it always had, so existing integrations keep working.
+On a thread, `startedAt`, `endedAt`, `durationMinutes` and `eventCount` describe that project's own work in the stretch, and `block` the whole stretch. `activeMinutes` counts 5-minute slots with activity, so a block's is never the sum of its threads'. `thread`, `block` and `alongside` were `null` in answers from the old sessions, which Workscribe no longer keeps; an answer now always has them. `schemaVersion` is 2 since `summary` became the template's story whether or not a summary was saved (it was the saved one, else the template's), and the saved one moved to `agentSummary`; every other field keeps the meaning and type it always had.
 
 ---
 

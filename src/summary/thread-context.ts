@@ -5,7 +5,7 @@ import type { WorkBlockRow } from '../db/context-lookup'
 import { toActiveMinutes } from '../sessions/blocks'
 import { summariesOfThread, type BlockEvent } from './anchors'
 import { minutesBetween } from '../sessions/grouper'
-import { pickBestSummary, sessionKey } from './store'
+import { pickSavedSummary, sessionKey, type SavedSummary } from './store'
 
 // What `context` says on the thread path (pure): the thread an event belongs to, in its block, with the projects
 // worked alongside it, and the summary that belongs to that thread.
@@ -30,8 +30,8 @@ export interface WorkSpan {
 }
 
 export interface ThreadContext extends WorkSpan {
-  /** The best summary stored for this thread, or null: the caller renders the template from `events` */
-  savedSummary: string | null
+  /** The agent summary saved for this thread, or null: `context` tells the template from `events` either way */
+  savedSummary: SavedSummary | null
   thread: { key: string; projectId: number | null; activeMinutes: number }
   block: { startedAt: string; endedAt: string; activeMinutes: number }
   /** The block's other threads, in the order their projects first appear */
@@ -57,10 +57,10 @@ function latestBranch(events: EventRow[]): string | null {
   return [...events].reverse().find((event) => event.branch)?.branch ?? null
 }
 
-/** The best stored summary that belongs to this thread, if any. */
-function summaryOfThread(input: ThreadContextInput): string | null {
+/** The best saved summary that belongs to this thread, if any. */
+function summaryOfThread(input: ThreadContextInput): SavedSummary | null {
   const block = { threads: input.threads, events: input.blockEvents }
-  return pickBestSummary(summariesOfThread(input.thread.id, block, input.summaries))
+  return pickSavedSummary(summariesOfThread(input.thread.id, block, input.summaries))
 }
 
 export function buildThreadContext(input: ThreadContextInput): ThreadContext {

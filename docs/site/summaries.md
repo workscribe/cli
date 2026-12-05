@@ -148,11 +148,15 @@ workscribe skill install
 
 Then ask the agent in plain language — *"summarize my work today"*, *"write my standup"*, *"what did I do this week?"* — or type `/workscribe` in Claude Code. The agent reads `workscribe sessions --json`, looks at your repos for context, writes one summary per session and saves it. A session there is one project's thread inside a stretch of work, so working across three repos at once gets three summaries, one per repo, each noting the others worked alongside.
 
-The agent summarises the whole day across every project, wherever it runs; ask about one project and it covers only that one. A saved summary is what `workscribe summary`, `workscribe export`, `workscribe context` and the VS Code status bar show for that thread from then on. It's tied to the thread's events, so it stays with that work when the day is regrouped. `workscribe summary` from inside a repo shows that project; add `--all` for the whole day. To see the template version instead for one run:
+The agent summarises the whole day across every project, wherever it runs; ask about one project and it covers only that one. A saved summary never replaces Workscribe's own, so work you did after it was written is always told. `workscribe summary`, `workscribe export` and `workscribe context` tell the template; add `--agent` to see the saved summaries instead, and only those:
 
 ```bash
-workscribe summary --fresh
+workscribe summary --agent
+workscribe export --agent
+workscribe context --agent
 ```
+
+A session with no saved summary says so under its heading, and `--agent` never fills the gap with the template. When a summary is older than the work it describes, `--agent` says how many events came after it, so you know to ask the agent again. A saved summary is tied to the thread's events, so it stays with that work when the day is regrouped. `workscribe summary` from inside a repo shows that project; add `--all` for the whole day. The plain commands mention, under the summary, how many saved summaries there are. `--fresh` still works for old scripts and changes nothing. The week always tells the template: `--agent` isn't available for it yet.
 
 See [`workscribe skill`](/commands#workscribe-skill) for installing, checking and removing the skill, and [Privacy](/privacy#the-workscribe-agent-skill) for exactly what the agent sends.
 
