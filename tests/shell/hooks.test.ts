@@ -68,6 +68,16 @@ function writePinnedHook(sandbox: Sandbox, template: string): string {
   return pinned
 }
 
+/** A folder holding a `git` that only notes it was called, to put before the real one on PATH. */
+function makeGitSpy(sandbox: Sandbox): { dir: string; calledFile: string } {
+  const dir = path.join(path.dirname(sandbox.binDir), 'git-spy')
+  const calledFile = path.join(dir, 'called')
+  fs.mkdirSync(dir, { recursive: true })
+  fs.rmSync(calledFile, { force: true })
+  fs.writeFileSync(path.join(dir, 'git'), `#!/bin/sh\necho called >> '${calledFile}'\n`, { mode: 0o755 })
+  return { dir, calledFile }
+}
+
 /** The arguments the stub got, once the hook's background job has written them; empty when it never ran. */
 function waitForCalls(callsFile: string, waitMs: number): string[] {
   const deadline = Date.now() + waitMs
@@ -121,7 +131,15 @@ describe.skipIf(!hasShell('zsh'))('the zsh hook', () => {
 
     expect(calls.slice(0, 7)).toEqual(['_capture', '--cmd', 'vercel --prod', '--cwd', sandbox.repo, '--exit', '0'])
     expect(valueOf(calls, '--duration')).toMatch(/^\d+$/)
-    expect(valueOf(calls, '--git-before')).toBe(sandbox.head)
+    expect(calls).not.toContain('--git-before')
+  })
+
+  it('runs no git before the command', () => {
+    const spy = makeGitSpy(sandbox)
+
+    run(`source '${hook}'; _workscribe_preexec 'npm test'; _workscribe_precmd`, [sandbox.binDir, spy.dir])
+
+    expect(fs.existsSync(spy.calledFile)).toBe(false)
   })
 
   it('records the exit code of the command, not of the hook', () => {
@@ -143,7 +161,7 @@ describe.skipIf(!hasShell('zsh'))('the zsh hook', () => {
     const calls = run(`source '${pinned}'; _workscribe_preexec 'git push'; _workscribe_precmd`, [])
 
     expect(valueOf(calls, '--cmd')).toBe('git push')
-    expect(valueOf(calls, '--git-before')).toBe(sandbox.head)
+    expect(calls).not.toContain('--git-before')
   })
 })
 
@@ -169,7 +187,7 @@ describe.skipIf(!hasShell('bash'))('the bash hook', () => {
 
     expect(calls.slice(0, 7)).toEqual(['_capture', '--cmd', 'true vercel-check', '--cwd', sandbox.repo, '--exit', '0'])
     expect(valueOf(calls, '--duration')).toMatch(/^\d+$/)
-    expect(valueOf(calls, '--git-before')).toBe(sandbox.head)
+    expect(calls).not.toContain('--git-before')
   })
 
   it('ignores the rc lines that run before the first prompt', () => {
@@ -178,6 +196,29 @@ describe.skipIf(!hasShell('bash'))('the bash hook', () => {
     const calls = runIn({ sandbox, shell: PLAIN_BASH, script, waitMs: NO_CAPTURE_WAIT_MS })
 
     expect(calls).toEqual([])
+  })
+
+  it('runs no git before the command', () => {
+    const spy = makeGitSpy(sandbox)
+
+    run(promptSession(hook, 'true git-check'), [sandbox.binDir, spy.dir, bsdDateDir])
+
+    expect(fs.existsSync(spy.calledFile)).toBe(false)
+  })
+
+  it('captures without a duration when the clock fails after an earlier reading, never with the earlier time', () => {
+    // A `date` that answers once, as it does for the command's start, then fails when the command ends
+    const flakyDir = path.join(path.dirname(sandbox.binDir), 'flaky-date')
+    const countFile = path.join(flakyDir, 'count')
+    fs.mkdirSync(flakyDir, { recursive: true })
+    fs.rmSync(countFile, { force: true })
+    const flakyDate = `#!/bin/sh\ncount=$(cat '${countFile}' 2>/dev/null || echo 0)\necho $((count + 1)) > '${countFile}'\n[ "$count" -ge 1 ] && exit 1\nexec /bin/date "$@"\n`
+    fs.writeFileSync(path.join(flakyDir, 'date'), flakyDate, { mode: 0o755 })
+
+    const calls = run(promptSession(hook, 'true timed-once'), [sandbox.binDir, flakyDir])
+
+    expect(valueOf(calls, '--cmd')).toBe('true timed-once')
+    expect(calls).not.toContain('--duration')
   })
 
   it.skipIf(!bashHasEpochRealtime())('captures with $EPOCHREALTIME when bash has it (bash 5)', () => {

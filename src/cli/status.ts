@@ -53,9 +53,7 @@ function printShellHookWarnings(): void {
   const health = shellHookHealth(shell)
   if (health.isOutdated) {
     log.plain('')
-    log.plain(
-      `  ${chalk.yellow('⚠')}  Your ${shell.name} hook is from an older version and may not record terminal commands.`
-    )
+    log.plain(`  ${chalk.yellow('⚠')}  Your ${shell.name} hook is from an older version.`)
     log.plain(chalk.dim('     Run workscribe init to update it, then open a new terminal'))
   }
   if (health.hasChronicleHook) {

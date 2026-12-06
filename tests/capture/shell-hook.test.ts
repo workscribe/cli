@@ -372,7 +372,12 @@ describe('the real hook templates (WOR-153)', () => {
     mockFs.readFileSync.mockReturnValue(ZSH_TEMPLATE)
 
     expect(isHookOutdated('/home/user/.zshrc', injectBinaryPath(ZSH_TEMPLATE, '/bin/ws', '/bin/node'))).toBe(true)
-    expect(isHookOutdated('/home/user/.zshrc', ZSH_TEMPLATE.replace('hook-version 2', 'hook-version 3'))).toBe(true)
+    expect(
+      isHookOutdated(
+        '/home/user/.zshrc',
+        ZSH_TEMPLATE.replace(`hook-version ${SHELL_HOOK_VERSIONS.zsh}`, `hook-version ${SHELL_HOOK_VERSIONS.zsh + 1}`)
+      )
+    ).toBe(true)
   })
 
   it('updating an rc with 11 stacked headers leaves exactly one, and the rest of the file as it was', () => {

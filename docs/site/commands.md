@@ -664,7 +664,7 @@ workscribe status
 - A "Data" line: whether your stored data is up to date, has upgrades pending, or an upgrade failed — with rows a data upgrade couldn't resolve and the latest backup, when there are any
 - An "Agent skill" line for each detected coding agent: installed (with version), outdated, or not installed — with the command to fix it
 - Pending security alerts count (if any)
-- A warning when your zsh or bash hook is from an older version — one that may not record terminal commands — or a leftover Chronicle hook is in your rc file, with `workscribe init` to fix it
+- A warning when your zsh, bash or fish hook is from an older version, or a leftover Chronicle hook is in your rc file, with `workscribe init` to fix it
 
 ---
 
