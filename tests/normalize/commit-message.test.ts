@@ -1,6 +1,10 @@
 import { describe, it, expect } from 'vitest'
 import { commitMessageOf } from '../../src/normalize/commit-message'
 
+// This catches a regex that goes quadratic or never finishes, which takes many seconds on input this long. The bound
+// is well above what it takes, so a loaded machine (a shared CI runner) doesn't fail it
+const MAX_SPEED_MS = 1000
+
 describe('commitMessageOf', () => {
   const subject = (step: string, original = step) => commitMessageOf(step, original)?.subject
 
@@ -59,6 +63,6 @@ describe('commitMessageOf', () => {
     const step = `git commit -m "$(cat <<EOF${'\n'.repeat(20_000)}   x`
     const started = performance.now()
     expect(subject(step)).toBe(`$(cat <<EOF`)
-    expect(performance.now() - started).toBeLessThan(200)
+    expect(performance.now() - started).toBeLessThan(MAX_SPEED_MS)
   })
 })

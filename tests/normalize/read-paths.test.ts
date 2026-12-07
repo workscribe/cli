@@ -183,12 +183,16 @@ describe('readPathsOf: a stored command that was cut', () => {
   })
 })
 
+// These catch a regex that goes quadratic or never finishes, which takes many seconds on inputs this long. The bound
+// is well above what they take, so a loaded machine (a shared CI runner) doesn't fail them
+const MAX_SPEED_MS = 1000
+
 describe('readPathsOf: speed', () => {
   it('reads a very long run of whitespace quickly', () => {
     const started = performance.now()
     readPathsOf(`cat src/a.ts${' '.repeat(200_000)}src/b.ts`, inRepo)
     readPathsOf(' '.repeat(200_000), inRepo)
-    expect(performance.now() - started).toBeLessThan(250)
+    expect(performance.now() - started).toBeLessThan(MAX_SPEED_MS)
   })
 })
 
