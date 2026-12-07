@@ -13,7 +13,7 @@ import { editMetadata, type EditCounts } from './edit-counts'
 import { redact } from './redact'
 import { commandHint } from './hint'
 import { getRepoContext, type RepoContext } from './git'
-import { getCommitsSince, latestCommitSubject } from './git-snapshot'
+import { getCommitsDuring, getCommitsSince, latestCommitSubject } from './git-snapshot'
 import { exitCodeAfterCommitCheck } from './commit-check'
 import { readLastAiderPrompt } from './aider'
 import { normalizeCommand } from '../normalize/patterns'
@@ -104,6 +104,25 @@ function refreshStacksOf(projects: (ProjectRecord | null)[], config: WorkscribeC
     now: Date.now,
   }
   for (const project of projects) refreshProjectStack(project, dependencies)
+}
+
+interface SessionRun {
+  /** HEAD before the session, sent by hooks before version 3 */
+  gitBefore: string | undefined
+  durationMs: number | null
+  capturedAt: Date
+  workDirectory: string
+}
+
+/**
+ * The subjects of the commits an AI session run in the terminal made: since the SHA an older hook sent, else from the
+ * reflog over the session's run, which needs its duration (WOR-224).
+ */
+function sessionCommits({ gitBefore, durationMs, capturedAt, workDirectory }: SessionRun): string[] {
+  if (gitBefore) return getCommitsSince(gitBefore, workDirectory)
+  if (durationMs === null || !Number.isFinite(durationMs) || durationMs < 0) return []
+  const start = new Date(capturedAt.getTime() - durationMs)
+  return getCommitsDuring({ start, end: capturedAt }, workDirectory)
 }
 
 interface AttributionContext {
@@ -296,13 +315,14 @@ export function captureCommand(opts: {
     metadata.hint = commandHint(storedCommand)
   }
 
+  // One time for the event and the end of an AI session's commit range, so the two always agree
+  const capturedAt = new Date()
+
   // 6. For ai_session events, enrich metadata
   if (category === 'ai_session') {
     // 6a. Commits made during the session
-    if (opts.gitBefore) {
-      const commits = getCommitsSince(opts.gitBefore, workDirectory)
-      if (commits.length > 0) metadata.commits = commits.map((subject) => redact(subject, config.redact.extra))
-    }
+    const commits = sessionCommits({ gitBefore: opts.gitBefore, durationMs, capturedAt, workDirectory })
+    if (commits.length > 0) metadata.commits = commits.map((subject) => redact(subject, config.redact.extra))
 
     // 6b. Last user prompt from history file (e.g. Aider)
     if (config.capture.includeAiderPrompt !== false) {
@@ -324,7 +344,7 @@ export function captureCommand(opts: {
       })
     : exitCode
   const shellEvent = {
-    captured_at: new Date().toISOString(),
+    captured_at: capturedAt.toISOString(),
     command: storedCommand,
     cwd,
     exit_code: storedExitCode,

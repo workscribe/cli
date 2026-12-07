@@ -16,7 +16,7 @@ export function registerCapture(program: Command): void {
     .option('--cwd <path>', 'working directory')
     .option('--exit <code>', 'exit code', parseInt)
     .option('--duration <ms>', 'duration in milliseconds', parseInt)
-    .option('--git-before <sha>', 'git HEAD SHA before this command ran')
+    .option('--git-before <sha>', 'git HEAD SHA before this command ran (sent by hooks before version 3)')
     .option('--type <type>', 'event type override — skips normalization (IDE integrations)')
     .option('--source <source>', 'event source identifier (e.g. vscode, neovim, jupyter)')
     .option('--file <path>', 'file path for code_edit, file_delete and file_rename events')

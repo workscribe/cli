@@ -29,7 +29,7 @@ const HOOK_VERSION_LINE = /^# workscribe:hook-version (\d+)$/m
  * The version of each shell's hook template (`# workscribe:hook-version N` inside the block; none means 1). Bump it
  * whenever that template changes, so `status` can tell users whose rc file still holds the old one.
  */
-export const SHELL_HOOK_VERSIONS: Readonly<Record<string, number>> = Object.freeze({ zsh: 2, bash: 2, fish: 1 })
+export const SHELL_HOOK_VERSIONS: Readonly<Record<string, number>> = Object.freeze({ zsh: 3, bash: 3, fish: 2 })
 
 // The block 0.2.1's `chronicle init` wrote — the app's name before 1.0. Nothing reads it any more, and it errors at
 // every prompt.

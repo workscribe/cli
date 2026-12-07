@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 vi.mock('fs', () => ({ default: { existsSync: vi.fn() } }))
 
@@ -25,7 +25,11 @@ vi.mock('../../src/capture/redact', () => ({ redact: vi.fn() }))
 
 vi.mock('../../src/capture/git', () => ({ getRepoContext: vi.fn() }))
 
-vi.mock('../../src/capture/git-snapshot', () => ({ getCommitsSince: vi.fn(), latestCommitSubject: vi.fn() }))
+vi.mock('../../src/capture/git-snapshot', () => ({
+  getCommitsSince: vi.fn(),
+  getCommitsDuring: vi.fn(() => []),
+  latestCommitSubject: vi.fn(),
+}))
 
 vi.mock('../../src/capture/aider', () => ({ readLastAiderPrompt: vi.fn() }))
 
@@ -65,7 +69,7 @@ import { shouldFilter, isDuplicate } from '../../src/capture/filter'
 import { redact } from '../../src/capture/redact'
 import { getRepoContext } from '../../src/capture/git'
 import { readCommitMessageFile } from '../../src/capture/commit-message-file'
-import { getCommitsSince, latestCommitSubject } from '../../src/capture/git-snapshot'
+import { getCommitsDuring, getCommitsSince, latestCommitSubject } from '../../src/capture/git-snapshot'
 import { readLastAiderPrompt } from '../../src/capture/aider'
 import { agentSourcesWith } from '../../src/capture/hooks/overlaps'
 import { captureCommand } from '../../src/capture'
@@ -755,6 +759,74 @@ describe('captureCommand — where the work happened', () => {
     captureCommand({ command: 'claude', cwd: '/r/api', exitCode: 0, durationMs: 10, gitBefore: 'abc123' })
 
     expect(getCommitsSince).toHaveBeenCalledWith('abc123', '/r/api')
+  })
+
+  describe('from the reflog, for a hook that sends no HEAD before the command (WOR-224)', () => {
+    const NOW = new Date('2026-01-01T10:00:40.000Z')
+    const SESSION_DURATION_MS = 20_000
+    const session = { command: 'claude', cwd: '/r/api', exitCode: 0 }
+
+    beforeEach(() => {
+      vi.useFakeTimers()
+      vi.setSystemTime(NOW)
+      vi.mocked(getCommitsDuring).mockReturnValue([])
+      mockNormalize.mockReturnValue({ category: 'ai_session', metadata: { tool: 'claude' }, matchedStep: 'claude' })
+    })
+    afterEach(() => {
+      vi.useRealTimers()
+    })
+
+    it('asks for the session run, from the capture time back by its duration', () => {
+      captureCommand({ ...session, durationMs: SESSION_DURATION_MS })
+
+      expect(getCommitsDuring).toHaveBeenCalledWith({ start: new Date('2026-01-01T10:00:20.000Z'), end: NOW }, '/r/api')
+      expect(getCommitsSince).not.toHaveBeenCalled()
+    })
+
+    it('ends the range at the time it stores for the event', () => {
+      captureCommand({ ...session, durationMs: SESSION_DURATION_MS })
+
+      const { end } = vi.mocked(getCommitsDuring).mock.calls[0][0]
+      expect(mockInsertEvent.mock.calls[0][0].captured_at).toBe(end.toISOString())
+    })
+
+    it('stores the commits, redacted', () => {
+      mockReadConfig.mockReturnValue({ ...BASE_CONFIG, redact: { extra: ['INTERNAL'] } })
+      vi.mocked(getCommitsDuring).mockReturnValue(['set --password=FAKEVALUE'])
+      mockRedact.mockImplementation((text: string, extra: string[]) =>
+        extra.includes('INTERNAL') ? text.replace('FAKEVALUE', '[REDACTED]') : text
+      )
+
+      captureCommand({ ...session, durationMs: SESSION_DURATION_MS })
+
+      const stored = JSON.parse(mockInsertEvent.mock.calls[0][0].metadata as string) as { commits: string[] }
+      expect(stored.commits).toEqual(['set --password=[REDACTED]'])
+    })
+
+    it('prefers the HEAD an older hook sent', () => {
+      vi.mocked(getCommitsSince).mockReturnValue([])
+
+      captureCommand({ ...session, durationMs: SESSION_DURATION_MS, gitBefore: 'abc123' })
+
+      expect(getCommitsSince).toHaveBeenCalledWith('abc123', '/r/api')
+      expect(getCommitsDuring).not.toHaveBeenCalled()
+    })
+
+    it.each([null, Number.NaN, -5])('asks for nothing when the duration is %s', (durationMs) => {
+      captureCommand({ ...session, durationMs })
+
+      expect(getCommitsDuring).not.toHaveBeenCalled()
+      expect(getCommitsSince).not.toHaveBeenCalled()
+      expect(mockInsertEvent.mock.calls[0][0].metadata).not.toContain('commits')
+    })
+
+    it('asks for nothing for a command that is not an AI session', () => {
+      mockNormalize.mockReturnValue({ category: 'testing', metadata: {} })
+
+      captureCommand({ command: 'npm test', cwd: '/r/api', exitCode: 0, durationMs: SESSION_DURATION_MS })
+
+      expect(getCommitsDuring).not.toHaveBeenCalled()
+    })
   })
 })
 

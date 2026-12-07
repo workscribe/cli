@@ -385,12 +385,12 @@ describe('workscribe status — data', () => {
       vi.mocked(shellHookHealth).mockReturnValue({ isOutdated: false, hasChronicleHook: false })
     })
 
-    it('says to run init when the zsh hook is from an older version, which may not record commands', async () => {
+    it('says to run init when the zsh hook is from an older version', async () => {
       vi.mocked(shellHookHealth).mockReturnValue({ isOutdated: true, hasChronicleHook: false })
 
       await makeProgram().parseAsync(['status'], { from: 'user' })
 
-      expect(printed()).toContain('Your zsh hook is from an older version and may not record terminal commands.')
+      expect(printed()).toContain('Your zsh hook is from an older version.')
       expect(printed()).toContain('Run workscribe init to update it, then open a new terminal')
     })
 
@@ -407,7 +407,7 @@ describe('workscribe status — data', () => {
       vi.mocked(detectShell).mockReturnValue(null)
       await makeProgram().parseAsync(['status'], { from: 'user' })
 
-      expect(printed()).not.toContain('hook is from an older version and may not record')
+      expect(printed()).not.toContain('hook is from an older version')
       expect(printed()).not.toContain('Chronicle')
     })
   })

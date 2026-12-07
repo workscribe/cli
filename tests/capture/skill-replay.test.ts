@@ -20,7 +20,10 @@ vi.mock('../../src/config', async () => {
 vi.mock('../../src/capture/git', () => ({
   getRepoContext: vi.fn(() => ({ repoName: 'api', branch: 'main', root: '/repo', remote: null })),
 }))
-vi.mock('../../src/capture/git-snapshot', () => ({ getCommitsSince: vi.fn(() => []) }))
+vi.mock('../../src/capture/git-snapshot', () => ({
+  getCommitsSince: vi.fn(() => []),
+  getCommitsDuring: vi.fn(() => []),
+}))
 vi.mock('../../src/capture/aider', () => ({ readLastAiderPrompt: vi.fn(() => null) }))
 vi.mock('../../src/utils/paths', () => ({ PAUSE_FLAG_PATH: '/home/user/.workscribe/paused' }))
 
