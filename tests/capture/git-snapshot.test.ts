@@ -1,60 +1,99 @@
 import { describe, it, expect, vi } from 'vitest'
 
-vi.mock('child_process', () => ({ execSync: vi.fn(), spawnSync: vi.fn() }))
+vi.mock('child_process', () => ({ execFileSync: vi.fn(), spawnSync: vi.fn() }))
 
-import { execSync, spawnSync } from 'child_process'
-import { getCommitsDuring, getCommitsSince } from '../../src/capture/git-snapshot'
+import { execFileSync, spawnSync } from 'child_process'
+import { getCommitsDuring, getCommitsSince, latestCommitSubject } from '../../src/capture/git-snapshot'
 
-const mockExecSync = execSync as ReturnType<typeof vi.fn>
+const mockExecFileSync = execFileSync as ReturnType<typeof vi.fn>
 const mockSpawnSync = spawnSync as ReturnType<typeof vi.fn>
 
 describe('getCommitsSince', () => {
   it('returns empty array when sha is empty', () => {
     expect(getCommitsSince('', '/some/path')).toEqual([])
-    expect(mockExecSync).not.toHaveBeenCalled()
+    expect(mockExecFileSync).not.toHaveBeenCalled()
   })
 
   it('returns empty array when no commits have been made since sha', () => {
-    mockExecSync.mockReturnValue(Buffer.from(''))
+    mockExecFileSync.mockReturnValue('')
     expect(getCommitsSince('abc123', '/some/path')).toEqual([])
   })
 
   it('returns commit subject lines since the given sha', () => {
-    mockExecSync.mockReturnValue(Buffer.from('feat: add OAuth2\nfix: token expiry\n'))
+    mockExecFileSync.mockReturnValue('feat: add OAuth2\nfix: token expiry\n')
     expect(getCommitsSince('abc123', '/some/path')).toEqual(['feat: add OAuth2', 'fix: token expiry'])
   })
 
   it('returns a single commit correctly', () => {
-    mockExecSync.mockReturnValue(Buffer.from('chore: update deps\n'))
+    mockExecFileSync.mockReturnValue('chore: update deps\n')
     expect(getCommitsSince('abc123', '/some/path')).toEqual(['chore: update deps'])
   })
 
   it('filters out blank lines from git output', () => {
-    mockExecSync.mockReturnValue(Buffer.from('feat: add login\n\nfix: edge case\n'))
+    mockExecFileSync.mockReturnValue('feat: add login\n\nfix: edge case\n')
     const result = getCommitsSince('abc123', '/some/path')
     expect(result).toEqual(['feat: add login', 'fix: edge case'])
   })
 
   it('returns empty array when git command fails', () => {
-    mockExecSync.mockImplementation(() => {
+    mockExecFileSync.mockImplementation(() => {
       throw new Error('not a git repo')
     })
     expect(getCommitsSince('abc123', '/some/path')).toEqual([])
   })
 
-  it('passes cwd to execSync', () => {
-    mockExecSync.mockReturnValue(Buffer.from(''))
+  it('starts git itself with the range as one argument, in the given folder', () => {
+    mockExecFileSync.mockReturnValue('')
     getCommitsSince('abc123', '/my/project')
-    expect(mockExecSync).toHaveBeenCalledWith(
-      expect.stringContaining('git log abc123..HEAD'),
+    expect(mockExecFileSync).toHaveBeenCalledWith(
+      'git',
+      ['log', 'abc123..HEAD', '--format=%s'],
       expect.objectContaining({ cwd: '/my/project' })
     )
   })
 
+  it('accepts a full SHA-1 and SHA-256 object name', () => {
+    mockExecFileSync.mockReturnValue('')
+    getCommitsSince('8cb853d1f0e3c6b9a7d2e4f5a6b7c8d9e0f1a2b3', '/my/project')
+    getCommitsSince('8cb853d1f0e3c6b9a7d2e4f5a6b7c8d9e0f1a2b30123456789abcdef01234567', '/my/project')
+    expect(mockExecFileSync).toHaveBeenCalledTimes(2)
+  })
+
+  it.each(['--output=/tmp/x', 'abc; rm -rf /', 'main', 'HEAD~1', 'abc 123', 'xyz123'])(
+    'runs nothing for %s, which is not an object name',
+    (sha) => {
+      expect(getCommitsSince(sha, '/my/project')).toEqual([])
+      expect(mockExecFileSync).not.toHaveBeenCalled()
+    }
+  )
+
   it('uses a timeout to prevent hanging', () => {
-    mockExecSync.mockReturnValue(Buffer.from(''))
+    mockExecFileSync.mockReturnValue('')
     getCommitsSince('abc123', '/my/project')
-    expect(mockExecSync).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ timeout: 3000 }))
+    expect(mockExecFileSync).toHaveBeenCalledWith('git', expect.any(Array), expect.objectContaining({ timeout: 3000 }))
+  })
+})
+
+describe('latestCommitSubject', () => {
+  it("returns the subject of HEAD's commit, asking git directly", () => {
+    mockExecFileSync.mockReturnValue('fix: bug\n')
+
+    expect(latestCommitSubject('/my/project')).toBe('fix: bug')
+    expect(mockExecFileSync).toHaveBeenCalledWith(
+      'git',
+      ['log', '-1', '--format=%s'],
+      expect.objectContaining({ cwd: '/my/project', timeout: 3000 })
+    )
+  })
+
+  it('returns null when git has nothing to say or fails', () => {
+    mockExecFileSync.mockReturnValueOnce('')
+    mockExecFileSync.mockImplementationOnce(() => {
+      throw new Error('not a git repo')
+    })
+
+    expect(latestCommitSubject('/my/project')).toBeNull()
+    expect(latestCommitSubject('/my/project')).toBeNull()
   })
 })
 
