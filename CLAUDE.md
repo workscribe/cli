@@ -7,6 +7,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ```bash
 npm run build        # compile TypeScript → dist/ (runs postbuild to fix node:sqlite require)
 npm test             # run full test suite (vitest)
+npm run lint         # eslint over src and tests
 npm run test:watch   # vitest in watch mode
 npm run typecheck    # tsc without emitting
 npm link             # make `workscribe` available on PATH during development
@@ -26,6 +27,10 @@ After editing source, rebuild and re-link before testing the CLI manually:
 ```bash
 npm run build && workscribe status
 ```
+
+### CI
+
+`.github/workflows/test.yml` runs typecheck, lint, test and build on Linux, macOS and Windows for every PR and push to `main`; Windows reports without blocking until WOR-242, and the `Tests` check is the one to require. The Husky hooks run `npm test` and a lint of the staged files on commit and `npm run build` on push, but never `typecheck`, so CI is where types are checked.
 
 ## Architecture
 

@@ -1,0 +1,106 @@
+name: Test
+
+# Typecheck, lint, test and build on Linux, macOS and Windows. The Husky hooks run the tests and a lint of the staged
+# files on the committer's machine, but never `tsc`, and a hook can be skipped; this runs for every push.
+#
+# Linux and macOS block merges. Windows runs and reports without blocking until WOR-242 makes it required.
+# Require the `Tests` check in the repository's branch protection: it is red when any Linux or macOS leg is.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.ref }}
+  # A newer push to a PR cancels its older run; a run on main that has started is never cancelled
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    name: Test (${{ matrix.os }}, Node ${{ matrix.node }})
+    runs-on: ${{ matrix.os }}
+    continue-on-error: ${{ matrix.os == 'windows-latest' }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        # 22 is the minimum in `engines`; lts/* floats to the current LTS, so a release that breaks the CLI shows up here
+        node: ['22', 'lts/*']
+    env:
+      # `npm ci` runs the `prepare` script, which installs the Husky git hooks (run tests before a commit and so on).
+      # CI never commits, so HUSKY=0 tells Husky to skip that.
+      HUSKY: 0
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+
+      # The hook tests run the real zsh template; macOS has zsh, the Ubuntu runner doesn't
+      - name: Install zsh
+        if: matrix.os == 'ubuntu-latest'
+        run: sudo apt-get update && sudo apt-get install -y zsh
+
+      - name: Install
+        id: install
+        run: npm ci
+
+      # Each check runs even when an earlier one failed, so one run shows everything that's wrong, but none runs when
+      # the install itself failed: its errors would only bury the real one
+      - name: Typecheck
+        id: typecheck
+        run: npm run typecheck
+
+      - name: Lint
+        id: lint
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run lint
+
+      - name: Test
+        id: test
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm test
+
+      - name: Build
+        id: build
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run build
+
+      - name: Say that Windows doesn't block yet
+        if: ${{ failure() && matrix.os == 'windows-latest' }}
+        shell: bash
+        run: |
+          {
+            echo "### Windows (Node ${{ matrix.node }}) failed, and doesn't block yet"
+            echo
+            echo "- typecheck: ${{ steps.typecheck.outcome }}"
+            echo "- lint: ${{ steps.lint.outcome }}"
+            echo "- test: ${{ steps.test.outcome }}"
+            echo "- build: ${{ steps.build.outcome }}"
+            echo
+            echo "Windows becomes required in WOR-242."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # The one check to require: it fails when a Linux or macOS leg fails. Windows legs are `continue-on-error`, so a
+  # Windows failure leaves the result of `test` green and this check green too. A cancelled run (a newer push to the
+  # PR) skips it instead of failing.
+  required-checks:
+    name: Tests
+    needs: test
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fail unless every blocking leg passed
+        run: |
+          if [ "${{ needs.test.result }}" != "success" ]; then
+            echo "::error::A Linux or macOS leg failed (test result: ${{ needs.test.result }})"
+            exit 1
+          fi
