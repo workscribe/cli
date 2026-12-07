@@ -6,6 +6,10 @@ import {
   stdinScriptInterpreters,
 } from '../../src/normalize/stdin-scripts'
 
+// This catches a regex that goes quadratic or never finishes, which takes many seconds on input this long. The bound
+// is well above what it takes, so a loaded machine (a shared CI runner) doesn't fail it
+const MAX_SPEED_MS = 1000
+
 describe('runsScriptFromStdin', () => {
   it.each([
     'python3 -',
@@ -124,6 +128,6 @@ describe('stdinScriptCount', () => {
     const started = performance.now()
     stdinScriptCount(`python3 -${' '.repeat(200_000)}`)
     stdinScriptCount(' '.repeat(200_000))
-    expect(performance.now() - started).toBeLessThan(250)
+    expect(performance.now() - started).toBeLessThan(MAX_SPEED_MS)
   })
 })

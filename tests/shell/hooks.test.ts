@@ -18,6 +18,10 @@ vi.setConfig({ testTimeout: CAPTURE_WAIT_MS + 5000 })
 const PLAIN_ZSH = ['zsh', '-f', '-c']
 const PLAIN_BASH = ['bash', '--norc', '-c']
 
+// This harness joins PATH with ':' and writes `#!/bin/sh` stubs, and `bash` on Windows is Git Bash, so it can't run
+// there. The Windows hooks get their own tests: PowerShell's in WOR-238, Git Bash's in WOR-240
+const IS_WINDOWS = process.platform === 'win32'
+
 function hasShell(shell: string): boolean {
   return spawnSync(shell, ['-c', 'exit 0']).status === 0
 }
@@ -118,7 +122,7 @@ function valueOf(calls: string[], flag: string): string | undefined {
   return index === -1 ? undefined : calls[index + 1]
 }
 
-describe.skipIf(!hasShell('zsh'))('the zsh hook', () => {
+describe.skipIf(IS_WINDOWS || !hasShell('zsh'))('the zsh hook', () => {
   let sandbox: Sandbox
   beforeAll(() => {
     sandbox = makeSandbox()
@@ -165,7 +169,7 @@ describe.skipIf(!hasShell('zsh'))('the zsh hook', () => {
   })
 })
 
-describe.skipIf(!hasShell('bash'))('the bash hook', () => {
+describe.skipIf(IS_WINDOWS || !hasShell('bash'))('the bash hook', () => {
   let sandbox: Sandbox
   let bsdDateDir: string
   beforeAll(() => {
