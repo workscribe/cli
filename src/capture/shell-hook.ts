@@ -1,12 +1,12 @@
 import fs from 'fs'
 import path from 'path'
 import os from 'os'
-import { execFileSync } from 'child_process'
 import { log } from '../utils/logger'
 import { CompletionCommand, bashCompletion, zshCompletion, fishCompletion } from '../utils/completion-scripts'
 import { WORKSCRIBE_DIR } from '../utils/paths'
 import { ensurePrivateDirectory } from '../utils/private-directory'
 import { backUpFile } from '../utils/backup'
+import { isExecutable } from './hooks/hook-health'
 import {
   COMPLETIONS_MARKER,
   completionsBlock,
@@ -178,24 +178,65 @@ export interface ShellHookHealth {
   isOutdated: boolean
   /** The rc file still holds a 0.2.1 `chronicle` hook */
   hasChronicleHook: boolean
+  /** Files a pinned hook runs that no longer exist (its Node, its Workscribe script): capture is off */
+  missingPaths: string[]
 }
 
-/** What `status` warns about for the user's shell: an old hook, or a leftover Chronicle one. */
+// What `injectBinaryPath` writes: `"<node>" --disable-warning=ExperimentalWarning "<workscribe>" _capture`
+const PINNED_INVOCATION = /"([^"]+)" --disable-warning=ExperimentalWarning "([^"]+)"/
+
+/** The Node interpreter and Workscribe script a hook block is pinned to, or null for a bare `workscribe` hook. */
+export function pinnedPathsOfHook(block: string): { nodePath: string; binaryPath: string } | null {
+  const match = PINNED_INVOCATION.exec(block)
+  return match ? { nodePath: match[1], binaryPath: match[2] } : null
+}
+
+/** What `status` warns about for the user's shell: an old hook, a leftover Chronicle one, or a pinned file that's gone. */
 export function shellHookHealth(shell: ShellTarget): ShellHookHealth {
   const installed = getInstalledHookBlock(shell.rcFile)
   const currentVersion = SHELL_HOOK_VERSIONS[shell.name] ?? 1
+  const pinned = installed === null ? null : pinnedPathsOfHook(installed)
   return {
     isOutdated: installed !== null && installedHookVersion(installed) < currentVersion,
     hasChronicleHook: hasChronicleHook(shell.rcFile),
+    missingPaths: pinned === null ? [] : [pinned.nodePath, pinned.binaryPath].filter((file) => !isExecutable(file)),
   }
 }
 
-export function resolveWorkscribeBinary(): string | null {
+// Folders a package runner unpacks a package into for one run: a hook pinned there breaks when the cache is cleared
+const THROWAWAY_SEGMENTS = [/^_npx$/, /^dlx$/, /^bunx-/]
+const SCRIPT_EXTENSION = /\.[cm]?js$/
+
+/** Whether a path is inside a package runner's cache (`npx`, `pnpm dlx`, `bunx`). */
+export function isThrowawayInstall(filePath: string): boolean {
+  return filePath.split(/[\\/]/).some((segment) => THROWAWAY_SEGMENTS.some((pattern) => pattern.test(segment)))
+}
+
+/** Whether a path is inside a pnpm or Volta store, where the package's folder holds its version and moves on upgrade. */
+export function isVersionedInstall(filePath: string): boolean {
+  const segments = filePath.split(/[\\/]/)
+  const hasPnpmStore = segments.includes('.pnpm')
+  const voltaAt = segments.indexOf('volta')
+  const hasVoltaImage = voltaAt !== -1 && segments[voltaAt + 1] === 'tools' && segments[voltaAt + 2] === 'image'
+  return hasPnpmStore || hasVoltaImage
+}
+
+/**
+ * The path to pin a hook to: the Workscribe script this process was started with, as it was started. For a global npm
+ * or nvm install that is the `bin` symlink, which survives an upgrade and is what `which` used to give; the real path
+ * proves it leads to JavaScript and isn't in a throwaway cache or a versioned pnpm/Volta store (whose path moves on upgrade). Null when it
+ * can't be trusted, and the hook then calls a bare `workscribe`.
+ */
+export function resolveWorkscribeBinary(entry: string | undefined = process.argv[1]): string | null {
+  if (!entry) return null
+  const absolute = path.resolve(entry)
   try {
-    const resolved = execFileSync('which', ['workscribe'], { encoding: 'utf-8' }).trim()
-    return resolved || null
+    const real = fs.realpathSync(absolute)
+    if (!SCRIPT_EXTENSION.test(real) || isThrowawayInstall(absolute) || isThrowawayInstall(real)) return null
+    if (isVersionedInstall(real)) return null // Pinning it would break on the next upgrade; the bare command survives
+    return absolute
   } catch {
-    return null
+    return null // Gone, or not ours to read
   }
 }
 

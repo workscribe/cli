@@ -26,6 +26,8 @@ workscribe init
 
 Accept "Shell hook … is outdated. Update?". Your rc file is backed up first. Commands run before the update weren't recorded and can't be recovered. The fish hook isn't affected.
 
+**"Your zsh hook runs …, which no longer exists" (or "The Workscribe file the Claude Code hook runs is gone"):** `workscribe init` pins each hook to the Node.js and the Workscribe file it was run with, so it keeps working when your default Node changes. If you then remove that Node.js version (a version manager clean-up), move or reinstall Workscribe, or run `init` through `npx` (which Workscribe doesn't pin, since its files are cleared), the hook points at a file that isn't there and stays silent: nothing is captured. `workscribe status` names the missing path. Run `workscribe init` from the install you want to keep and accept the update; open a new terminal afterwards. With pnpm or Volta, whose install path holds the package's version, `init` doesn't pin and the hook calls `workscribe` from your PATH.
+
 **"An old Chronicle hook … errors at every prompt"** (or `_chronicle_precmd: unknown function: int` in your terminal): Workscribe 0.2.1, from before it was renamed, left a hook in your `~/.zshrc` or `~/.bashrc`. Run `workscribe init` and accept removing it.
 
 If it shows `Capture active` but no events are appearing, the shell hook may not be loaded.

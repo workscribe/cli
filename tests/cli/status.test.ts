@@ -50,7 +50,7 @@ vi.mock('../../src/capture/hooks', () => ({
 // fs is mocked above, so the skill modules must be too — by default no coding agents are detected
 vi.mock('../../src/capture/shell-hook', () => ({
   detectShell: vi.fn(() => ({ name: 'zsh', rcFile: '/home/dev/.zshrc' })),
-  shellHookHealth: vi.fn(() => ({ isOutdated: false, hasChronicleHook: false })),
+  shellHookHealth: vi.fn(() => ({ isOutdated: false, hasChronicleHook: false, missingPaths: [] })),
 }))
 vi.mock('../../src/skills/detect', () => ({ detectAgents: vi.fn().mockReturnValue([]) }))
 vi.mock('../../src/skills/installer', () => ({
@@ -219,6 +219,7 @@ describe('workscribe status', () => {
         pinned: true,
         guarded: true,
         nodeMissing: false,
+        binaryMissing: false,
         confirmedBroken: null,
       })
       await makeProgram().parseAsync(['status'], { from: 'user' })
@@ -232,6 +233,7 @@ describe('workscribe status', () => {
         pinned: true,
         guarded: false,
         nodeMissing: false,
+        binaryMissing: false,
         confirmedBroken: null,
       })
       await makeProgram().parseAsync(['status'], { from: 'user' })
@@ -246,11 +248,28 @@ describe('workscribe status', () => {
         pinned: true,
         guarded: true,
         nodeMissing: true,
+        binaryMissing: false,
         confirmedBroken: null,
       })
       await makeProgram().parseAsync(['status'], { from: 'user' })
       const calls = (mockLog.plain as ReturnType<typeof vi.fn>).mock.calls.flat().join(' ')
       expect(calls).toContain('The Node.js version the Claude Code hook uses is gone')
+    })
+
+    it('says capture is off when the Workscribe file the hook runs is gone, with Node still there (WOR-227)', async () => {
+      mockCheckHookHealth.mockReturnValue({
+        installed: true,
+        pinned: true,
+        guarded: true,
+        nodeMissing: false,
+        binaryMissing: true,
+        confirmedBroken: null,
+      })
+      await makeProgram().parseAsync(['status'], { from: 'user' })
+      const calls = (mockLog.plain as ReturnType<typeof vi.fn>).mock.calls.flat().join(' ')
+      expect(calls).toContain('The Workscribe file the Claude Code hook runs is gone')
+      expect(calls).toContain('Run workscribe init to repair it')
+      expect(calls).not.toContain('Node.js version')
     })
 
     it('shows a "failing right now" warning when unpinned and confirmed broken', async () => {
@@ -382,11 +401,11 @@ describe('workscribe status — data', () => {
 
     beforeEach(() => {
       vi.mocked(detectShell).mockReturnValue({ name: 'zsh', rcFile: '/home/dev/.zshrc' })
-      vi.mocked(shellHookHealth).mockReturnValue({ isOutdated: false, hasChronicleHook: false })
+      vi.mocked(shellHookHealth).mockReturnValue({ isOutdated: false, hasChronicleHook: false, missingPaths: [] })
     })
 
     it('says to run init when the zsh hook is from an older version', async () => {
-      vi.mocked(shellHookHealth).mockReturnValue({ isOutdated: true, hasChronicleHook: false })
+      vi.mocked(shellHookHealth).mockReturnValue({ isOutdated: true, hasChronicleHook: false, missingPaths: [] })
 
       await makeProgram().parseAsync(['status'], { from: 'user' })
 
@@ -395,11 +414,29 @@ describe('workscribe status — data', () => {
     })
 
     it('says to run init when a Chronicle hook is left in the rc file', async () => {
-      vi.mocked(shellHookHealth).mockReturnValue({ isOutdated: false, hasChronicleHook: true })
+      vi.mocked(shellHookHealth).mockReturnValue({ isOutdated: false, hasChronicleHook: true, missingPaths: [] })
 
       await makeProgram().parseAsync(['status'], { from: 'user' })
 
       expect(printed()).toContain('An old Chronicle hook in /home/dev/.zshrc errors at every prompt.')
+    })
+
+    it('names each file the pinned shell hook runs that is gone, and says to run init (WOR-227)', async () => {
+      vi.mocked(shellHookHealth).mockReturnValue({
+        isOutdated: false,
+        hasChronicleHook: false,
+        missingPaths: ['/home/dev/.nvm/versions/node/v22.0.0/bin/node', '/usr/local/bin/workscribe'],
+      })
+
+      await makeProgram().parseAsync(['status'], { from: 'user' })
+
+      expect(printed()).toContain(
+        "Your zsh hook runs /home/dev/.nvm/versions/node/v22.0.0/bin/node, which no longer exists — commands aren't being captured."
+      )
+      expect(printed()).toContain(
+        "Your zsh hook runs /usr/local/bin/workscribe, which no longer exists — commands aren't being captured."
+      )
+      expect(printed()).toContain('Run workscribe init to repair it')
     })
 
     it('says nothing about the shell hook when it is current, or the shell is unknown', async () => {
@@ -409,6 +446,7 @@ describe('workscribe status — data', () => {
 
       expect(printed()).not.toContain('hook is from an older version')
       expect(printed()).not.toContain('Chronicle')
+      expect(printed()).not.toContain('no longer exists')
     })
   })
 })

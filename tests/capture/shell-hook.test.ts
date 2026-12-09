@@ -7,16 +7,14 @@ vi.mock('fs', () => ({
     writeFileSync: vi.fn(),
     copyFileSync: vi.fn(),
     appendFileSync: vi.fn(),
-    constants: { COPYFILE_EXCL: 1 },
+    realpathSync: vi.fn(),
+    accessSync: vi.fn(),
+    statSync: vi.fn(),
+    constants: { COPYFILE_EXCL: 1, X_OK: 1 },
   },
 }))
 
-vi.mock('child_process', () => ({
-  execFileSync: vi.fn(),
-}))
-
 import fs from 'fs'
-import { execFileSync } from 'child_process'
 import {
   getInstalledHookBlock,
   isHookInstalled,
@@ -25,6 +23,8 @@ import {
   updateHook,
   removeHook,
   resolveWorkscribeBinary,
+  isThrowawayInstall,
+  pinnedPathsOfHook,
   injectBinaryPath,
   SHELL_HOOK_VERSIONS,
   findChronicleHook,
@@ -226,24 +226,86 @@ describe('removeHook', () => {
   })
 })
 
-const mockChildProcess = execFileSync as unknown as ReturnType<typeof vi.fn>
-
 describe('resolveWorkscribeBinary', () => {
-  it('returns the trimmed path when which succeeds', () => {
-    mockChildProcess.mockReturnValue('/usr/local/bin/workscribe\n')
-    expect(resolveWorkscribeBinary()).toBe('/usr/local/bin/workscribe')
+  const SCRIPT = '/usr/local/lib/node_modules/@workscribe/cli/dist/index.js'
+
+  it('pins the path as it was started, the bin symlink, not what it leads to', () => {
+    mockFs.realpathSync.mockReturnValue(SCRIPT)
+
+    expect(resolveWorkscribeBinary('/usr/local/bin/workscribe')).toBe('/usr/local/bin/workscribe')
   })
 
-  it('returns null when which returns an empty string', () => {
-    mockChildProcess.mockReturnValue('')
-    expect(resolveWorkscribeBinary()).toBeNull()
+  it('pins the script itself when it was started directly', () => {
+    mockFs.realpathSync.mockReturnValue(SCRIPT)
+
+    expect(resolveWorkscribeBinary(SCRIPT)).toBe(SCRIPT)
   })
 
-  it('returns null when which throws', () => {
-    mockChildProcess.mockImplementation(() => {
-      throw new Error('not found')
+  it.each(['.js', '.cjs', '.mjs'])('accepts a %s script', (extension) => {
+    mockFs.realpathSync.mockReturnValue(`/opt/workscribe/index${extension}`)
+
+    expect(resolveWorkscribeBinary('/usr/local/bin/workscribe')).toBe('/usr/local/bin/workscribe')
+  })
+
+  it("is null when the path doesn't lead to JavaScript: a .ts entry from tsx, or a pnpm or Volta shim", () => {
+    mockFs.realpathSync.mockReturnValue('/dev/workscribe/src/index.ts')
+    expect(resolveWorkscribeBinary('/dev/workscribe/src/index.ts')).toBeNull()
+
+    mockFs.realpathSync.mockReturnValue('/home/dev/.local/share/pnpm/workscribe')
+    expect(resolveWorkscribeBinary('/home/dev/.local/share/pnpm/workscribe')).toBeNull()
+  })
+
+  it('is null when the path is gone, or there is none', () => {
+    mockFs.realpathSync.mockImplementation(() => {
+      throw new Error('ENOENT')
     })
-    expect(resolveWorkscribeBinary()).toBeNull()
+
+    expect(resolveWorkscribeBinary('/usr/local/bin/workscribe')).toBeNull()
+    expect(resolveWorkscribeBinary(undefined)).toBeNull()
+    expect(resolveWorkscribeBinary('')).toBeNull()
+  })
+
+  it.each([
+    [
+      'npx',
+      '/home/dev/.npm/_npx/4f2a/node_modules/.bin/workscribe',
+      '/home/dev/.npm/_npx/4f2a/node_modules/@workscribe/cli/dist/index.js',
+    ],
+    [
+      'pnpm dlx',
+      '/home/dev/.cache/pnpm/dlx/abc/node_modules/.bin/workscribe',
+      '/home/dev/.cache/pnpm/dlx/abc/node_modules/@workscribe/cli/dist/index.js',
+    ],
+    [
+      'bunx',
+      '/tmp/bunx-501-@workscribe/cli/node_modules/.bin/workscribe',
+      '/tmp/bunx-501-@workscribe/cli/node_modules/@workscribe/cli/dist/index.js',
+    ],
+  ])('is null from %s, whose cache can be cleared', (_runner, started, real) => {
+    mockFs.realpathSync.mockReturnValue(real)
+
+    expect(resolveWorkscribeBinary(started)).toBeNull()
+  })
+
+  it('is null when only the real path is in a throwaway cache', () => {
+    mockFs.realpathSync.mockReturnValue('/home/dev/.npm/_npx/4f2a/node_modules/@workscribe/cli/dist/index.js')
+
+    expect(resolveWorkscribeBinary('/usr/local/bin/workscribe')).toBeNull()
+  })
+})
+
+describe('isThrowawayInstall', () => {
+  it('knows the package runners caches, on either kind of separator', () => {
+    expect(isThrowawayInstall('/home/dev/.npm/_npx/4f2a/index.js')).toBe(true)
+    expect(isThrowawayInstall('C:\\Users\\dev\\AppData\\Local\\npm-cache\\_npx\\4f2a\\index.js')).toBe(true)
+    expect(isThrowawayInstall('/home/dev/.cache/pnpm/dlx/abc/index.js')).toBe(true)
+    expect(isThrowawayInstall('/tmp/bunx-501-pkg/index.js')).toBe(true)
+  })
+
+  it('does not take a folder that only contains the word', () => {
+    expect(isThrowawayInstall('/usr/local/lib/node_modules/@workscribe/cli/dist/index.js')).toBe(false)
+    expect(isThrowawayInstall('/home/dev/dlx-notes/index.js')).toBe(false)
+    expect(isThrowawayInstall('/home/dev/my_npx_tools/index.js')).toBe(false)
   })
 })
 
@@ -440,6 +502,7 @@ describe('shellHookHealth', () => {
     expect(shellHookHealth({ name: 'zsh', rcFile: '/home/user/.zshrc' })).toEqual({
       isOutdated: true,
       hasChronicleHook: true,
+      missingPaths: [],
     })
   })
 
@@ -461,6 +524,79 @@ describe('shellHookHealth', () => {
     expect(shellHookHealth({ name: 'zsh', rcFile: '/home/user/.zshrc' })).toEqual({
       isOutdated: false,
       hasChronicleHook: false,
+      missingPaths: [],
     })
+  })
+})
+
+describe('pinnedPathsOfHook', () => {
+  const NODE = '/home/dev/.nvm/versions/node/v22.0.0/bin/node'
+  const BIN = '/home/dev/.nvm/versions/node/v22.0.0/bin/workscribe'
+
+  it.each(['zsh', 'bash', 'fish'])('reads the Node and the script a pinned %s hook runs', (shell) => {
+    const pinned = injectBinaryPath(template(shell), BIN, NODE)
+
+    expect(pinnedPathsOfHook(hookBlockOf(pinned))).toEqual({ nodePath: NODE, binaryPath: BIN })
+  })
+
+  it('reads paths with spaces, which are quoted', () => {
+    const pinned = injectBinaryPath(template('zsh'), 'C:/Program Files/nodejs/workscribe', '/opt/my node/bin/node')
+
+    expect(pinnedPathsOfHook(hookBlockOf(pinned))).toEqual({
+      nodePath: '/opt/my node/bin/node',
+      binaryPath: 'C:/Program Files/nodejs/workscribe',
+    })
+  })
+
+  it('is null for a hook that calls a bare workscribe', () => {
+    expect(pinnedPathsOfHook(hookBlockOf(template('zsh')))).toBeNull()
+  })
+})
+
+describe('shellHookHealth — a pinned file that is gone (WOR-227)', () => {
+  const NODE = '/home/dev/.nvm/versions/node/v22.0.0/bin/node'
+  const BIN = '/usr/local/bin/workscribe'
+  const ZSH = { name: 'zsh', rcFile: '/home/dev/.zshrc' }
+  const installPinned = () => {
+    mockFs.existsSync.mockReturnValue(true)
+    mockFs.readFileSync.mockReturnValue(injectBinaryPath(ZSH_TEMPLATE, BIN, NODE))
+  }
+
+  it('lists nothing when both files are there', () => {
+    installPinned()
+    mockFs.accessSync.mockImplementation(() => undefined)
+
+    expect(shellHookHealth(ZSH).missingPaths).toEqual([])
+  })
+
+  it.each([
+    ['Node', NODE],
+    ['the Workscribe script', BIN],
+  ])('lists %s when it is gone', (_name, gone) => {
+    installPinned()
+    mockFs.accessSync.mockImplementation((file: string) => {
+      if (file === gone) throw new Error('ENOENT')
+    })
+
+    expect(shellHookHealth(ZSH).missingPaths).toEqual([gone])
+  })
+
+  it('lists both when both are gone', () => {
+    installPinned()
+    mockFs.accessSync.mockImplementation(() => {
+      throw new Error('ENOENT')
+    })
+
+    expect(shellHookHealth(ZSH).missingPaths).toEqual([NODE, BIN])
+  })
+
+  it('has nothing to check for a hook that is not pinned', () => {
+    mockFs.existsSync.mockReturnValue(true)
+    mockFs.readFileSync.mockReturnValue(ZSH_TEMPLATE)
+    mockFs.accessSync.mockImplementation(() => {
+      throw new Error('ENOENT')
+    })
+
+    expect(shellHookHealth(ZSH).missingPaths).toEqual([])
   })
 })

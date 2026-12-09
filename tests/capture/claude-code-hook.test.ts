@@ -8,18 +8,25 @@ vi.mock('fs', () => ({
     mkdirSync: vi.fn(),
     copyFileSync: vi.fn(),
     accessSync: vi.fn(),
+    statSync: vi.fn(),
     constants: { X_OK: 1, COPYFILE_EXCL: 1 },
   },
 }))
 
-vi.mock('child_process', () => ({ execSync: vi.fn(), execFileSync: vi.fn() }))
+vi.mock('child_process', () => ({ execFileSync: vi.fn() }))
+vi.mock('../../src/capture/shell-hook', () => ({ resolveWorkscribeBinary: vi.fn() }))
+vi.mock('../../src/utils/find-executable', () => ({ findExecutable: vi.fn() }))
 
 import fs from 'fs'
 import { execFileSync } from 'child_process'
 import { claudeCodeIntegration, checkHookHealth } from '../../src/capture/hooks/claude-code'
+import { resolveWorkscribeBinary } from '../../src/capture/shell-hook'
+import { findExecutable } from '../../src/utils/find-executable'
 
 const mockFs = fs as unknown as Record<string, ReturnType<typeof vi.fn>>
 const mockExecFileSync = execFileSync as unknown as ReturnType<typeof vi.fn>
+const mockResolveBinary = vi.mocked(resolveWorkscribeBinary)
+const mockFindExecutable = vi.mocked(findExecutable)
 
 const RESOLVED_BIN = '/usr/local/bin/workscribe'
 const PINNED_PREFIX = `"${process.execPath}" "${RESOLVED_BIN}"`
@@ -155,11 +162,13 @@ const SETTINGS_WITHOUT_HOOK = JSON.stringify({
 })
 
 beforeEach(() => {
-  // which workscribe resolves successfully by default — tests that need the
-  // fallback (resolution fails) override this explicitly.
-  mockExecFileSync.mockReturnValue(`${RESOLVED_BIN}\n`)
+  // The Workscribe script resolves, and a bare `workscribe` is on PATH and answers, unless a test says otherwise
+  mockResolveBinary.mockReturnValue(RESOLVED_BIN)
+  mockFindExecutable.mockReturnValue(RESOLVED_BIN)
+  mockExecFileSync.mockReturnValue('')
   // Pinned paths are executable unless a test says otherwise
   mockFs.accessSync.mockImplementation(() => undefined)
+  mockFs.statSync.mockReturnValue({ isFile: () => true } as fs.Stats)
 })
 
 describe('claudeCodeIntegration.isHookInstalled', () => {
@@ -232,9 +241,7 @@ describe('claudeCodeIntegration.install', () => {
   })
 
   it('falls back to a bare command when the workscribe binary cannot be resolved', () => {
-    mockExecFileSync.mockImplementation(() => {
-      throw new Error('not found')
-    })
+    mockResolveBinary.mockReturnValue(null)
     mockFs.existsSync.mockReturnValue(false)
     claudeCodeIntegration.install()
     const written = JSON.parse(mockFs.writeFileSync.mock.calls[0][1] as string)
@@ -365,6 +372,7 @@ describe('checkHookHealth', () => {
       pinned: true,
       guarded: true,
       nodeMissing: false,
+      binaryMissing: false,
       confirmedBroken: null,
     })
   })
@@ -377,6 +385,7 @@ describe('checkHookHealth', () => {
       pinned: true,
       guarded: false,
       nodeMissing: false,
+      binaryMissing: false,
       confirmedBroken: null,
     })
     // Pinned commands are trusted without a live probe.
@@ -386,19 +395,15 @@ describe('checkHookHealth', () => {
   it('reports confirmedBroken: false when a bare command is present but currently invokable', () => {
     mockFs.existsSync.mockReturnValue(true)
     mockFs.readFileSync.mockReturnValue(SETTINGS_WITH_BOTH_BARE_HOOKS)
-    mockExecFileSync.mockImplementation((command: string) => {
-      if (command === 'workscribe') return ''
-      return `${RESOLVED_BIN}\n`
-    })
+    mockExecFileSync.mockReturnValue('')
     expect(checkHookHealth()).toMatchObject({ installed: true, pinned: false, guarded: false, confirmedBroken: false })
   })
 
   it('reports confirmedBroken: true when a bare command is present and currently fails', () => {
     mockFs.existsSync.mockReturnValue(true)
     mockFs.readFileSync.mockReturnValue(SETTINGS_WITH_BOTH_BARE_HOOKS)
-    mockExecFileSync.mockImplementation((command: string) => {
-      if (command === 'workscribe') throw new Error('ERR_UNKNOWN_BUILTIN_MODULE')
-      return `${RESOLVED_BIN}\n`
+    mockExecFileSync.mockImplementation(() => {
+      throw new Error('ERR_UNKNOWN_BUILTIN_MODULE')
     })
     expect(checkHookHealth()).toMatchObject({ installed: true, pinned: false, guarded: false, confirmedBroken: true })
   })
@@ -608,5 +613,25 @@ describe('claudeCodeIntegration — agent edits and sessions (WOR-136)', () => {
     expect(claudeCodeIntegration.uninstall?.()).toBe('removed')
     const written = JSON.parse(mockFs.writeFileSync.mock.calls.at(-1)?.[1] as string)
     expect(written).not.toHaveProperty('hooks')
+  })
+})
+
+describe('checkHookHealth — a pinned Workscribe file that is gone (WOR-227)', () => {
+  it('reports the missing script, with Node still there', () => {
+    mockFs.existsSync.mockReturnValue(true)
+    mockFs.readFileSync.mockReturnValue(SETTINGS_WITH_CURRENT_HOOKS)
+    mockFs.statSync.mockImplementation((file: unknown) => {
+      if (file === RESOLVED_BIN) throw new Error('ENOENT')
+      return { isFile: () => true } as fs.Stats
+    })
+
+    expect(checkHookHealth()).toMatchObject({ pinned: true, nodeMissing: false, binaryMissing: true })
+  })
+
+  it('reports nothing missing when both files are there', () => {
+    mockFs.existsSync.mockReturnValue(true)
+    mockFs.readFileSync.mockReturnValue(SETTINGS_WITH_CURRENT_HOOKS)
+
+    expect(checkHookHealth()).toMatchObject({ nodeMissing: false, binaryMissing: false })
   })
 })

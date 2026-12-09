@@ -6,6 +6,7 @@ import {
   isWorkscribeHook,
   isGuardedCommand,
   isPinnedCommand,
+  pinnedBinaryPath,
   pinnedNodePath,
 } from '../../src/capture/hooks/hook-command'
 
@@ -60,6 +61,28 @@ describe('pinnedNodePath', () => {
 
   it('is null for a bare command', () => {
     expect(pinnedNodePath(BARE)).toBeNull()
+  })
+})
+
+describe('pinnedBinaryPath', () => {
+  it('reads the Workscribe script path from pinned commands, guarded or not', () => {
+    expect(pinnedBinaryPath(PINNED)).toBe('/opt/bin/workscribe')
+    expect(pinnedBinaryPath('"/usr/bin/node" "/x/workscribe" _hook')).toBe('/x/workscribe')
+  })
+
+  it('reads paths with spaces, which are quoted', () => {
+    const command = buildHookCommand({
+      nodePath: '/opt/my node/bin/node',
+      binaryPath: '/opt/my tools/workscribe',
+      args: '_hook --source claude-code',
+    })
+
+    expect(pinnedBinaryPath(command)).toBe('/opt/my tools/workscribe')
+    expect(pinnedNodePath(command)).toBe('/opt/my node/bin/node')
+  })
+
+  it('is null for a bare command', () => {
+    expect(pinnedBinaryPath(BARE)).toBeNull()
   })
 })
 

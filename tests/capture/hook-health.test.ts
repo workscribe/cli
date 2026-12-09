@@ -1,15 +1,19 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
-vi.mock('fs', () => ({ default: { accessSync: vi.fn(), constants: { X_OK: 1 } } }))
+vi.mock('fs', () => ({ default: { accessSync: vi.fn(), statSync: vi.fn(), constants: { X_OK: 1 } } }))
 vi.mock('child_process', () => ({ execFileSync: vi.fn() }))
+vi.mock('../../src/utils/find-executable', () => ({ findExecutable: vi.fn() }))
 
 import fs from 'fs'
 import { execFileSync } from 'child_process'
-import { healthOfCommands } from '../../src/capture/hooks/hook-health'
+import { healthOfCommands, isExecutable } from '../../src/capture/hooks/hook-health'
 import { buildHookCommand } from '../../src/capture/hooks/hook-command'
+import { findExecutable } from '../../src/utils/find-executable'
 
 const mockAccess = vi.mocked(fs.accessSync)
+const mockStat = vi.mocked(fs.statSync)
 const mockExec = vi.mocked(execFileSync)
+const mockFind = vi.mocked(findExecutable)
 
 const GUARDED = buildHookCommand({
   nodePath: '/opt/node/bin/node',
@@ -21,6 +25,8 @@ const UNGUARDED = '"/opt/node/bin/node" "/opt/bin/workscribe" _hook --source cla
 
 beforeEach(() => {
   mockAccess.mockImplementation(() => undefined)
+  mockStat.mockReturnValue({ isFile: () => true } as fs.Stats)
+  mockFind.mockReturnValue('/usr/local/bin/workscribe')
 })
 
 describe('healthOfCommands', () => {
@@ -30,6 +36,7 @@ describe('healthOfCommands', () => {
       pinned: true,
       guarded: true,
       nodeMissing: false,
+      binaryMissing: false,
       confirmedBroken: null,
     })
     expect(mockExec).not.toHaveBeenCalled()
@@ -41,6 +48,7 @@ describe('healthOfCommands', () => {
       pinned: true,
       guarded: true,
       nodeMissing: false,
+      binaryMissing: false,
       confirmedBroken: null,
     })
     expect(mockExec).not.toHaveBeenCalled()
@@ -54,6 +62,15 @@ describe('healthOfCommands', () => {
     expect(healthOfCommands([GUARDED])).toMatchObject({ pinned: true, nodeMissing: true })
   })
 
+  it('says the Workscribe script a pinned hook runs is gone, with Node still there', () => {
+    mockStat.mockImplementation((file) => {
+      if (file === '/opt/bin/workscribe') throw new Error('ENOENT')
+      return { isFile: () => true } as fs.Stats
+    })
+
+    expect(healthOfCommands([GUARDED])).toMatchObject({ pinned: true, nodeMissing: false, binaryMissing: true })
+  })
+
   it('says a hook from before the guard was added is unguarded', () => {
     expect(healthOfCommands([UNGUARDED])).toMatchObject({ pinned: true, guarded: false })
   })
@@ -65,5 +82,75 @@ describe('healthOfCommands', () => {
       throw new Error('not found')
     })
     expect(healthOfCommands([BARE])).toMatchObject({ pinned: false, confirmedBroken: true })
+  })
+
+  it('says a bare command is broken without running it when workscribe is not on PATH', () => {
+    mockFind.mockReturnValue(null)
+
+    expect(healthOfCommands([BARE])).toMatchObject({ pinned: false, confirmedBroken: true })
+    expect(mockExec).not.toHaveBeenCalled()
+  })
+})
+
+describe('healthOfCommands — running the bare command on each platform', () => {
+  const platform = process.platform
+  afterEach(() => {
+    Object.defineProperty(process, 'platform', { value: platform })
+  })
+
+  it.each([
+    ['win32', true],
+    ['linux', false],
+    ['darwin', false],
+  ])('%s: runs `workscribe --version` with shell %s', (name, shell) => {
+    Object.defineProperty(process, 'platform', { value: name })
+
+    healthOfCommands([BARE])
+
+    expect(mockExec).toHaveBeenCalledWith(
+      'workscribe',
+      ['--version'],
+      expect.objectContaining({ shell, timeout: 2000 })
+    )
+  })
+})
+
+describe('a pinned script without the execute bit', () => {
+  it('still counts as there: an agent hook runs it through node', () => {
+    mockStat.mockReturnValue({ isFile: () => true } as fs.Stats)
+    mockAccess.mockImplementation(() => {
+      throw new Error('EACCES')
+    })
+
+    expect(healthOfCommands([GUARDED])).toMatchObject({ binaryMissing: false })
+  })
+})
+
+describe('isExecutable', () => {
+  it('on Windows is any regular file: there is no execute bit', () => {
+    mockStat.mockReturnValue({ isFile: () => true } as fs.Stats)
+
+    expect(isExecutable('C:\\node\\node.exe', 'win32')).toBe(true)
+    expect(mockAccess).not.toHaveBeenCalled()
+  })
+
+  it('on Windows is not a folder, or a file that is not there', () => {
+    mockStat.mockReturnValueOnce({ isFile: () => false } as fs.Stats)
+    mockStat.mockImplementationOnce(() => {
+      throw new Error('ENOENT')
+    })
+
+    expect(isExecutable('C:\\folder', 'win32')).toBe(false)
+    expect(isExecutable('C:\\gone.exe', 'win32')).toBe(false)
+  })
+
+  it('elsewhere asks for the execute bit', () => {
+    expect(isExecutable('/usr/bin/node', 'linux')).toBe(true)
+    expect(mockAccess).toHaveBeenCalledWith('/usr/bin/node', 1)
+
+    mockAccess.mockImplementation(() => {
+      throw new Error('EACCES')
+    })
+    expect(isExecutable('/usr/bin/node', 'linux')).toBe(false)
   })
 })

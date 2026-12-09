@@ -665,6 +665,7 @@ workscribe status
 - An "Agent skill" line for each detected coding agent: installed (with version), outdated, or not installed — with the command to fix it
 - Pending security alerts count (if any)
 - A warning when your zsh, bash or fish hook is from an older version, or a leftover Chronicle hook is in your rc file, with `workscribe init` to fix it
+- A warning, with the path, when the Node.js or Workscribe file a hook runs no longer exists (the hook is pinned to it, so capture is off until `workscribe init` pins it again). This covers the shell hook and each coding agent's hook
 
 ---
 
