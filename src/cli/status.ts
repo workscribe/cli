@@ -56,6 +56,13 @@ function printShellHookWarnings(): void {
     log.plain(`  ${chalk.yellow('⚠')}  Your ${shell.name} hook is from an older version.`)
     log.plain(chalk.dim('     Run workscribe init to update it, then open a new terminal'))
   }
+  for (const missingPath of health.missingPaths) {
+    log.plain('')
+    log.plain(
+      `  ${chalk.yellow('⚠')}  Your ${shell.name} hook runs ${missingPath}, which no longer exists — commands aren't being captured.`
+    )
+    log.plain(chalk.dim('     Run workscribe init to repair it'))
+  }
   if (health.hasChronicleHook) {
     log.plain('')
     log.plain(`  ${chalk.yellow('⚠')}  An old Chronicle hook in ${shell.rcFile} errors at every prompt.`)
@@ -82,6 +89,11 @@ function printAgentHookWarning(integration: AIHookIntegration): void {
   } else if (health.installed && health.nodeMissing) {
     warn(
       `The Node.js version the ${name} hook uses is gone — ${name} activity is not being captured.`,
+      'Run workscribe init to repair it'
+    )
+  } else if (health.installed && health.binaryMissing) {
+    warn(
+      `The Workscribe file the ${name} hook runs is gone — ${name} activity is not being captured.`,
       'Run workscribe init to repair it'
     )
   } else if (health.installed && !health.guarded) {

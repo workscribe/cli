@@ -10,7 +10,7 @@ vi.mock('os', async (importOriginal) => {
   return { ...actual, default: { ...actual, homedir: () => home.dir } }
 })
 vi.mock('../../src/capture/shell-hook', () => ({ resolveWorkscribeBinary: () => '/usr/local/bin/workscribe' }))
-vi.mock('child_process', () => ({ execSync: vi.fn(), execFileSync: vi.fn() }))
+vi.mock('child_process', () => ({ execFileSync: vi.fn() }))
 
 import { antigravityIntegration } from '../../src/capture/hooks/antigravity'
 

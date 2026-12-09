@@ -61,3 +61,8 @@ export function isGuardedCommand(command: string): boolean {
 export function pinnedNodePath(command: string): string | null {
   return withoutLeadingGuards(command).match(/^"([^"]+)"/)?.[1] ?? null
 }
+
+/** The Workscribe script a pinned command runs (`"<node>" "<workscribe>" …`), or null for a bare command. */
+export function pinnedBinaryPath(command: string): string | null {
+  return withoutLeadingGuards(command).match(/^"[^"]+"\s+"([^"]+)"/)?.[1] ?? null
+}

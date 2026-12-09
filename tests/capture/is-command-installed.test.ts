@@ -1,37 +1,43 @@
 import { describe, it, expect, vi } from 'vitest'
 
-vi.mock('child_process', () => ({ execSync: vi.fn() }))
+// Finding a command must never start a process: any use of child_process fails the test
+vi.mock('child_process', () => ({
+  execSync: vi.fn(() => {
+    throw new Error('a process was started')
+  }),
+  execFileSync: vi.fn(() => {
+    throw new Error('a process was started')
+  }),
+  spawnSync: vi.fn(() => {
+    throw new Error('a process was started')
+  }),
+}))
+vi.mock('../../src/utils/find-executable', () => ({ findExecutable: vi.fn() }))
 
-import { execSync } from 'child_process'
 import { isCommandInstalled } from '../../src/capture/hooks/utils'
+import { findExecutable } from '../../src/utils/find-executable'
 
-const mockExecSync = execSync as ReturnType<typeof vi.fn>
+const mockFind = vi.mocked(findExecutable)
 
 describe('isCommandInstalled', () => {
   it('returns true when the command is found on PATH', () => {
-    mockExecSync.mockReturnValue(Buffer.from('/usr/bin/git\n'))
+    mockFind.mockReturnValue('/usr/bin/git')
+
     expect(isCommandInstalled('git')).toBe(true)
-    expect(mockExecSync).toHaveBeenCalledWith('which git', { stdio: 'ignore' })
+    expect(mockFind).toHaveBeenCalledWith('git')
   })
 
   it('returns false when the command is not found', () => {
-    mockExecSync.mockImplementation(() => {
-      throw new Error('not found')
-    })
+    mockFind.mockReturnValue(null)
+
     expect(isCommandInstalled('nonexistent-tool')).toBe(false)
   })
 
-  it('returns false when execSync throws a non-zero exit error', () => {
-    const err = Object.assign(new Error('Command failed'), { status: 1 })
-    mockExecSync.mockImplementation(() => {
-      throw err
-    })
-    expect(isCommandInstalled('claude')).toBe(false)
-  })
+  it('asks about the command it is given', () => {
+    mockFind.mockReturnValue('/usr/local/bin/node')
 
-  it('passes the command name to which', () => {
-    mockExecSync.mockReturnValue(Buffer.from('/usr/local/bin/node\n'))
     isCommandInstalled('node')
-    expect(mockExecSync).toHaveBeenCalledWith('which node', { stdio: 'ignore' })
+
+    expect(mockFind).toHaveBeenCalledWith('node')
   })
 })

@@ -17,7 +17,7 @@ export interface DetectionEnvironment {
 export function defaultDetectionEnvironment(): DetectionEnvironment {
   return {
     homeDir: os.homedir(),
-    // `which` spawns a process, so each command is looked up at most once per run
+    // Each command is looked up at most once per run: a PATH search stats a file per directory
     isCommandInstalled: memoize(isCommandInstalled),
     pathExists: (absolutePath) => fs.existsSync(absolutePath),
     listDirectory: (absolutePath) => {
@@ -40,7 +40,7 @@ function hasVscodeExtension(agent: SkillAgent, environment: DetectionEnvironment
   return extensions.some((extension) => agent.vscodeExtensionPrefixes.some((prefix) => extension.startsWith(prefix)))
 }
 
-/** Folder signals are checked first; `which` is only spawned when none of them found the agent. */
+/** Folder signals are checked first; PATH is only searched when none of them found the agent. */
 export function isAgentPresent(agent: SkillAgent, environment: DetectionEnvironment): boolean {
   return (
     hasHomeFolder(agent, environment) ||
