@@ -9,9 +9,14 @@ vi.mock('fs', () => ({
 
 vi.mock('prompts', () => ({ default: vi.fn() }))
 
+// Uninstall never opens the database, so nothing it imports may reach it: the folder it deletes is never held by it
+vi.mock('../../src/db/index', () => {
+  throw new Error('uninstall must not load the database')
+})
+
 vi.mock('../../src/utils/paths', () => ({
   WORKSCRIBE_DIR: '/home/user/.workscribe',
-  REQUIRED_DIRS: ['/home/user/.workscribe'],
+  REQUIRED_DIRS: ['/home/user/.workscribe', '/home/user/.config/workscribe'],
 }))
 
 vi.mock('../../src/capture/shell-hook', () => ({
@@ -135,7 +140,29 @@ describe('workscribe uninstall', () => {
 
       await makeProgram().parseAsync(['uninstall'], { from: 'user' })
 
-      expect(mockFs.rmSync).toHaveBeenCalledWith('/home/user/.workscribe', { recursive: true, force: true })
+      expect(mockFs.rmSync).toHaveBeenCalledWith(
+        '/home/user/.workscribe',
+        expect.objectContaining({ recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+      )
+    })
+
+    it('says how to remove a folder that stays locked, and sets a failing exit code', async () => {
+      mockFs.existsSync.mockReturnValue(true)
+      mockIsHookInstalled.mockReturnValue(false)
+      mockPrompts.mockResolvedValue({ deleteData: true })
+      mockFs.rmSync.mockImplementationOnce(() => {
+        throw new Error('EBUSY: resource busy or locked')
+      })
+      onTestFinished(() => {
+        process.exitCode = undefined
+      })
+
+      await makeProgram().parseAsync(['uninstall'], { from: 'user' })
+
+      expect(mockFs.rmSync).toHaveBeenCalledTimes(2) // the second folder is still deleted
+      expect(log.warn).toHaveBeenCalledWith(expect.stringContaining('EBUSY'))
+      expect(log.warn).toHaveBeenCalledWith(expect.stringContaining("rm -rf '/home/user/.workscribe'"))
+      expect(process.exitCode).toBe(1)
     })
 
     it('keeps the data directory when user declines', async () => {

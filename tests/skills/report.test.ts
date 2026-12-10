@@ -57,7 +57,7 @@ describe('failure messages', () => {
 
   it('gives the reason and a copy-paste way to remove it by hand', () => {
     expect(describeUninstallFailure({ ...target, error: 'busy' }).text).toBe(
-      "Couldn't remove the Workscribe skill for Claude Code (busy). Delete it yourself: rm -rf ~/.claude/skills/workscribe"
+      "Couldn't remove the Workscribe skill for Claude Code (busy). Delete it yourself: rm -rf ~/'.claude/skills/workscribe'"
     )
   })
 })

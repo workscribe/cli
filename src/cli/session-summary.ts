@@ -23,22 +23,22 @@ function findThreadByKey(key: string): DayThread | null {
 }
 
 /** The summary text piped in, failing with a friendly message for a terminal or a read error. */
-function readSummaryText(): string {
+async function readSummaryText(): Promise<string> {
   if (isStdinInteractive()) fail(INTERACTIVE_STDIN_MESSAGE)
   try {
-    return readAllStdin()
+    return await readAllStdin()
   } catch (error) {
     fail(stdinReadFailedMessage(error))
   }
 }
 
-function saveSkillSummary(options: { key: string }): void {
+async function saveSkillSummary(options: { key: string }): Promise<void> {
   if (!parseSessionKey(options.key)) {
     fail(`That session key isn't valid: '${options.key}'. Copy a session's "key" from workscribe sessions --json.`)
   }
   requireThreadData()
 
-  const summaryText = readSummaryText()
+  const summaryText = await readSummaryText()
   const problem = validateSkillSummary(summaryText)
   if (problem) fail(problem)
 

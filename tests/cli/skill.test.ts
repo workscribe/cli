@@ -172,7 +172,7 @@ describe('workscribe skill — shared skills folder', () => {
 
     await run('uninstall')
 
-    expect(mockLog.warn).toHaveBeenCalledWith(expect.stringContaining('rm -rf ~/.claude/skills/workscribe'))
+    expect(mockLog.warn).toHaveBeenCalledWith(expect.stringContaining("rm -rf ~/'.claude/skills/workscribe'"))
     expect(uninstallSkill).toHaveBeenCalledTimes(3)
   })
 })

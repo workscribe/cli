@@ -1,4 +1,5 @@
 // Friendly wording for skill install results and status, shared by `workscribe skill`, `init` and `status`.
+import { removalCommand } from '../utils/locked-files'
 import type { InstallOutcome, SkillInstallState, UninstallOutcome } from './types'
 
 export type MessageLevel = 'success' | 'info' | 'warn'
@@ -93,7 +94,7 @@ export function describeUninstallFailure(input: { agents: string; location: stri
     level: 'warn',
     text:
       `Couldn't remove the Workscribe skill for ${input.agents} (${reasonOf(input.error)}). ` +
-      `Delete it yourself: rm -rf ${input.location}`,
+      `Delete it yourself: ${removalCommand(input.location)}`,
   }
 }
 

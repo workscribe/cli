@@ -14,6 +14,8 @@ import {
 } from '../capture/shell-hook'
 import { AI_HOOK_INTEGRATIONS } from '../capture/hooks'
 import { log } from '../utils/logger'
+import { removalCommand, removeFolder } from '../utils/locked-files'
+import { errorMessage } from '../utils/error-message'
 import { SKILL_AGENTS } from '../skills/agents'
 import { removeSkills } from '../skills/actions'
 
@@ -58,6 +60,20 @@ function detectShellRcFiles(): { name: string; rcFile: string }[] {
     { name: 'fish', rcFile: path.join(os.homedir(), '.config', 'fish', 'conf.d', 'workscribe.fish') },
   ]
   return candidates.filter((candidate) => fs.existsSync(candidate.rcFile) && isHookInstalled(candidate.rcFile))
+}
+
+/** Deletes one data folder; one that stays locked is reported with how to remove it, and the rest still go. */
+function deleteDataFolder(directory: string): void {
+  try {
+    removeFolder(directory)
+    log.success(`Deleted ${directory}`)
+  } catch (error) {
+    log.warn(
+      `Couldn't delete ${directory} (${errorMessage(error)}). An editor, terminal, coding agent or antivirus may have a file ` +
+        `in it open: close them, then run: ${removalCommand(directory)}`
+    )
+    process.exitCode = 1
+  }
 }
 
 export function registerUninstall(program: Command): void {
@@ -116,10 +132,7 @@ export function registerUninstall(program: Command): void {
         })
 
         if (deleteData) {
-          for (const dir of existingDirs) {
-            fs.rmSync(dir, { recursive: true, force: true })
-            log.success(`Deleted ${dir}`)
-          }
+          for (const dir of existingDirs) deleteDataFolder(dir)
         } else {
           log.info(`Data kept at ${WORKSCRIBE_DIR}`)
         }
