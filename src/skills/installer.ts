@@ -1,5 +1,7 @@
 import fs from 'fs'
 import path from 'path'
+import { debugLog } from '../utils/logger'
+import { removeFolder, renameWithRetry } from '../utils/locked-files'
 import { MARKER_FILE, SKILL_NAME } from './agents'
 import { describeInstallState } from './state'
 import type { InstallOutcome, InstallSkillOptions, SkillInstallState, SkillMarker, UninstallOutcome } from './types'
@@ -43,18 +45,27 @@ function copyDirectory(from: string, to: string): void {
  * delete the old one — or put it back if the rename fails. A plain rename over a non-empty folder
  * fails on POSIX, and this way an interrupted install never leaves a half-written skill.
  */
+/** Puts the old copy back; if that fails too, the install's own error is the one worth reporting. */
+function putBack(previousDir: string, skillDir: string): void {
+  try {
+    renameWithRetry(previousDir, skillDir)
+  } catch (rollbackError) {
+    debugLog('skill-install-rollback', rollbackError)
+  }
+}
+
 function swapInto(skillDir: string, preparedDir: string): void {
   const previousDir = path.join(path.dirname(skillDir), `.${SKILL_NAME}.old-${process.pid}`)
-  fs.rmSync(previousDir, { recursive: true, force: true }) // left behind by a run that was killed
+  removeFolder(previousDir) // left behind by a run that was killed
   const hadPrevious = fs.existsSync(skillDir)
-  if (hadPrevious) fs.renameSync(skillDir, previousDir)
+  if (hadPrevious) renameWithRetry(skillDir, previousDir)
   try {
-    fs.renameSync(preparedDir, skillDir)
+    renameWithRetry(preparedDir, skillDir)
   } catch (error) {
-    if (hadPrevious) fs.renameSync(previousDir, skillDir)
+    if (hadPrevious) putBack(previousDir, skillDir)
     throw error
   }
-  if (hadPrevious) fs.rmSync(previousDir, { recursive: true, force: true })
+  if (hadPrevious) removeFolder(previousDir)
 }
 
 export function installSkill(options: InstallSkillOptions): InstallOutcome {
@@ -64,14 +75,14 @@ export function installSkill(options: InstallSkillOptions): InstallOutcome {
 
   fs.mkdirSync(options.skillsFolder, { recursive: true })
   const preparedDir = path.join(options.skillsFolder, `.${SKILL_NAME}.tmp-${process.pid}`)
-  fs.rmSync(preparedDir, { recursive: true, force: true }) // left behind by a run that was killed
+  removeFolder(preparedDir) // left behind by a run that was killed
   try {
     copyDirectory(options.sourceDir, preparedDir)
     const marker: SkillMarker = { version: options.version, installedAt: new Date().toISOString() }
     fs.writeFileSync(path.join(preparedDir, MARKER_FILE), JSON.stringify(marker, null, 2))
     swapInto(path.join(options.skillsFolder, SKILL_NAME), preparedDir)
   } finally {
-    fs.rmSync(preparedDir, { recursive: true, force: true })
+    removeFolder(preparedDir)
   }
   return state.kind === 'not-installed' ? 'installed' : 'updated'
 }
@@ -81,6 +92,6 @@ export function uninstallSkill(skillsFolder: string): UninstallOutcome {
   const skillDir = path.join(skillsFolder, SKILL_NAME)
   if (!fs.existsSync(skillDir)) return 'not-installed'
   if (!readMarker(skillDir)) return 'skipped-not-ours'
-  fs.rmSync(skillDir, { recursive: true, force: true })
+  removeFolder(skillDir)
   return 'removed'
 }

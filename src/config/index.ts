@@ -1,5 +1,6 @@
 import fs from 'fs'
 import path from 'path'
+import { renameWithRetry } from '../utils/locked-files'
 import { CONFIG_PATH } from '../utils/paths'
 import { DEFAULT_TICKET_PATTERN } from '../capture/tickets'
 import { withoutRemovedProfiles } from './removed-settings'
@@ -148,7 +149,7 @@ export function writeConfig(config: WorkscribeConfig): void {
   // or the new one, never half of it: a half-written config reads as the defaults, with no folder excluded
   const temporaryPath = `${CONFIG_PATH}.${process.pid}.tmp`
   fs.writeFileSync(temporaryPath, JSON.stringify(config, null, 2), { encoding: 'utf-8', mode: 0o600 })
-  fs.renameSync(temporaryPath, CONFIG_PATH)
+  renameWithRetry(temporaryPath, CONFIG_PATH)
   // Enforce permissions on existing files (mode only applies on creation above)
   try {
     fs.chmodSync(CONFIG_PATH, 0o600)

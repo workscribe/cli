@@ -59,7 +59,7 @@ beforeEach(() => {
   vi.mocked(isReadyForThreads).mockReturnValue(true)
   vi.mocked(readDayThreads).mockReturnValue([block([API, WEB])])
   vi.mocked(isStdinInteractive).mockReturnValue(false)
-  vi.mocked(readAllStdin).mockReturnValue('## api — 1h\n- Fixed the token refresh race\n')
+  vi.mocked(readAllStdin).mockResolvedValue('## api — 1h\n- Fixed the token refresh race\n')
 })
 
 describe('workscribe sessions summary set', () => {
@@ -106,7 +106,7 @@ describe('workscribe sessions summary set', () => {
   })
 
   it("redacts secrets, including the user's extra patterns, before saving", async () => {
-    vi.mocked(readAllStdin).mockReturnValue('- Rotated ghp_abcdefghijklmnopqrstuvwxyz0123456789 and INTERNAL-4421')
+    vi.mocked(readAllStdin).mockResolvedValue('- Rotated ghp_abcdefghijklmnopqrstuvwxyz0123456789 and INTERNAL-4421')
 
     await setSummary()
 
@@ -148,7 +148,7 @@ describe('workscribe sessions summary set', () => {
     ['no text', '', 'Nothing to save'],
     ['an oversized summary', 'a'.repeat(MAX_SKILL_SUMMARY_BYTES + 1), 'too long to save'],
   ])('rejects %s without saving', async (_case, text, message) => {
-    vi.mocked(readAllStdin).mockReturnValue(text)
+    vi.mocked(readAllStdin).mockResolvedValue(text)
     stubExit()
 
     await expect(setSummary()).rejects.toThrow('exit')
@@ -169,9 +169,7 @@ describe('workscribe sessions summary set', () => {
   })
 
   it('reports a stdin read failure without saving', async () => {
-    vi.mocked(readAllStdin).mockImplementation(() => {
-      throw new Error('EAGAIN: resource temporarily unavailable')
-    })
+    vi.mocked(readAllStdin).mockRejectedValue(new Error('EAGAIN: resource temporarily unavailable'))
     stubExit()
 
     await expect(setSummary()).rejects.toThrow('exit')

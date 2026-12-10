@@ -4,6 +4,7 @@ import type { MigrationDatabase } from '../migration-types'
 import { isDatabaseLocked, withImmediateTransaction } from '../transaction'
 import { debugLog } from '../../utils/logger'
 import { errorMessage } from '../../utils/error-message'
+import { renameWithRetry } from '../../utils/locked-files'
 import { MS_PER_DAY } from '../../utils/format'
 import { deleteMetaValue, getMetaValue, getMetaValuesWithPrefix, setMetaValue } from './store'
 
@@ -133,7 +134,7 @@ function copyDatabase(db: MigrationDatabase, options: BackupOptions, now: Date):
     db.prepare('VACUUM INTO ?').run(tempPath)
     fs.chmodSync(tempPath, PRIVATE_FILE_MODE)
     clearClaimInCopy(db, tempPath, backupKey(options.cliVersion))
-    fs.renameSync(tempPath, finalPath)
+    renameWithRetry(tempPath, finalPath)
   } catch (error) {
     fs.rmSync(tempPath, { force: true })
     throw error

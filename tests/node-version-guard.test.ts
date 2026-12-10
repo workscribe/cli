@@ -1,8 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { assertNodeVersion, detectVersionManager } from '../src/utils/node-version'
+import { assertNodeVersion, detectVersionManager, upgradeCommand } from '../src/utils/node-version'
 
 const VERSION_MANAGER_ENV_VARS = [
   'NVM_DIR',
+  'NVM_HOME',
+  'NVM_SYMLINK',
   'VOLTA_HOME',
   'FNM_DIR',
   'MISE_DATA_DIR',
@@ -119,6 +121,18 @@ describe('assertNodeVersion', () => {
 
 // ─── detectVersionManager ─────────────────────────────────────────────────────
 
+describe('upgradeCommand', () => {
+  it('joins the steps with && outside Windows', () => {
+    expect(upgradeCommand('nvm', 'linux')).toBe('nvm install 22 && nvm use 22')
+    expect(upgradeCommand('volta', 'darwin')).toBe('volta install node@22')
+  })
+
+  it('joins them with ; on Windows, where PowerShell 5.1 has no &&', () => {
+    expect(upgradeCommand('nvm', 'win32')).toBe('nvm install 22; nvm use 22')
+    expect(upgradeCommand('fnm', 'win32')).toBe('fnm install 22; fnm use 22')
+  })
+})
+
 describe('detectVersionManager', () => {
   it('returns null when no version manager env vars are set', () => {
     expect(detectVersionManager()).toBeNull()
@@ -126,6 +140,11 @@ describe('detectVersionManager', () => {
 
   it('detects nvm via NVM_DIR', () => {
     vi.stubEnv('NVM_DIR', '/home/user/.nvm')
+    expect(detectVersionManager()).toBe('nvm')
+  })
+
+  it.each(['NVM_HOME', 'NVM_SYMLINK'])('detects nvm-windows via %s', (variable) => {
+    vi.stubEnv(variable, 'C:\\nvm')
     expect(detectVersionManager()).toBe('nvm')
   })
 
