@@ -42,8 +42,12 @@ async function measureInProcess() {
     captureCommand({ command: `npm run build -- --record-${record}`, cwd: repo, exitCode: 0, durationMs: 1200 })
   }
   const seconds = (performance.now() - started) / 1000
-  fs.rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
   process.stdout.write(JSON.stringify({ records, seconds, recordsPerSecond: records / seconds }))
+  try {
+    fs.rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+  } catch {
+    // The database is still open in this process and Windows won't delete it; the temporary folder is left to the OS
+  }
 }
 
 if (option('--measure') === 'run') {
