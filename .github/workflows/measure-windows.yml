@@ -1,0 +1,55 @@
+name: Measure capture on Windows
+
+# A manual run of scripts/measure/run.ps1 on a Windows runner (WOR-229): the numbers behind RFC §10's gate. It never runs
+# on its own and nothing depends on it. A runner is Windows Server, so these are a first set; the authoritative run is
+# a Windows 11 machine with Defender on (scripts/measure/README.md).
+
+on:
+  workflow_dispatch:
+    inputs:
+      before_ref:
+        description: 'Commit before hook version 3 and git without a shell (WOR-224, WOR-225)'
+        default: 'ddfcdbe^'
+        required: true
+      after_ref:
+        description: 'The commit to measure now'
+        default: 'HEAD'
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    name: Measure (windows-latest)
+    runs-on: windows-latest
+    # Two checkouts are installed and built, then measured
+    timeout-minutes: 30
+    env:
+      # `npm ci` runs `prepare`, which installs the Husky git hooks; nothing here commits
+      HUSKY: 0
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The "before" ref is an older commit
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Measure
+        shell: pwsh
+        run: ./scripts/measure/run.ps1 -Before '${{ inputs.before_ref }}' -After '${{ inputs.after_ref }}' -OutDir "$env:RUNNER_TEMP/measurements"
+
+      - name: Upload results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: capture-measurements
+          path: ${{ runner.temp }}/measurements
+          if-no-files-found: warn

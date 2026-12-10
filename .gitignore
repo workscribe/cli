@@ -10,4 +10,4 @@ docs/*
 !docs/site/
 !docs/site/**
 .env
-.claude/
+.claude/measurements/
