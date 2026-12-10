@@ -5,6 +5,10 @@ name: Measure capture on Windows
 # a Windows 11 machine with Defender on (scripts/measure/README.md).
 
 on:
+  # TEMPORARY (WOR-229): a workflow can only be dispatched once it is on the default branch, so this branch's pushes run it
+  # until it is merged. Remove this trigger before merging.
+  push:
+    branches: [chore/WOR-229-windows-baseline-measurements]
   workflow_dispatch:
     inputs:
       before_ref:
@@ -44,7 +48,7 @@ jobs:
 
       - name: Measure
         shell: pwsh
-        run: ./scripts/measure/run.ps1 -Before '${{ inputs.before_ref }}' -After '${{ inputs.after_ref }}' -OutDir "$env:RUNNER_TEMP/measurements"
+        run: ./scripts/measure/run.ps1 -Before '${{ inputs.before_ref || 'ddfcdbe^' }}' -After '${{ inputs.after_ref || 'HEAD' }}' -OutDir "$env:RUNNER_TEMP/measurements"
 
       - name: Upload results
         if: ${{ !cancelled() }}
