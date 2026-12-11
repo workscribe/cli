@@ -81,11 +81,15 @@ function countCaptureGit({ entry, cliArgs, environment, repo, home }) {
   return fs.existsSync(trace) ? countGitStarts(fs.readFileSync(trace, 'utf-8')) : 0
 }
 
-/** A Claude Code hook payload from the fixtures, moved into the temp repo, one file name per run. */
+// Every payload names a file no earlier one did: an edit of the file just edited is merged into that event, which
+// costs less than a new one and would make the variant measured second look faster
+let payloadCount = 0
+
+/** A Claude Code hook payload from the fixtures, moved into the temp repo, each with a file name of its own. */
 function fixturePayload(name, repo) {
   const text = fs.readFileSync(path.join(FIXTURES, name), 'utf-8')
   const repoInJson = JSON.stringify(repo).slice(1, -1)
-  return (run) => text.replaceAll(FIXTURE_HOME, repoInJson).replaceAll('notes.txt', `notes-${run}.txt`)
+  return () => text.replaceAll(FIXTURE_HOME, repoInJson).replaceAll('notes.txt', `notes-${payloadCount++}.txt`)
 }
 
 function measureCheckout(root) {
