@@ -139,9 +139,19 @@ export function buildReport({ before, after, beforeIngest, afterIngest, editions
       )
     }
     const cold = editions[id].coldLoad
+    if (cold.addedByAssemblyOnlyMs) {
+      lines.push(
+        row(
+          `${label}: shell-start cost of loading System.Security alone, p50`,
+          cold.addedByAssemblyOnlyMs.p50,
+          GOALS.dpapiColdLoadMs,
+          'ms'
+        )
+      )
+    }
     lines.push(
       row(
-        `${label}: shell-start cost of System.Security + Protect, p50`,
+        `${label}: shell-start cost of System.Security + a first Protect call, p50`,
         cold.addedByProtectedDataMs.p50,
         GOALS.dpapiColdLoadMs,
         'ms'

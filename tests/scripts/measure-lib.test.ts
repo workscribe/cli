@@ -126,7 +126,11 @@ describe('buildReport', () => {
       small: { bytes: 90, secureStringEncrypt: { mean: secure }, protectedDataEncrypt: { mean: direct } },
       large: { bytes: 1000, secureStringEncrypt: { mean: secure }, protectedDataEncrypt: { mean: direct } },
     },
-    coldLoad: { addedByProtectedDataMs: { p50: 12 }, addedBySecureStringMs: { p50: 30 } },
+    coldLoad: {
+      addedByAssemblyOnlyMs: { p50: 9 },
+      addedByProtectedDataMs: { p50: 12 },
+      addedBySecureStringMs: { p50: 30 },
+    },
   })
 
   it('tells each measure against its goal and recommends the faster DPAPI method', () => {
@@ -144,6 +148,7 @@ describe('buildReport', () => {
     )
     expect(report).toContain('Processes per command, after (2 git + Node + 0 in the hook) | 3.00 | ≤ 3 | pass')
     expect(report).toContain('shell-start cost of ConvertFrom-SecureString, p50 | 30.00 ms | ≤ 20 ms | MISS')
+    expect(report).toContain('shell-start cost of loading System.Security alone, p50 | 9.00 ms | ≤ 20 ms | pass')
     expect(report).toContain('pwsh 7: ProtectedData.Protect is faster per record (0.20 ms against 2.50 ms)')
     expect(report).not.toContain('Windows PowerShell 5.1:')
   })

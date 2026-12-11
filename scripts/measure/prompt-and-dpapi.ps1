@@ -176,10 +176,11 @@ if ($ON_WINDOWS) {
   $result.promptInRepoProtectedData = Get-Summary (Measure-Calls { Invoke-PrototypeHook $spool $true 0 $withData } $PromptCalls $PROMPT_WARMUP_CALLS)
   Pop-Location
 
-  # Cost at shell start: a fresh process per sample, with nothing, with the assembly, with ConvertFrom-SecureString
+  # Cost at shell start: a fresh process per sample, with nothing, with the assembly alone, with the assembly and a first Protect call, with a first ConvertFrom-SecureString
   $executable = (Get-Process -Id $PID).Path
   $startups = [ordered]@{
     nothing      = '$null'
+    assemblyOnly = 'Add-Type -AssemblyName System.Security; [void][Security.Cryptography.DataProtectionScope]::CurrentUser'
     protectedData = 'Add-Type -AssemblyName System.Security; [void][Security.Cryptography.ProtectedData]::Protect([byte[]](1, 2, 3), $null, [Security.Cryptography.DataProtectionScope]::CurrentUser)'
     secureString = '$s = ConvertTo-SecureString -String x -AsPlainText -Force; [void](ConvertFrom-SecureString -SecureString $s)'
   }
@@ -195,12 +196,15 @@ if ($ON_WINDOWS) {
     }
   }
   $nothing = Get-Summary $samples['nothing'].ToArray()
+  $assemblyOnly = Get-Summary $samples['assemblyOnly'].ToArray()
   $protectedData = Get-Summary $samples['protectedData'].ToArray()
   $secureString = Get-Summary $samples['secureString'].ToArray()
   $result.coldLoad = [ordered]@{
     nothing = $nothing
+    assemblyOnly = $assemblyOnly
     protectedData = $protectedData
     secureString = $secureString
+    addedByAssemblyOnlyMs = [ordered]@{ p50 = $assemblyOnly.p50 - $nothing.p50; p95 = $assemblyOnly.p95 - $nothing.p95 }
     addedByProtectedDataMs = [ordered]@{ p50 = $protectedData.p50 - $nothing.p50; p95 = $protectedData.p95 - $nothing.p95 }
     addedBySecureStringMs = [ordered]@{ p50 = $secureString.p50 - $nothing.p50; p95 = $secureString.p95 - $nothing.p95 }
   }
