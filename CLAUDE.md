@@ -28,6 +28,10 @@ After editing source, rebuild and re-link before testing the CLI manually:
 npm run build && workscribe status
 ```
 
+### Measuring capture on Windows
+
+`scripts/measure/` measures what a capture costs (WOR-229, RFC §10): `pwsh -File scripts/measure/run.ps1`, or the manual "Measure capture on Windows" workflow. See `scripts/measure/README.md`; `measurements/` is git-ignored.
+
 ### CI
 
 `.github/workflows/test.yml` runs typecheck, lint, test and build on Linux, macOS and Windows for every PR and push to `main`; Windows reports without blocking until WOR-242, and the `Tests` check is the one to require. The Husky hooks run `npm test` and a lint of the staged files on commit and `npm run build` on push, but never `typecheck`, so CI is where types are checked.

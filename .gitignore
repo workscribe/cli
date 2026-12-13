@@ -11,3 +11,4 @@ docs/*
 !docs/site/**
 .env
 .claude/
+/measurements/
