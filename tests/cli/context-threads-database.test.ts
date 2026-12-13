@@ -26,6 +26,11 @@ import { getDb } from '../../src/db'
 import { JOBS } from '../../src/db/jobs'
 import { lookUpFileThread, lookUpProjectThread } from '../../src/cli/context-threads'
 import { DB_PATH } from '../../src/utils/paths'
+import { BUSY_TIMEOUT_MS } from '../../src/db/transaction'
+
+// A lookup that finds the lock taken waits the one short lock wait (1 s), not the database's own busy timeout (5 s). The
+// limit only has to tell those apart, with room for a slow CI machine: the first took 2.0-2.3 s on a macOS runner
+const WELL_UNDER_THE_BUSY_TIMEOUT_MS = BUSY_TIMEOUT_MS - 1000
 
 // Midday UTC, so the local day is the same in every time zone the tests run in
 const at = (minutes: number) => new Date(Date.parse('2026-10-28T12:00:00.000Z') + minutes * 60_000).toISOString()
@@ -129,7 +134,7 @@ describe('the context thread path on a real database', () => {
     const answer = await lookUpWhileLocked()
 
     expect(answer?.context).toMatchObject({ repoName: 'workscribe/landing-page', eventCount: 1 })
-    expect(Date.now() - startedAt).toBeLessThan(2000)
+    expect(Date.now() - startedAt).toBeLessThan(WELL_UNDER_THE_BUSY_TIMEOUT_MS)
   })
 
   it('finds nothing while another process holds the lock on a day never built', async () => {
@@ -137,6 +142,6 @@ describe('the context thread path on a real database', () => {
     const startedAt = Date.now()
 
     expect(await lookUpWhileLocked()).toBeNull()
-    expect(Date.now() - startedAt).toBeLessThan(2000)
+    expect(Date.now() - startedAt).toBeLessThan(WELL_UNDER_THE_BUSY_TIMEOUT_MS)
   })
 })

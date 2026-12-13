@@ -1,5 +1,6 @@
 import fs from 'fs'
 import path from 'path'
+import { isAbsolutePath, isInsideFolder } from './path-key'
 
 // The shell hook stores `--cwd "$PWD"`: the folder as you reached it, through any symlink (a symlinked `~/code`, or
 // macOS's `/tmp` → `/private/tmp`). Node's `process.cwd()` and `git rev-parse --show-toplevel` give the resolved
@@ -20,7 +21,8 @@ export function resolvedPath(target: string): string {
 
 /** The folder you're in, as you reached it: `$PWD` when it's the same folder as `process.cwd()`, else that. */
 export function currentDirectory(where = { pwd: process.env.PWD, cwd: process.cwd() }): string {
-  if (where.pwd && realPath(where.pwd) === realPath(where.cwd)) return where.pwd
+  // `$PWD` is unset in a native Windows shell, and in Git Bash it is `/c/…`, which this process can't open
+  if (where.pwd && isAbsolutePath(where.pwd) && realPath(where.pwd) === realPath(where.cwd)) return where.pwd
   return where.cwd
 }
 
@@ -35,11 +37,17 @@ export function rootForms(cwd: string, root: string): string[] {
   return [...new Set([root, reached])]
 }
 
-/** `target` relative to `root` — `''` for the root itself — or null when it's outside it. Pure: compares paths only. */
-export function relativeInside(root: string, target: string): string | null {
-  const relative = path.relative(root, target)
-  const isOutside = relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)
-  return isOutside ? null : relative
+/**
+ * `target` relative to `root` — `''` for the root itself — or null when it's outside it. Pure: compares paths only, by
+ * the platform's rules (on Windows a drive letter's case and the kind of separator make no difference).
+ */
+export function relativeInside(
+  root: string,
+  target: string,
+  platform: NodeJS.Platform = process.platform
+): string | null {
+  if (!isInsideFolder(target, root, platform)) return null
+  return (platform === 'win32' ? path.win32 : path.posix).relative(root, target)
 }
 
 /**

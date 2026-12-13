@@ -400,6 +400,24 @@ describe('sessionLocation', () => {
     )
   })
 
+  it('finds a config.projects name written with a trailing slash or `..`', () => {
+    const session = makeSpan({ repoName: null, events: [makeEvent({ repo_name: null, cwd: '/Users/dev/scripts' })] })
+
+    expect(sessionLocation(session, { projects: { '/Users/dev/scripts/': 'Shell scripts' }, homeDir: HOME })).toBe(
+      'Shell scripts'
+    )
+    expect(sessionLocation(session, { projects: { '/Users/dev/x/../scripts': 'Shell scripts' }, homeDir: HOME })).toBe(
+      'Shell scripts'
+    )
+  })
+
+  it('names a directory under a home with a trailing slash, and leaves a path alone when the home is the root', () => {
+    const session = makeSpan({ repoName: null, events: [makeEvent({ repo_name: null, cwd: '/Users/dev/scripts' })] })
+
+    expect(sessionLocation(session, { projects: {}, homeDir: '/Users/dev/' })).toBe('~/scripts')
+    expect(sessionLocation(session, { projects: {}, homeDir: '/' })).toBe('/Users/dev/scripts')
+  })
+
   it('is null for a session with no repo and no events', () => {
     expect(sessionLocation(makeSpan({ repoName: null, events: [] }), NO_OVERRIDES)).toBeNull()
   })

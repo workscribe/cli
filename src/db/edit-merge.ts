@@ -4,6 +4,7 @@ import type { MigrationDatabase } from './migration-types'
 import { withImmediateTransaction } from './transaction'
 import { upsertAgentSession, type AgentSessionRef } from './agent-sessions'
 import { mergedEditMetadata, type EditCounts } from '../capture/edit-counts'
+import { sameFileAndFolderCondition, sameFileAndFolderValues } from './file-event-lookup'
 
 const CODE_EDIT = 'code_edit'
 
@@ -69,9 +70,10 @@ export function mergeIntoRecentEdit(db: MigrationDatabase, edit: RecentEdit): bo
     const latest = db
       .prepare(
         `SELECT id, captured_at AS capturedAt, category, source, metadata, agent_session_id AS agentSessionId
-         FROM events WHERE file_path = ? AND cwd = ? ORDER BY id DESC LIMIT 1`
+         FROM events
+         WHERE ${sameFileAndFolderCondition()} ORDER BY id DESC LIMIT 1`
       )
-      .get(edit.filePath, edit.cwd) as LatestFileEvent | undefined
+      .get(...sameFileAndFolderValues(edit.filePath, edit.cwd)) as LatestFileEvent | undefined
     if (!isMergeable(db, latest, edit)) return false
     db.prepare('UPDATE events SET metadata = ? WHERE id = ?').run(
       mergedEditMetadata(latest.metadata, edit.counts, edit.editedAt),

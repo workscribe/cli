@@ -6,6 +6,8 @@
 // last dot, and the path is what lies between. config.json can be edited by hand, so every value is cleaned before it is
 // used: it reaches headings that are copied, posted to Slack and sent to webhooks.
 
+import { isAbsolutePath } from '../utils/path-key'
+
 export const PROJECT_STACK_PREFIX = 'projectStack.'
 export const PROJECT_STACK_FIELDS = ['kind', 'languages'] as const
 
@@ -50,7 +52,7 @@ export function parseProjectStackKey(key: string): ProjectStackKey | null {
   if (lastDot <= 0) return null
   const path = rest.slice(0, lastDot)
   const field = rest.slice(lastDot + 1)
-  return path.startsWith('/') && isField(field) ? { path, field } : null
+  return isAbsolutePath(path) && isField(field) ? { path, field } : null
 }
 
 /** The text with only the characters a name may hold, spaces collapsed, cut to `maxLength`; null when nothing is left. */

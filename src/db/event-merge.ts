@@ -15,11 +15,12 @@ import {
   IMPORTED_HOOK_SOURCE,
   SAVE_MERGE_WINDOW_MS,
   isImportedHookPair,
-  isInsideFolder,
   isSameCommand,
   isWithin,
   mergedExitCode,
 } from '../capture/merge-rules'
+import { isInsideFolder } from '../utils/path-key'
+import { sameFileAndFolderCondition, sameFileAndFolderValues } from './file-event-lookup'
 
 const CODE_EDIT = 'code_edit'
 // Rows looked at around an event's time; a few seconds of capture are never more than a handful of commands
@@ -59,8 +60,11 @@ function recentCommands(db: MigrationDatabase, event: NewEvent): StoredEvent[] {
 /** The file's latest event of any kind, as `mergeIntoRecentEdit` reads it. */
 function latestEventOfFile(db: MigrationDatabase, event: NewEvent): StoredEvent | undefined {
   return db
-    .prepare(`SELECT ${STORED_COLUMNS} FROM events WHERE file_path = ? AND cwd = ? ORDER BY id DESC LIMIT 1`)
-    .get(event.file_path, event.cwd) as StoredEvent | undefined
+    .prepare(
+      `SELECT ${STORED_COLUMNS} FROM events
+       WHERE ${sameFileAndFolderCondition()} ORDER BY id DESC LIMIT 1`
+    )
+    .get(...sameFileAndFolderValues(event.file_path, event.cwd)) as StoredEvent | undefined
 }
 
 /** When an edit last changed the file: a repeated edit moves `lastEditAt`, the event's own time stays. */

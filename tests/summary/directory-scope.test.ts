@@ -366,3 +366,48 @@ describe('attributableProject: the one project some folders lead to', () => {
     expect(attributableProject([], projectOf)).toBeNull()
   })
 })
+
+describe('scopeOf on Windows', () => {
+  const WINDOWS_HOME = 'C:\\Users\\Dev'
+  const API = { id: 1, paths: ['C:\\Work\\Api'] }
+  const WEB = { id: 2, paths: ['D:\\web'] }
+  const identity = (target: string) => target
+  const scopeOnWindows = (directory: string, projects: ProjectPaths[] = [API, WEB], eventFolders: string[] = []) =>
+    scopeOf({ directory, home: WINDOWS_HOME, projects, eventFolders: () => eventFolders, platform: 'win32' }, identity)
+
+  it('finds the project whatever the drive-letter case or separator', () => {
+    expect(scopeOnWindows('c:/work/api/src')).toMatchObject({ kind: 'project', projectId: 1 })
+    expect(scopeOnWindows('C:\\WORK\\API')).toMatchObject({ kind: 'project', projectId: 1 })
+    expect(scopeOnWindows('d:\\web\\app')).toMatchObject({ kind: 'project', projectId: 2 })
+  })
+
+  it('is the whole day from the home folder, in any spelling', () => {
+    expect(scopeOnWindows('c:/users/dev')).toEqual({ kind: 'all', reason: 'home' })
+  })
+
+  it('holds the projects under a folder above them, and none for a folder it knows nothing of', () => {
+    expect(scopeOnWindows('C:\\Work')).toMatchObject({ kind: 'directory', projectIds: [1] })
+    expect(scopeOnWindows('E:\\nothing')).toEqual({ kind: 'all', reason: 'unknown' })
+  })
+
+  it('reads a path with no drive as no folder at all', () => {
+    expect(scopeOnWindows('src\\app')).toEqual({ kind: 'all', reason: 'unknown' })
+    expect(scopeOnWindows('C:app')).toEqual({ kind: 'all', reason: 'unknown' })
+  })
+
+  it('does not let a project at a drive root hold the whole drive', () => {
+    expect(scopeOnWindows('C:\\Work\\Api', [{ id: 3, paths: ['C:\\'] }])).toEqual({ kind: 'all', reason: 'unknown' })
+  })
+
+  it('holds an event by the folder it ran in, whatever its spelling', () => {
+    const scope = scopeOnWindows('C:\\Work\\Api')
+    const matcher = createScopeMatcher(scope, [API, WEB], identity, 'win32')
+
+    expect(matcher.isInScope({ cwd: 'c:/work/api/src', project_id: null })).toBe(true)
+    expect(matcher.isInScope({ cwd: 'c:/work/other', project_id: null })).toBe(false)
+  })
+
+  it('names the project that holds a directory by the paths as stored', () => {
+    expect(projectHolding('c:/work/api/src', [API, WEB], WINDOWS_HOME, 'win32')).toBe(1)
+  })
+})
