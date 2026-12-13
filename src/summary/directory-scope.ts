@@ -1,8 +1,7 @@
 // Which projects and events belong to the directory you are in (WOR-197): the rules `summary`, `week` and `export` scope
 // themselves by. Pure given its `canonical` function, which the callers give the file system's spelling of a path
 // (`canonicalPath`) and the tests give whatever they need; nothing here reads the database or the disk.
-import path from 'path'
-import { isInsideFolder } from '../capture/merge-rules'
+import { isAbsolutePath, isFilesystemRoot, isInsideFolder, isSamePath, pathKey } from '../utils/path-key'
 import { canonicalPath } from '../capture/excluded-paths'
 import { memoize } from '../utils/memoize'
 import { projectOfEvent, type ProjectLinked } from '../db/event-project'
@@ -41,18 +40,24 @@ export interface ScopeInput {
   projects: ProjectPaths[]
   /** Every folder an event was stored in, asked only when no project settles the directory */
   eventFolders: () => string[]
+  /** Whose path rules to read the folders by; the machine's own unless a test says otherwise */
+  platform?: NodeJS.Platform
 }
 
-const ROOT = '/'
+/** How folders are read: the file system's spelling of a path, and whose path rules apply. */
+interface FolderRules {
+  canonical: Canonical
+  platform: NodeJS.Platform
+}
 
 /**
  * Whether a stored folder can be looked at: an empty or relative one (an agent or editor row with no workspace) would be
  * read against wherever the CLI happens to run, which says nothing of where the event was.
  */
-const isFolder = (target: string): boolean => path.isAbsolute(target)
+const isFolder = (target: string, platform: NodeJS.Platform): boolean => isAbsolutePath(target, platform)
 
-function canonicalPathsOf(project: ProjectPaths, canonical: Canonical): string[] {
-  return project.paths.filter(isFolder).map(canonical)
+function canonicalPathsOf(project: ProjectPaths, { canonical, platform }: FolderRules): string[] {
+  return project.paths.filter((folder) => isFolder(folder, platform)).map(canonical)
 }
 
 /**
@@ -60,25 +65,35 @@ function canonicalPathsOf(project: ProjectPaths, canonical: Canonical): string[]
  * depends on the order of the list). A project at `~` or `/` holds nothing in particular: it would hold every folder with
  * no deeper project, and a summary from there is the whole day, not that project.
  */
-function innermostHolding(directory: string, input: ScopeInput, canonical: Canonical) {
+function innermostHolding(directory: string, input: ScopeInput, rules: FolderRules) {
+  const { canonical, platform } = rules
   const home = canonical(input.home)
   const holding = input.projects.flatMap((project) =>
-    canonicalPathsOf(project, canonical)
-      .filter((root) => root !== home && root !== ROOT && isInsideFolder(directory, root))
+    canonicalPathsOf(project, rules)
+      .filter(
+        (root) =>
+          !isSamePath(root, home, platform) &&
+          !isFilesystemRoot(root, platform) &&
+          isInsideFolder(directory, root, platform)
+      )
       .map((root) => ({ projectId: project.id, root }))
   )
   return holding.reduce<(typeof holding)[number] | null>((deepest, candidate) => {
     if (deepest === null) return candidate
-    const isDeeper = candidate.root.length > deepest.root.length
-    const isEarlier = candidate.root.length === deepest.root.length && candidate.projectId < deepest.projectId
+    const candidateDepth = pathKey(candidate.root, platform).length
+    const deepestDepth = pathKey(deepest.root, platform).length
+    const isDeeper = candidateDepth > deepestDepth
+    const isEarlier = candidateDepth === deepestDepth && candidate.projectId < deepest.projectId
     return isDeeper || isEarlier ? candidate : deepest
   }, null)
 }
 
 /** The ids of the projects with a path under the directory, once each, lowest first. */
-function projectsUnder(directory: string, projects: ProjectPaths[], canonical: Canonical): number[] {
+function projectsUnder(directory: string, projects: ProjectPaths[], rules: FolderRules): number[] {
   const ids = projects
-    .filter((project) => canonicalPathsOf(project, canonical).some((root) => isInsideFolder(root, directory)))
+    .filter((project) =>
+      canonicalPathsOf(project, rules).some((root) => isInsideFolder(root, directory, rules.platform))
+    )
     .map((project) => project.id)
   return [...ids].sort((first, second) => first - second)
 }
@@ -87,11 +102,11 @@ function projectsUnder(directory: string, projects: ProjectPaths[], canonical: C
  * Whether some event ran in the directory or under it. A folder spelled as the directory is spelled settles it without
  * a file system lookup; the others are canonicalised once each, so a symlinked spelling is still found.
  */
-function hasEventsUnder(directory: string, folders: string[], canonical: Canonical): boolean {
-  const stored = folders.filter(isFolder)
+function hasEventsUnder(directory: string, folders: string[], { canonical, platform }: FolderRules): boolean {
+  const stored = folders.filter((folder) => isFolder(folder, platform))
   return (
-    stored.some((folder) => isInsideFolder(folder, directory)) ||
-    stored.some((folder) => isInsideFolder(canonical(folder), directory))
+    stored.some((folder) => isInsideFolder(folder, directory, platform)) ||
+    stored.some((folder) => isInsideFolder(canonical(folder), directory, platform))
   )
 }
 
@@ -101,17 +116,19 @@ function hasEventsUnder(directory: string, folders: string[], canonical: Canonic
  * project but with events stored under it is a scope of its own, so a known folder with nothing today is not the whole day.
  */
 export function scopeOf(input: ScopeInput, canonical: Canonical = memoize(canonicalPath)): DirectoryScope {
-  if (!isFolder(input.directory)) return { kind: 'all', reason: 'unknown' }
+  const platform = input.platform ?? process.platform
+  const rules: FolderRules = { canonical, platform }
+  if (!isFolder(input.directory, platform)) return { kind: 'all', reason: 'unknown' }
   const directory = canonical(input.directory)
-  if (directory === canonical(input.home)) return { kind: 'all', reason: 'home' }
+  if (isSamePath(directory, canonical(input.home), platform)) return { kind: 'all', reason: 'home' }
 
-  const holder = innermostHolding(directory, input, canonical)
+  const holder = innermostHolding(directory, input, rules)
   if (holder !== null) return { kind: 'project', projectId: holder.projectId, directory }
 
-  const projectIds = projectsUnder(directory, input.projects, canonical)
+  const projectIds = projectsUnder(directory, input.projects, rules)
   if (projectIds.length > 0) return { kind: 'directory', directory, projectIds }
 
-  return hasEventsUnder(directory, input.eventFolders(), canonical)
+  return hasEventsUnder(directory, input.eventFolders(), rules)
     ? { kind: 'directory', directory, projectIds: [] }
     : { kind: 'all', reason: 'unknown' }
 }
@@ -150,14 +167,18 @@ function holdsProjectOf(scope: DirectoryScope): (projectId: number) => boolean {
 }
 
 /** Whether the scope holds an event by the folder it ran in. */
-function holdsFolderOf(scope: DirectoryScope, projectRoots: string[], canonical: Canonical): (cwd: string) => boolean {
+function holdsFolderOf(
+  scope: DirectoryScope,
+  projectRoots: string[],
+  { canonical, platform }: FolderRules
+): (cwd: string) => boolean {
   if (scope.kind === 'all') return () => true
   return (cwd) => {
-    if (!isFolder(cwd)) return false
+    if (!isFolder(cwd, platform)) return false
     const folder = canonical(cwd)
     return scope.kind === 'project'
-      ? projectRoots.some((root) => isInsideFolder(folder, root))
-      : isInsideFolder(folder, scope.directory)
+      ? projectRoots.some((root) => isInsideFolder(folder, root, platform))
+      : isInsideFolder(folder, scope.directory, platform)
   }
 }
 
@@ -165,16 +186,18 @@ function holdsFolderOf(scope: DirectoryScope, projectRoots: string[], canonical:
 export function createScopeMatcher(
   scope: DirectoryScope,
   projects: ProjectPaths[],
-  canonical: Canonical = memoize(canonicalPath)
+  canonical: Canonical = memoize(canonicalPath),
+  platform: NodeJS.Platform = process.platform
 ): ScopeMatcher {
+  const rules: FolderRules = { canonical, platform }
   const projectRoots =
     scope.kind === 'project'
       ? projects
           .filter((project) => project.id === scope.projectId)
-          .flatMap((project) => canonicalPathsOf(project, canonical))
+          .flatMap((project) => canonicalPathsOf(project, rules))
       : []
   const holdsProject = holdsProjectOf(scope)
-  const holdsFolder = holdsFolderOf(scope, projectRoots, canonical)
+  const holdsFolder = holdsFolderOf(scope, projectRoots, rules)
   // A folder with no project holds its events whatever project they were linked to
   const holdsByFolderOnly = scope.kind === 'directory' && scope.projectIds.length === 0
 
@@ -195,10 +218,15 @@ export function createScopeMatcher(
  * The project whose folder holds `directory`, by the paths as stored (no symlink resolution, so a job that never reads the
  * disk can use it): the deepest folder, the lower id on a tie, and a project at `~` or `/` holds nothing in particular.
  */
-export function projectHolding(directory: string, projects: ProjectPaths[], home: string): number | null {
-  const sameSpelling: Canonical = (target) => path.normalize(target)
-  const input: ScopeInput = { directory, home, projects, eventFolders: () => [] }
-  return innermostHolding(sameSpelling(directory), input, sameSpelling)?.projectId ?? null
+export function projectHolding(
+  directory: string,
+  projects: ProjectPaths[],
+  home: string,
+  platform: NodeJS.Platform = process.platform
+): number | null {
+  const sameSpelling: Canonical = (target) => pathKey(target, platform)
+  const input: ScopeInput = { directory, home, projects, eventFolders: () => [], platform }
+  return innermostHolding(sameSpelling(directory), input, { canonical: sameSpelling, platform })?.projectId ?? null
 }
 
 /** The one project folders lead to: folders in no project are ignored; none for no project, or for more than one. */

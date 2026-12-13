@@ -40,3 +40,27 @@ describe('countEventsUnderFolder', () => {
     expect(countEventsUnderFolder(db, '/nowhere')).toBe(0)
   })
 })
+
+describe('countEventsUnderFolder on Windows', () => {
+  const db = databaseWith([
+    { cwd: 'C:\\Work\\Client' },
+    { cwd: 'c:/work/client/src' },
+    { cwd: 'C:\\Work\\Client-old' },
+    { cwd: 'C:\\Work', filePath: 'C:\\WORK\\client\\app.ts' },
+    { cwd: 'D:\\Work\\Client' },
+  ])
+
+  it('reads a stored folder by its key: other separators and capitals are the same folder', () => {
+    expect(countEventsUnderFolder(db, 'c:/work/client', 'win32')).toBe(3)
+    expect(countEventsUnderFolder(db, 'C:\\WORK\\Client', 'win32')).toBe(3)
+  })
+
+  it('still counts whole segments, and keeps other drives apart', () => {
+    expect(countEventsUnderFolder(db, 'C:\\Work\\Cl', 'win32')).toBe(0)
+    expect(countEventsUnderFolder(db, 'D:\\Work', 'win32')).toBe(1)
+  })
+
+  it('is exact elsewhere: a different spelling is another folder', () => {
+    expect(countEventsUnderFolder(db, 'c:/work/client', 'linux')).toBe(1)
+  })
+})

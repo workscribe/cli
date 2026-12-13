@@ -2,6 +2,7 @@ import path from 'path'
 import type { MigrationDatabase } from './migration-types'
 import type { SummaryRow } from './summary-store'
 import { relativeInside, resolvedPath } from '../utils/working-directory'
+import { isSamePath, pathKeySql, pathKeyValue } from '../utils/path-key'
 import { FILE_CREATE_ACTION, FILE_SAVE_ACTION } from './dimensions'
 
 // What `context` looks up on the thread path: the event to answer from, the block it's in, and what's stored about
@@ -27,26 +28,30 @@ function latestOf(points: (EventPoint | null | undefined)[]): EventPoint | null 
 }
 
 /** The latest save of the file as its path was stored. */
-function latestSaveByPath(db: MigrationDatabase, filePath: string): EventPoint | undefined {
+function latestSaveByPath(db: MigrationDatabase, filePath: string, platform: NodeJS.Platform): EventPoint | undefined {
   return db
     .prepare(
       `SELECT id, captured_at AS capturedAt FROM events
-       WHERE file_path = ? AND category = 'code_edit' ORDER BY captured_at DESC, id DESC LIMIT 1`
+       WHERE ${pathKeySql('file_path', platform)} = ? AND category = 'code_edit' ORDER BY captured_at DESC, id DESC LIMIT 1`
     )
-    .get(filePath) as EventPoint | undefined
+    .get(pathKeyValue(filePath, platform)) as EventPoint | undefined
 }
 
 // How many of a project file's saves to look through for one made in this very file
 const PROJECT_FILE_SAVES_SCANNED = 200
 
 /** Every project file the path could be: the file's path inside each stored checkout root that holds it. */
-function projectFilesAt(db: MigrationDatabase, filePath: string): { projectId: number; relativePath: string }[] {
+function projectFilesAt(
+  db: MigrationDatabase,
+  filePath: string,
+  platform: NodeJS.Platform
+): { projectId: number; relativePath: string }[] {
   const roots = db.prepare('SELECT project_id AS projectId, path FROM project_path').all() as {
     projectId: number
     path: string
   }[]
   return roots.flatMap((root) => {
-    const relativePath = relativeInside(root.path, filePath)
+    const relativePath = relativeInside(root.path, filePath, platform)
     return relativePath ? [{ projectId: root.projectId, relativePath }] : []
   })
 }
@@ -56,7 +61,11 @@ function projectFilesAt(db: MigrationDatabase, filePath: string): { projectId: n
  * project's file — so a save stored under another path to the same file (a symlink) still counts. A project spans every clone and worktree of its repo, so a save only counts when its
  * stored path is the same file on disk: `README.md` saved in another worktree is another file.
  */
-function latestSaveByProjectFile(db: MigrationDatabase, filePath: string): EventPoint | null {
+function latestSaveByProjectFile(
+  db: MigrationDatabase,
+  filePath: string,
+  platform: NodeJS.Platform
+): EventPoint | null {
   const savesOfFile = db.prepare(
     `SELECT events.id, events.captured_at AS capturedAt, events.file_path AS filePath FROM file
      JOIN event_file ON event_file.file_id = file.id JOIN events ON events.id = event_file.event_id
@@ -64,9 +73,10 @@ function latestSaveByProjectFile(db: MigrationDatabase, filePath: string): Event
      ORDER BY events.captured_at DESC, events.id DESC LIMIT ${PROJECT_FILE_SAVES_SCANNED}`
   )
   const fileOnDisk = resolvedPath(filePath)
-  const isThisFile = (storedPath: string | null) => storedPath !== null && resolvedPath(storedPath) === fileOnDisk
+  const isThisFile = (storedPath: string | null) =>
+    storedPath !== null && isSamePath(resolvedPath(storedPath), fileOnDisk, platform)
   return latestOf(
-    projectFilesAt(db, filePath).map((projectFile) => {
+    projectFilesAt(db, filePath, platform).map((projectFile) => {
       const rows = savesOfFile.all(projectFile.projectId, projectFile.relativePath) as (EventPoint & {
         filePath: string | null
       })[]
@@ -77,8 +87,12 @@ function latestSaveByProjectFile(db: MigrationDatabase, filePath: string): Event
 }
 
 /** The file's latest save: by the path it was stored under, or through its project's file. Null when never saved. */
-export function findLatestFileSave(db: MigrationDatabase, filePath: string): EventPoint | null {
-  return latestOf([latestSaveByPath(db, filePath), latestSaveByProjectFile(db, filePath)])
+export function findLatestFileSave(
+  db: MigrationDatabase,
+  filePath: string,
+  platform: NodeJS.Platform = process.platform
+): EventPoint | null {
+  return latestOf([latestSaveByPath(db, filePath, platform), latestSaveByProjectFile(db, filePath, platform)])
 }
 
 /** One project column's latest event, by the index on it. */

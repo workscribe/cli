@@ -1,5 +1,4 @@
 import os from 'os'
-import path from 'path'
 import { Command } from 'commander'
 import chalk from 'chalk'
 import { readConfig, writeConfig, type WorkscribeConfig } from '../config'
@@ -7,6 +6,7 @@ import { getDb } from '../db'
 import { countEventsUnderFolder } from '../db/path-events'
 import { canonicalPath, isSameExcludedPath, toExcludedPath } from '../capture/excluded-paths'
 import { currentDirectory } from '../utils/working-directory'
+import { isFilesystemRoot, isSamePath } from '../utils/path-key'
 import { debugLog, log } from '../utils/logger'
 import { fail } from './fail'
 
@@ -25,8 +25,7 @@ function saveExcludedPaths(config: WorkscribeConfig, excludePaths: string[]): vo
 
 /** Whether excluding this folder would drop everything: it is the root, or the home folder. */
 function coversEverything(folder: string): boolean {
-  const isRoot = folder === path.parse(folder).root
-  return isRoot || folder === canonicalPath(os.homedir())
+  return isFilesystemRoot(folder) || isSamePath(folder, canonicalPath(os.homedir()))
 }
 
 /** The events already stored for the folder, or null when the database can't be read: they are only reported. */

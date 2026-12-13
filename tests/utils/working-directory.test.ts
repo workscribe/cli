@@ -2,7 +2,7 @@ import { describe, it, expect, onTestFinished } from 'vitest'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
-import { currentDirectory, rootForms } from '../../src/utils/working-directory'
+import { currentDirectory, relativeInside, rootForms } from '../../src/utils/working-directory'
 
 /** A real repo folder, `real/api/src`, and a symlink `link` → `real` beside it, in a resolved temp folder. */
 function symlinkedRepo(): { realRoot: string; linkedRoot: string } {
@@ -23,6 +23,11 @@ describe('currentDirectory', () => {
     const { realRoot } = symlinkedRepo()
     expect(currentDirectory({ pwd: path.dirname(realRoot), cwd: realRoot })).toBe(realRoot)
     expect(currentDirectory({ pwd: undefined, cwd: realRoot })).toBe(realRoot)
+  })
+
+  it('is the resolved folder when $PWD is a relative path', () => {
+    const { realRoot } = symlinkedRepo()
+    expect(currentDirectory({ pwd: '.', cwd: realRoot })).toBe(realRoot)
   })
 })
 
@@ -46,5 +51,19 @@ describe('rootForms', () => {
     const forms = rootForms(tmp, fs.realpathSync(tmp))
     expect(forms).toContain(fs.realpathSync(tmp))
     expect(forms).toContain(path.resolve(tmp))
+  })
+})
+
+describe('relativeInside', () => {
+  it('is the path below the root, empty for the root itself, null outside it', () => {
+    expect(relativeInside('/code/cli', '/code/cli/src/a.ts', 'linux')).toBe('src/a.ts')
+    expect(relativeInside('/code/cli', '/code/cli', 'linux')).toBe('')
+    expect(relativeInside('/code/cli', '/code/cli-old/a.ts', 'linux')).toBeNull()
+    expect(relativeInside('/code/cli', '/elsewhere', 'linux')).toBeNull()
+  })
+
+  it('reads Windows paths by their own rules: separators and case make no difference', () => {
+    expect(relativeInside('C:\\Code\\Cli', 'c:/code/cli/src/a.ts', 'win32')).toBe('src\\a.ts')
+    expect(relativeInside('C:\\Code\\Cli', 'D:\\Code\\Cli\\a.ts', 'win32')).toBeNull()
   })
 })

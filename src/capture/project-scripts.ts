@@ -2,6 +2,7 @@ import fs from 'fs'
 import path from 'path'
 import { packageScript } from '../normalize/project-scripts/package-scripts'
 import type { ScriptResolver } from '../normalize/project-scripts/resolve'
+import { isSamePath } from '../utils/path-key'
 
 // The disk side of resolving a command through the project's scripts (WOR-202). Bounded on purpose, since it runs inside
 // capture: it finds the nearest `package.json` the way npm does (this folder, then each folder above), stops at the edge of
@@ -41,7 +42,7 @@ function readUsableFile(file: string, stats: fs.Stats): string | null {
 export function readNearestPackageJson(cwd: string, home: string): string | null {
   let folder = path.resolve(cwd)
   for (let level = 0; level < MAX_LEVELS; level++) {
-    if (folder === home) return null
+    if (isSamePath(folder, home)) return null
     const file = path.join(folder, PACKAGE_JSON)
     const stats = lstatOrNull(file)
     if (stats !== null) return readUsableFile(file, stats)

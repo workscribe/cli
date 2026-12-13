@@ -175,3 +175,29 @@ describe('findLatestFileSave: what counts as a save (WOR-175)', () => {
     })
   })
 })
+
+describe('findLatestFileSave on Windows', () => {
+  it('finds a save stored with other separators or capitals', () => {
+    const db = database('C:\\Code\\Cli')
+    const save = insertEvent(db, '2026-10-28T10:00:00.000Z', { filePath: 'C:\\Code\\Cli\\README.md' })
+
+    expect(findLatestFileSave(db, 'c:/code/cli/readme.md', 'win32')).toEqual({
+      id: save,
+      capturedAt: '2026-10-28T10:00:00.000Z',
+    })
+  })
+
+  it('is not fooled by another file', () => {
+    const db = database('C:\\Code\\Cli')
+    insertEvent(db, '2026-10-28T10:00:00.000Z', { filePath: 'C:\\Code\\Cli\\README.md' })
+
+    expect(findLatestFileSave(db, 'c:/code/cli/other.md', 'win32')).toBeNull()
+  })
+
+  it('finds nothing by another spelling elsewhere, where paths are exact', () => {
+    const db = database()
+    insertEvent(db, '2026-10-28T10:00:00.000Z', { filePath: '/Code/Cli/README.md' })
+
+    expect(findLatestFileSave(db, '/code/cli/readme.md', 'linux')).toBeNull()
+  })
+})

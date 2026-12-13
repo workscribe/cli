@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
-import { isExcluded, toExcludedPath } from '../../src/capture/excluded-paths'
+import { isExcluded, isSameExcludedPath, toExcludedPath } from '../../src/capture/excluded-paths'
 
 const HOME = '/Users/dev'
 const EXCLUDED = ['/Users/dev/work/client']
@@ -175,5 +175,54 @@ describe('toExcludedPath', () => {
     expect(toExcludedPath('~/work/client', { baseDirectory: '/tmp', homeDirectory: HOME })).toBe(
       '/Users/dev/work/client'
     )
+  })
+})
+
+describe('isExcluded with Windows paths', () => {
+  const WINDOWS_HOME = 'C:\\Users\\dev'
+  const entries = ['C:\\Work\\Client']
+  // No file system: nothing here exists, so each path is its own spelling
+  const rules = { platform: 'win32' as const, canonical: (target: string) => target }
+  const excludedOnWindows = (location: Parameters<typeof isExcluded>[0], list: unknown = entries) =>
+    isExcluded(location, list, WINDOWS_HOME, rules)
+
+  it('excludes the folder in any drive-letter case or separator', () => {
+    expect(excludedOnWindows({ cwd: 'c:/work/client/src' })).toBe(true)
+    expect(excludedOnWindows({ cwd: 'C:\\WORK\\CLIENT' })).toBe(true)
+    expect(excludedOnWindows({ cwd: 'C:\\Work\\Client-old' })).toBe(false)
+    expect(excludedOnWindows({ cwd: 'D:\\Work\\Client' })).toBe(false)
+  })
+
+  it('excludes an edited file and a path a command names', () => {
+    expect(excludedOnWindows({ cwd: 'C:\\Work', file: 'c:/work/client/app.ts' })).toBe(true)
+    expect(excludedOnWindows({ cwd: 'C:\\Work', command: 'type C:\\Work\\Client\\secret.txt' })).toBe(true)
+    expect(excludedOnWindows({ cwd: 'C:\\Work', command: 'type C:\\Work\\Other\\a.txt' })).toBe(false)
+  })
+
+  it('reads an entry written with forward slashes, or under ~\\', () => {
+    expect(excludedOnWindows({ cwd: 'C:\\Work\\Client\\src' }, ['c:/work/client'])).toBe(true)
+    expect(excludedOnWindows({ cwd: 'C:\\Users\\dev\\notes' }, ['~\\notes'])).toBe(true)
+    expect(excludedOnWindows({ cwd: 'C:\\Users\\dev\\notes' }, ['~/notes'])).toBe(true)
+  })
+
+  it('does not count a relative name as a path', () => {
+    expect(excludedOnWindows({ cwd: 'C:\\Work', command: 'cd Client' })).toBe(false)
+  })
+})
+
+describe('isSameExcludedPath', () => {
+  const rules = { baseDirectory: 'C:\\Work', platform: 'win32' as const, canonical: (target: string) => target }
+
+  it('is true for one folder written two ways on Windows, and false for two folders', () => {
+    expect(isSameExcludedPath('C:\\Work\\Client', 'c:/work/client/', rules)).toBe(true)
+    expect(isSameExcludedPath('Client', 'C:\\WORK\\client', rules)).toBe(true)
+    expect(isSameExcludedPath('Client', 'Client-old', rules)).toBe(false)
+  })
+
+  it('keeps POSIX case sensitive', () => {
+    const posix = { baseDirectory: '/w', platform: 'linux' as const, canonical: (target: string) => target }
+
+    expect(isSameExcludedPath('client', '/w/client/', posix)).toBe(true)
+    expect(isSameExcludedPath('client', '/w/Client', posix)).toBe(false)
   })
 })

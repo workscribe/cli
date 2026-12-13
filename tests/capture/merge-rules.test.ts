@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest'
+import { isInsideFolder } from '../../src/utils/path-key'
 import {
   canMergeAcrossSources,
   isImportedHookPair,
-  isInsideFolder,
   isSameCommand,
   isWithin,
   mergedExitCode,

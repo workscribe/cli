@@ -33,11 +33,6 @@ export function isWithin(first: string, second: string, windowMs: number): boole
   return Math.abs(Date.parse(first) - Date.parse(second)) < windowMs
 }
 
-/** Whether `folder` is `parent` or lies inside it. The agent reports the workspace; the shell is where it `cd`'d. */
-export function isInsideFolder(folder: string, parent: string): boolean {
-  return folder === parent || folder.startsWith(parent.endsWith('/') ? parent : `${parent}/`)
-}
-
 /** The same command, however its whitespace fell (a shell row starts with a space). Both sides are already redacted. */
 export function isSameCommand(first: string, second: string): boolean {
   return normalizeForFilter(first) === normalizeForFilter(second)

@@ -19,7 +19,8 @@ import type { GitCommit } from './git-commits'
 import type { DayBlock, DayThread } from '../db/day-threads'
 import { minutesBetween } from '../sessions/grouper'
 import { toActiveMinutes } from '../sessions/blocks'
-import { isInsideFolder } from '../capture/merge-rules'
+import { isFilesystemRoot, isInsideFolder, isSamePath, lookupByPath } from '../utils/path-key'
+import { relativeInside } from '../utils/working-directory'
 import { UNKNOWN_LOCATION } from './heading'
 import { payloadLabelFields, projectLabelFields } from './project-label'
 
@@ -198,9 +199,11 @@ export function threadRepoCwd({ events, projectPaths = [] }: ThreadFolders): str
 }
 
 function homeRelative(directory: string, homeDir: string): string {
-  if (directory === homeDir) return '~'
-  if (directory.startsWith(homeDir + path.sep)) return `~${directory.slice(homeDir.length)}`
-  return directory
+  if (isSamePath(directory, homeDir)) return '~'
+  // A home that is a root (`HOME=/` in a container) holds nothing in particular: every path would read as `~…`
+  if (isFilesystemRoot(homeDir)) return directory
+  const relative = relativeInside(homeDir, directory)
+  return relative ? `~${path.sep}${relative}` : directory
 }
 
 /**
@@ -212,7 +215,7 @@ export function sessionLocation(work: WorkEvents, context: LocationContext = DEF
   if (work.repoName) return work.repoName
   const cwd = mostFrequentCwd(work)
   if (!cwd) return null
-  return context.projects[cwd] ?? homeRelative(cwd, context.homeDir)
+  return lookupByPath(context.projects, cwd) ?? homeRelative(cwd, context.homeDir)
 }
 
 export interface SessionPayloadOptions {
@@ -290,8 +293,8 @@ const HOME_FOLDER_LABEL = '~/'
 
 /** A folder as a story names it: its own name, or `~/` for the home folder. */
 function folderLabel(folder: string, homeDir: string): string {
-  if (folder === homeDir) return HOME_FOLDER_LABEL
-  if (folder === path.parse(folder).root) return folder
+  if (isSamePath(folder, homeDir)) return HOME_FOLDER_LABEL
+  if (isFilesystemRoot(folder)) return folder
   return `${path.basename(folder)}/`
 }
 

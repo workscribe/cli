@@ -5,6 +5,7 @@ import { formatRepoName, parseOwnerAndRepo, type RemoteRepo } from './repo-name'
 import { projectIdentity, withoutCredentials, type ProjectIdentity } from './project-identity'
 import { gitOutput } from './git-run'
 import { branchFromHead } from './git-head'
+import { lookupByPath } from '../utils/path-key'
 
 /** Everything known about the repo at a path — `root` and `remote` let `context` find the other name form too. */
 export interface RepoContext {
@@ -137,7 +138,7 @@ export function getRepoContext(cwd: string, config: RepoNamingConfig): RepoConte
   const remoteUrl = remoteUrlOf(root)
   const naming = nameRepo({
     root,
-    nameOverride: config.projects?.[cwd] ?? null,
+    nameOverride: lookupByPath(config.projects, cwd) ?? null,
     remoteUrl,
     qualifyRepoName: config.git.qualifyRepoName,
   })

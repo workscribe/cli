@@ -4,6 +4,7 @@ import type { AgentSessionInfo } from '../db/agent-sessions'
 import { buildFileDetails, displayPath, savesOf, type FileDetails, type FileMatcher } from '../summary/file-details'
 import { getFileCommits } from '../summary/git-commits'
 import { resolvedPath } from '../utils/working-directory'
+import { isSamePath } from '../utils/path-key'
 
 // The VS Code extension gives up on `context --file` after 5 s and then shows nothing, so the whole command has to
 // answer well within that: about 1 s waiting for another process's lock, at most 2 s of git
@@ -24,7 +25,7 @@ export interface FileSpan {
 /** The stored path is this file: the same path, or another path to the same file on disk (through a symlink). */
 function sameFileAs(filePath: string): FileMatcher {
   const fileOnDisk = resolvedPath(filePath)
-  return (storedPath) => storedPath === filePath || resolvedPath(storedPath) === fileOnDisk
+  return (storedPath) => isSamePath(storedPath, filePath) || isSamePath(resolvedPath(storedPath), fileOnDisk)
 }
 
 export function getFileDetails(
