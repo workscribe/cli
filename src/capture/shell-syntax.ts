@@ -296,6 +296,15 @@ export function maskLiteralText(text: string, dialect: ShellDialect = DEFAULT_DI
   return masked.join('')
 }
 
+// A group `( … )`, a block `{ … }` or an array `@( … )` outside quotes runs commands of its own, whatever the first word is:
+// `Get-Content (Remove-Item x -PassThru)`, `Write-Host (rm y)`. Only `$( … )` is let through here: it is checked by itself
+const POWERSHELL_GROUPING = /(?<!\$)\(|\{/
+
+/** Whether PowerShell text has a group, block or array outside quotes that may run something. */
+export function containsPowerShellGrouping(text: string): boolean {
+  return POWERSHELL_GROUPING.test(maskQuotedText(text, POWERSHELL_DIALECT))
+}
+
 export function startsWithWord(step: string, word: string): boolean {
   return step === word || step.startsWith(`${word} `) || step.startsWith(`${word}\t`)
 }

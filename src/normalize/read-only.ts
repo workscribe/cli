@@ -3,6 +3,7 @@
 import { commandSteps, isGlueStep, simpleCommandOf, substitutionCommands } from '../capture/command-steps'
 import {
   containsCommandSubstitution,
+  containsPowerShellGrouping,
   maskLiteralText,
   maskQuotedText,
   shellWords,
@@ -32,6 +33,9 @@ const SED_UNSAFE_SHORT_OPTION = /[iIf]/
 // `>`, `>>`, `2>`, `&>`, `>|`, and what they write to. `2>&1` and `/dev/null` keep nothing
 const OUTPUT_REDIRECTION = /(?:&>>?|\d*>>?\|?)\s*(&?[^\s;|&()]*)/g
 const HARMLESS_TARGET = /^(?:&\d+|\/dev\/null)$/
+// What PowerShell throws output away to: `$null` anywhere, and `NUL` (a device) only on Windows, where it is one
+const POWERSHELL_NULL_TARGET = /^\$null$/i
+const WINDOWS_NULL_DEVICE = /^nul$/i
 const PROCESS_SUBSTITUTION = /[<>]\(/
 
 function hasNoOption(args: string[], options: string[]): boolean {
@@ -130,60 +134,111 @@ const PIPE_FILTERS: Record<string, ArgumentCheck> = {
   jq: ALWAYS_READS,
 }
 
-function isGitRead(command: string): boolean {
-  const invocation = parseGitInvocation(command)
+// PowerShell's readers: the cmdlets, their aliases, and `findstr`. Names are lower-case: PowerShell ignores case
+const POWERSHELL_READER_CMDLETS = [
+  'get-content',
+  'get-childitem',
+  'get-item',
+  'select-string',
+  'test-path',
+  'resolve-path',
+  'get-location',
+  'get-date',
+]
+const POWERSHELL_READER_ALIASES = ['gc', 'type', 'gci', 'dir', 'gi', 'sls', 'gl', 'pwd']
+const POWERSHELL_READER_NAMES = [...POWERSHELL_READER_CMDLETS, ...POWERSHELL_READER_ALIASES, 'findstr']
+// Windows developers have `grep`, `head` and `cat` from Git for Windows next to the cmdlets, so PowerShell reads the
+// POSIX lists too, with the same argument checks (`find -delete`, `sort -o`, `sed -i` are still writes)
+const POWERSHELL_READERS: Record<string, ArgumentCheck> = {
+  ...READERS,
+  ...Object.fromEntries(POWERSHELL_READER_NAMES.map((name) => [name, ALWAYS_READS])),
+}
+// The POSIX filters, and the cmdlets that only reshape the text piped into them (`Select-String` is a reader, so it can
+// start or follow a pipe already). `Where-Object` and `ForEach-Object` take a script block, so they are no filter
+const POWERSHELL_PIPE_FILTERS: Record<string, ArgumentCheck> = {
+  ...PIPE_FILTERS,
+  'select-object': ALWAYS_READS,
+  'sort-object': ALWAYS_READS,
+  'measure-object': ALWAYS_READS,
+}
+
+function isGitRead(command: string, dialect: ShellDialect): boolean {
+  const invocation = parseGitInvocation(command, dialect)
   if (!invocation?.subcommand) return false
   const args = invocation.args.map(({ word }) => word)
   if (invocation.subcommand === 'branch') return args.length === 0
   return GIT_READS.has(invocation.subcommand) && hasNoOption(args, GIT_UNSAFE_OPTIONS)
 }
 
-function isReadingStage(stage: string, checks: Record<string, ArgumentCheck>): boolean {
-  const command = simpleCommandOf(stage)
-  const [name, ...args] = shellWords(command).map(({ word }) => word)
-  if (name === 'git') return isGitRead(command)
-  return Object.hasOwn(checks, name ?? '') && checks[name](args)
+function isReadingStage(stage: string, checks: Record<string, ArgumentCheck>, dialect: ShellDialect): boolean {
+  const command = simpleCommandOf(stage, dialect)
+  const [typedName, ...args] = shellWords(command, dialect).map(({ word }) => word)
+  const name = isPowerShell(dialect) ? typedName?.toLowerCase() : typedName
+  if (name === 'git') return isGitRead(command, dialect)
+  return Object.hasOwn(checks, name ?? '') && checks[name ?? ''](args)
+}
+
+/** How many substitutions the step opens: `$(`, and in a POSIX shell a pair of backticks too. */
+function substitutionOpeners(literalMasked: string, dialect: ShellDialect): number {
+  const parenthesized = literalMasked.split('$(').length - 1
+  return isPowerShell(dialect) ? parenthesized : parenthesized + Math.ceil((literalMasked.split('`').length - 1) / 2)
 }
 
 /** Whether every substitution in the step reads. One the parser can't account for (nested, say) counts as not reading. */
-function substitutionsOnlyRead(step: string): boolean {
-  if (!containsCommandSubstitution(step)) return true
-  if (PROCESS_SUBSTITUTION.test(maskQuotedText(step))) return false
-  const literalMasked = maskLiteralText(step)
-  const commands = substitutionCommands(literalMasked)
-  const openers = literalMasked.split('$(').length - 1 + Math.ceil((literalMasked.split('`').length - 1) / 2)
-  return commands.length === openers && commands.every((command) => isReadOnlyCommand(command))
-}
-
-function isReadOnlyStep(step: string): boolean {
-  if (!substitutionsOnlyRead(step)) return false
-  const [firstStage = '', ...laterStages] = splitOutsideQuotes(step, PIPE_SEPARATORS)
+function substitutionsOnlyRead(step: string, dialect: ShellDialect, platform: NodeJS.Platform): boolean {
+  if (!containsCommandSubstitution(step, dialect)) return true
+  if (PROCESS_SUBSTITUTION.test(maskQuotedText(step, dialect))) return false
+  const literalMasked = maskLiteralText(step, dialect)
+  const commands = substitutionCommands(literalMasked, dialect)
   return (
-    isReadingStage(firstStage, READERS) &&
-    laterStages.every((stage) => isReadingStage(stage, { ...READERS, ...PIPE_FILTERS }))
+    commands.length === substitutionOpeners(literalMasked, dialect) &&
+    commands.every((command) => isReadOnlyCommand(command, dialect, platform))
   )
 }
 
-function writesToFile(step: string): boolean {
-  return [...maskQuotedText(step).matchAll(OUTPUT_REDIRECTION)].some(([, target]) => !HARMLESS_TARGET.test(target))
+function isReadOnlyStep(step: string, dialect: ShellDialect, platform: NodeJS.Platform): boolean {
+  if (isPowerShell(dialect) && containsPowerShellGrouping(step)) return false
+  if (!substitutionsOnlyRead(step, dialect, platform)) return false
+  const readers = isPowerShell(dialect) ? POWERSHELL_READERS : READERS
+  const filters = isPowerShell(dialect) ? POWERSHELL_PIPE_FILTERS : PIPE_FILTERS
+  const [firstStage = '', ...laterStages] = splitOutsideQuotes(step, PIPE_SEPARATORS, dialect)
+  return (
+    isReadingStage(firstStage, readers, dialect) &&
+    laterStages.every((stage) => isReadingStage(stage, { ...readers, ...filters }, dialect))
+  )
+}
+
+function isHarmlessTarget(target: string, dialect: ShellDialect, platform: NodeJS.Platform): boolean {
+  if (HARMLESS_TARGET.test(target)) return true
+  if (!isPowerShell(dialect)) return false
+  return POWERSHELL_NULL_TARGET.test(target) || (platform === 'win32' && WINDOWS_NULL_DEVICE.test(target))
+}
+
+function writesToFile(step: string, dialect: ShellDialect, platform: NodeJS.Platform): boolean {
+  return [...maskQuotedText(step, dialect).matchAll(OUTPUT_REDIRECTION)].some(
+    ([, target]) => !isHarmlessTarget(target, dialect, platform)
+  )
 }
 
 /** Whether a whole captured command only reads: it runs something, and everything it runs is on the list. */
-export function isReadOnlyCommand(command: string, dialect: ShellDialect = DEFAULT_DIALECT): boolean {
-  // The list below is POSIX commands read by POSIX rules; until PowerShell has one (WOR-232), nothing PowerShell ran is
-  // known to only read
-  if (isPowerShell(dialect)) return false
-  const steps = commandSteps(command)
-  if (steps.some(writesToFile)) return false
-  const workSteps = steps.filter((step) => !isGlueStep(step))
-  return workSteps.length > 0 && workSteps.every(isReadOnlyStep)
+export function isReadOnlyCommand(
+  command: string,
+  dialect: ShellDialect = DEFAULT_DIALECT,
+  platform: NodeJS.Platform = process.platform
+): boolean {
+  const steps = commandSteps(command, dialect)
+  if (steps.some((step) => writesToFile(step, dialect, platform))) return false
+  const workSteps = steps.filter((step) => !isGlueStep(step, dialect))
+  return workSteps.length > 0 && workSteps.every((step) => isReadOnlyStep(step, dialect, platform))
 }
 
 /** What's stored for a read-only command, from the first step that does anything. */
-export function readOnlyMetadata(command: string): Record<string, unknown> {
-  const firstWorkStep = commandSteps(command).find((step) => !isGlueStep(step)) ?? ''
-  const [firstStage = ''] = splitOutsideQuotes(firstWorkStep, PIPE_SEPARATORS)
-  const simple = simpleCommandOf(firstStage)
-  const invocation = parseGitInvocation(simple)
-  return invocation ? { subcommand: invocation.subcommand } : { tool: shellWords(simple)[0]?.word ?? null }
+export function readOnlyMetadata(command: string, dialect: ShellDialect = DEFAULT_DIALECT): Record<string, unknown> {
+  const firstWorkStep = commandSteps(command, dialect).find((step) => !isGlueStep(step, dialect)) ?? ''
+  const [firstStage = ''] = splitOutsideQuotes(firstWorkStep, PIPE_SEPARATORS, dialect)
+  const simple = simpleCommandOf(firstStage, dialect)
+  const invocation = parseGitInvocation(simple, dialect)
+  if (invocation) return { subcommand: invocation.subcommand }
+  const tool = shellWords(simple, dialect)[0]?.word ?? null
+  return { tool: isPowerShell(dialect) ? (tool?.toLowerCase() ?? null) : tool }
 }

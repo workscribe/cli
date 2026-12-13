@@ -13,6 +13,7 @@ import type { Rule, RuleContext } from './rule'
 import { isReadOnlyCommand, READ_ONLY_CATEGORY, readOnlyMetadata } from './read-only'
 import { SCRIPT_SHELLS, stdinScriptInterpreters } from './stdin-scripts'
 import { DEFAULT_DIALECT, isPowerShell, type ShellDialect } from '../capture/shell-dialect'
+import { withoutExecutableSuffix } from '../capture/command-steps'
 
 export interface NormalizedEvent {
   category: string
@@ -48,7 +49,9 @@ const nxRule: Rule = {
 // `^git\s+` would take `git log`
 const readOnlyRule: Rule = {
   match(_cmd, { raw, dialect }) {
-    return isReadOnlyCommand(raw, dialect) ? { category: READ_ONLY_CATEGORY, metadata: readOnlyMetadata(raw) } : null
+    return isReadOnlyCommand(raw, dialect)
+      ? { category: READ_ONLY_CATEGORY, metadata: readOnlyMetadata(raw, dialect) }
+      : null
   },
 }
 
@@ -68,6 +71,20 @@ function genericRule(rule: Rule): Rule {
     match(command, context) {
       const result = rule.match(command, context)
       return result === null ? null : { ...result, generic: true }
+    },
+  }
+}
+
+// The cmdlets that change files, and their aliases and the old Windows tools. `(?![\w-])` and not `\b`: `copy-tool` is
+// not `copy`. The cmdlets' names are unambiguous; the aliases are ordinary words in a POSIX shell
+const POWERSHELL_FILE_CMDLETS = /^(Remove-Item|Move-Item|Copy-Item|New-Item|Rename-Item)(?![\w-])/i
+const POWERSHELL_FILE_ALIASES = /^(ri|del|erase|rd|mi|move|copy|cpi|md|ni|ren|rni|xcopy|robocopy|icacls)(?![\w-])/i
+
+/** A rule that applies only to a PowerShell command: the words it matches mean something else in a POSIX shell. */
+function inPowerShell(rule: Rule): Rule {
+  return {
+    match(command, context) {
+      return isPowerShell(context.dialect ?? DEFAULT_DIALECT) ? rule.match(command, context) : null
     },
   }
 }
@@ -297,6 +314,8 @@ const BASE_RULES: Rule[] = [
 
   // ─── Scripts ──────────────────────────────────────────────────────────────
   makeRule(/^(bash|sh|zsh|fish)\s+\S+/, 'running', (match) => ({ shell: match[1] })),
+  // A PowerShell script or command run from PowerShell; a POSIX shell may have a `pwsh` too, so only its own dialect
+  inPowerShell(makeRule(/^(pwsh|powershell)\s+\S+/i, 'running', (match) => ({ shell: match[1].toLowerCase() }))),
   makeRule(/^node\s+\S+\.(?:js|mjs|cjs)\b/, 'running', () => ({ runtime: 'node' })),
   // Any other `node …` (`node --version`, a bare `node`): `node -e` is a read, which the read-only rule decides first
   makeRule(/^node(?![\w-])/, 'running', () => ({ runtime: 'node' })),
@@ -327,6 +346,10 @@ const BASE_RULES: Rule[] = [
   makeRule(/^(rm|rmdir)\b/, 'files', (match) => ({ tool: match[1] })),
   makeRule(/^(mkdir|touch|ln)\b/, 'files', (match) => ({ tool: match[1] })),
   makeRule(/^(chmod|chown|chgrp)\b/, 'files', (match) => ({ tool: match[1] })),
+  // PowerShell: the cmdlets' names are unambiguous, so any dialect; the aliases and the old Windows tools (`del`, `copy`,
+  // `move`, `md`, `ren`…) are ordinary words elsewhere
+  makeRule(POWERSHELL_FILE_CMDLETS, 'files', (match) => ({ tool: match[1].toLowerCase() })),
+  inPowerShell(makeRule(POWERSHELL_FILE_ALIASES, 'files', (match) => ({ tool: match[1].toLowerCase() }))),
 
   // ─── Environment ──────────────────────────────────────────────────────────
   makeRule(/^export\s+\w+=/, 'files', (_m, cmd) => {
@@ -334,6 +357,7 @@ const BASE_RULES: Rule[] = [
     return { variable: varName }
   }),
   makeRule(/^source\s+/, 'files', () => ({})),
+  inPowerShell(makeRule(/^\$env:(\w+)\s*=/i, 'files', (match) => ({ variable: match[1] }))),
 ]
 
 function aiToolRules(): Rule[] {
@@ -359,9 +383,8 @@ function getRules(): Rule[] {
 function matchRules(command: string, context: RuleContext): NormalizedEvent {
   // git's own options (`-C <dir>`, `-c k=v`, `--work-tree=…`) are dropped, so the rules see `git <subcommand> …`, and so
   // are npx's boolean flags, so they see `npx <tool> …`
-  const flattened = withoutNpxBooleanFlags(
-    withoutGitGlobalOptions(command.trim(), context.dialect).replace(/\s+/g, ' ')
-  )
+  const typedName = withoutExecutableSuffix(command.trim(), context.dialect)
+  const flattened = withoutNpxBooleanFlags(withoutGitGlobalOptions(typedName, context.dialect).replace(/\s+/g, ' '))
   for (const rule of getRules()) {
     const result = rule.match(flattened, context)
     if (result) return result

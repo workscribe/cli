@@ -150,3 +150,21 @@ describe('getCommitsDuring — how git is asked', () => {
     expect(getCommitsDuring(sessionWindow, '/my/project')).toEqual([])
   })
 })
+
+describe('git output with Windows line endings from the reflog', () => {
+  it('has no carriage return left on a commit made during a session', () => {
+    mockSpawnSync.mockReturnValue({ status: 0, stderr: '', stdout: 'during\r\nearlier\r\n' })
+
+    expect(
+      getCommitsDuring({ start: new Date('2026-10-25T09:00:00Z'), end: new Date('2026-10-25T10:00:00Z') }, '/p')
+    ).toEqual(['during', 'earlier'])
+  })
+})
+
+describe('git output with Windows line endings', () => {
+  it('has no carriage return left on a commit subject', () => {
+    mockExecFileSync.mockReturnValue('feat: add OAuth2\r\nfix: token expiry\r\n')
+
+    expect(getCommitsSince('abc123', '/some/path')).toEqual(['feat: add OAuth2', 'fix: token expiry'])
+  })
+})

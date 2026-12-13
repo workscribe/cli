@@ -63,7 +63,9 @@ const LONG_FLAG_VALUE_START = String.raw`(?:=|\s+(?!--))`
 // `sort --key=2,3` and `--key certs/server.key` name a field and a file, not a secret
 const MAX_SORT_FIELD_DIGITS = 2
 const SORT_FIELD = String.raw`\d{1,${MAX_SORT_FIELD_DIGITS}}`
-const NOT_A_KEY = String.raw`(?:${SORT_FIELD}(?:[.,]${SORT_FIELD})*|[\w./~-]*\.(?:key|pem|crt|p12|pfx|der)|[\w./~-]*\/id_\w+)(?=\s|$)`
+// A path may be a Windows one: `C:\Users\dev\.ssh\id_rsa`
+const PATH_CHARACTERS = String.raw`[\w./~:\\-]*`
+const NOT_A_KEY = String.raw`(?:${SORT_FIELD}(?:[.,]${SORT_FIELD})*|${PATH_CHARACTERS}\.(?:key|pem|crt|p12|pfx|der)|${PATH_CHARACTERS}[\\/]id_\w+)(?=\s|$)`
 // A branch, not a key: lowercase words, none of them long. A real key has a long run or mixed case
 const MAX_SLUG_WORD_LENGTH = 15
 const MAX_SLUG_WORDS_AFTER_FIRST = 8

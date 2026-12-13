@@ -2,6 +2,7 @@
 // the subcommand — so the rules see the subcommand. Pure: no file system or git calls.
 import { type ShellWord, shellWords } from '../capture/shell-syntax'
 import { DEFAULT_DIALECT, type ShellDialect } from '../capture/shell-dialect'
+import { withoutExecutableSuffix } from '../capture/command-steps'
 
 export interface GitInvocation {
   /** `-C` directories, in order — each relative to the previous one */
@@ -30,7 +31,8 @@ const OPTIONS_WITH_VALUE = new Set([
 /** Reads `git [global options] <subcommand> …`, or null if the text isn't a git command. */
 export function parseGitInvocation(command: string, dialect: ShellDialect = DEFAULT_DIALECT): GitInvocation | null {
   const words = shellWords(command.trim(), dialect)
-  if (words[0]?.word !== 'git') return null
+  // The rules hand this the step as typed, so a PowerShell `git.exe` is `git` here as it is for `simpleCommandOf`
+  if (withoutExecutableSuffix(words[0]?.word ?? '', dialect) !== 'git') return null
 
   const invocation: GitInvocation = {
     directories: [],
