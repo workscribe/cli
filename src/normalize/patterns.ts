@@ -12,6 +12,7 @@ import { dependencyRule, makeRule } from './rule'
 import type { Rule, RuleContext } from './rule'
 import { isReadOnlyCommand, READ_ONLY_CATEGORY, readOnlyMetadata } from './read-only'
 import { SCRIPT_SHELLS, stdinScriptInterpreters } from './stdin-scripts'
+import { DEFAULT_DIALECT, isPowerShell, type ShellDialect } from '../capture/shell-dialect'
 
 export interface NormalizedEvent {
   category: string
@@ -46,8 +47,8 @@ const nxRule: Rule = {
 // Reads the step as written, because pipes and redirections decide whether a command only reads. First in the list, or
 // `^git\s+` would take `git log`
 const readOnlyRule: Rule = {
-  match(_cmd, { raw }) {
-    return isReadOnlyCommand(raw) ? { category: READ_ONLY_CATEGORY, metadata: readOnlyMetadata(raw) } : null
+  match(_cmd, { raw, dialect }) {
+    return isReadOnlyCommand(raw, dialect) ? { category: READ_ONLY_CATEGORY, metadata: readOnlyMetadata(raw) } : null
   },
 }
 
@@ -55,8 +56,8 @@ const readOnlyRule: Rule = {
 // nothing shows that it only reads (WOR-215). Reads the step as written, for the pipe. A shell (`bash -s`) keeps the
 // rule below, which files it by its own name.
 const stdinScriptRule: Rule = {
-  match(_cmd, { raw }) {
-    const runtime = stdinScriptInterpreters(raw).find((name) => !SCRIPT_SHELLS.has(name))
+  match(_cmd, { raw, dialect }) {
+    const runtime = stdinScriptInterpreters(raw, dialect).find((name) => !SCRIPT_SHELLS.has(name))
     return runtime === undefined ? null : { category: 'running', metadata: { runtime, source: 'stdin' } }
   },
 }
@@ -76,9 +77,9 @@ const BASE_RULES: Rule[] = [
   stdinScriptRule,
 
   // ─── Git operations ───────────────────────────────────────────────────────
-  makeRule(/^git\s+commit\b/, 'shipping', (_m, _cmd, { raw, original }) => {
+  makeRule(/^git\s+commit\b/, 'shipping', (_m, _cmd, { raw, original, dialect }) => {
     // Read from the step as written, so quoting and multi-line heredoc messages survive (see git-invocation.ts)
-    const commitMessage = commitMessageOf(raw, original)
+    const commitMessage = commitMessageOf(raw, original, dialect)
     const message = commitMessage?.subject ?? null
     return commitMessage?.messageFile ? { message, messageFile: commitMessage.messageFile } : { message }
   }),
@@ -358,7 +359,9 @@ function getRules(): Rule[] {
 function matchRules(command: string, context: RuleContext): NormalizedEvent {
   // git's own options (`-C <dir>`, `-c k=v`, `--work-tree=…`) are dropped, so the rules see `git <subcommand> …`, and so
   // are npx's boolean flags, so they see `npx <tool> …`
-  const flattened = withoutNpxBooleanFlags(withoutGitGlobalOptions(command.trim()).replace(/\s+/g, ' '))
+  const flattened = withoutNpxBooleanFlags(
+    withoutGitGlobalOptions(command.trim(), context.dialect).replace(/\s+/g, ' ')
+  )
   for (const rule of getRules()) {
     const result = rule.match(flattened, context)
     if (result) return result
@@ -373,6 +376,7 @@ function matchRules(command: string, context: RuleContext): NormalizedEvent {
 export function normalizeCommand(command: string, options: NormalizeOptions = {}): NormalizedEvent {
   const { generic: _generic, ...event } = classifyWith(command, {
     resolver: options.resolver,
+    dialect: options.dialect,
     state: INITIAL_RESOLUTION,
   })
   return event
@@ -385,6 +389,11 @@ export interface NormalizeOptions {
    * stored command.
    */
   resolver?: ScriptResolver
+  /**
+   * The shell that wrote the command: POSIX unless said otherwise. A PowerShell command is split by its own rules and,
+   * until it has readers of its own (WOR-232), is never read-only and has no commit message read from it.
+   */
+  dialect?: ShellDialect
 }
 
 /**
@@ -401,22 +410,30 @@ function matchScriptStep(simple: string, context: RuleContext): NormalizedEvent 
 
 interface ClassifyOptions {
   resolver?: ScriptResolver
+  dialect?: ShellDialect
   state: ResolutionState
   /** The command is the body of a package script, whose steps may name tools the way `node_modules/.bin` does */
   isScriptBody?: boolean
 }
 
-function classifyWith(command: string, { resolver, state, isScriptBody = false }: ClassifyOptions): NormalizedEvent {
+function classifyWith(
+  command: string,
+  { resolver, dialect = DEFAULT_DIALECT, state, isScriptBody = false }: ClassifyOptions
+): NormalizedEvent {
   // A command that changes folder first may not have run where the hook says, so no project file is read for it
-  const activeResolver = resolver !== undefined && !movesDirectory(command) ? resolver : undefined
+  // A package script is looked up the way POSIX shells run it; a PowerShell command reads no project file
+  const activeResolver =
+    resolver !== undefined && !isPowerShell(dialect) && !movesDirectory(command) ? resolver : undefined
   const refine = activeResolver
     ? (event: NormalizedEvent, simpleCommand: string) =>
         refineStep(event, simpleCommand, {
           resolver: activeResolver,
+          dialect,
           state,
-          classifyBody: (body, nextState) => classifyWith(body, { resolver, state: nextState, isScriptBody: true }),
+          classifyBody: (body, nextState) =>
+            classifyWith(body, { resolver, dialect, state: nextState, isScriptBody: true }),
         })
     : undefined
   const match = isScriptBody ? matchScriptStep : matchRules
-  return classifyCompound(command, (simple, raw) => match(simple, { raw, original: command }), refine)
+  return classifyCompound(command, (simple, raw) => match(simple, { raw, original: command, dialect }), refine, dialect)
 }

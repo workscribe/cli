@@ -11,7 +11,10 @@ import {
   startsWithWord,
   stripComments,
 } from './shell-syntax'
+import { DEFAULT_DIALECT, isPowerShell, POWERSHELL_DIALECT, type ShellDialect } from './shell-dialect'
 
+// PowerShell splits on the same list (`&&` and `||` are PowerShell 7 pipeline chains); only its lone `&` differs, and
+// `separatorAt` in `shell-syntax.ts` decides that one by where it stands
 export const STEP_SEPARATORS = ['&&', '||', ';', '\n', '&']
 const PIPE_SEPARATORS = ['|']
 /** The longest a command is stored before it is cut at a step boundary. */
@@ -37,10 +40,13 @@ const TOOL_RUNNER = /^(?:(?:pnpm|yarn|npm)\s+exec|pnpm\s+dlx|bunx)\s+/
 const FIRST_SUBSTITUTION = /\$\(([^()]*)\)/
 // `$(…)` and backtick substitutions, for the commands inside them
 const SUBSTITUTIONS = /\$\(([^()]*)\)|`([^`]*)`/g
+// PowerShell has no backtick substitution: a backtick there escapes
+const POWERSHELL_SUBSTITUTIONS = /\$\(([^()]*)\)/g
 
 /** The commands a line's `$(…)`/backtick substitutions run — what the shell executes from heredoc text. */
-export function substitutionCommands(line: string): string[] {
-  return [...line.matchAll(SUBSTITUTIONS)]
+export function substitutionCommands(line: string, dialect: ShellDialect = DEFAULT_DIALECT): string[] {
+  const substitutions = isPowerShell(dialect) ? POWERSHELL_SUBSTITUTIONS : SUBSTITUTIONS
+  return [...line.matchAll(substitutions)]
     .map((match) => (match[1] ?? match[2] ?? '').trim())
     .filter((command) => command !== '')
 }
@@ -52,7 +58,12 @@ export function substitutionCommands(line: string): string[] {
  * other characters would otherwise be read as shell syntax). With `keepTerminators`, each heredoc's closing
  * line stays too, so the stored command still shows where it ended.
  */
-function removeHeredocBodies(command: string, { keepTerminators }: { keepTerminators: boolean }): string {
+function removeHeredocBodies(
+  command: string,
+  { keepTerminators }: { keepTerminators: boolean },
+  dialect: ShellDialect
+): string {
+  if (isPowerShell(dialect)) return removeHereStringBodies(command, { keepTerminators })
   const kept: string[] = []
   const pending: { terminator: string; runsSubstitutions: boolean }[] = []
   for (const line of command.split('\n')) {
@@ -78,9 +89,58 @@ function removeHeredocBodies(command: string, { keepTerminators }: { keepTermina
   return kept.join('\n')
 }
 
+// PowerShell's here-string opens with `@'` or `@"` at the end of a line, and closes with `'@` or `"@` at the start of one
+const HERE_STRING_OPENER = /@(['"])\s*$/
+
+interface HereStringOpener {
+  /** Where its `@` is in the line */
+  index: number
+  terminator: string
+  /** An expandable one (`@"`) runs the `$(…)` commands inside it */
+  runsSubstitutions: boolean
+}
+
+/** The here-string a line opens — `@'` or `@"` ending it, outside quotes and comments — or null. */
+function hereStringOpenerOf(line: string): HereStringOpener | null {
+  const match = HERE_STRING_OPENER.exec(line)
+  if (!match) return null
+  const comment = commentStart(line, POWERSHELL_DIALECT)
+  const isInComment = comment !== -1 && match.index > comment
+  if (isInComment || !isOutsideQuotes(line, match.index, POWERSHELL_DIALECT)) return null
+  return { index: match.index, terminator: `${match[1]}@`, runsSubstitutions: match[1] === '"' }
+}
+
+/**
+ * `removeHeredocBodies` for PowerShell: a here-string's body is text, and its lines would read as commands. An
+ * expandable one (`@"`) keeps the `$(…)` commands inside it, as an unquoted heredoc does. With `keepTerminators` the
+ * text is kept whole, so its quotes pair up (`@'` … `'@`). Without it the opener's line ends in `@''`, so its quote can't
+ * leave the rest of the command looking quoted, and what follows the closer (`'@ | python -`, `'@; git push`) goes back
+ * on that line, since it continues the statement the opener began.
+ */
+function removeHereStringBodies(command: string, { keepTerminators }: { keepTerminators: boolean }): string {
+  const kept: string[] = []
+  let pending: (HereStringOpener & { keptIndex: number }) | null = null
+  for (const line of command.split('\n')) {
+    if (pending) {
+      if (line.startsWith(pending.terminator)) {
+        if (keepTerminators) kept.push(line)
+        else kept[pending.keptIndex] += line.slice(pending.terminator.length)
+        pending = null
+      } else if (pending.runsSubstitutions && containsCommandSubstitution(line, POWERSHELL_DIALECT)) {
+        kept.push(...substitutionCommands(line, POWERSHELL_DIALECT))
+      }
+      continue
+    }
+    const opener = hereStringOpenerOf(line)
+    kept.push(opener && !keepTerminators ? `${line.slice(0, opener.index + 1)}''` : line)
+    if (opener) pending = { ...opener, keptIndex: kept.length - 1 }
+  }
+  return kept.join('\n')
+}
+
 /** The command with heredoc bodies and their terminators gone, for reading what it runs. */
-export function stripHeredocBodies(command: string): string {
-  return removeHeredocBodies(command, { keepTerminators: false })
+export function stripHeredocBodies(command: string, dialect: ShellDialect = DEFAULT_DIALECT): string {
+  return removeHeredocBodies(command, { keepTerminators: false }, dialect)
 }
 
 /**
@@ -89,10 +149,10 @@ export function stripHeredocBodies(command: string): string {
  * the limit — `gitMovesOf` reads whole steps. A first step longer than the limit is cut at the limit.
  * Read anything a command carries (a commit message) from the whole command first.
  */
-export function boundedCommand(redactedCommand: string): string {
-  const withoutBodies = removeHeredocBodies(redactedCommand, { keepTerminators: true })
+export function boundedCommand(redactedCommand: string, dialect: ShellDialect = DEFAULT_DIALECT): string {
+  const withoutBodies = removeHeredocBodies(redactedCommand, { keepTerminators: true }, dialect)
   if (withoutBodies.length <= MAX_STORED_COMMAND_LENGTH) return withoutBodies
-  const boundary = lastSeparatorAtOrBefore(withoutBodies, MAX_STORED_COMMAND_LENGTH, STEP_SEPARATORS)
+  const boundary = lastSeparatorAtOrBefore(withoutBodies, MAX_STORED_COMMAND_LENGTH, STEP_SEPARATORS, dialect)
   return withoutBodies.slice(0, boundary > 0 ? boundary : MAX_STORED_COMMAND_LENGTH).trimEnd()
 }
 
@@ -137,8 +197,8 @@ export function heredocBodies(command: string): HeredocBody[] {
 }
 
 /** The steps a shell runs: split on newlines, `&&`, `||`, `;` and a background `&`, outside quotes. */
-export function splitSteps(command: string): string[] {
-  return splitOutsideQuotes(command, STEP_SEPARATORS)
+export function splitSteps(command: string, dialect: ShellDialect = DEFAULT_DIALECT): string[] {
+  return splitOutsideQuotes(command, STEP_SEPARATORS, dialect)
 }
 
 function countOf(text: string, character: string): number {
@@ -171,19 +231,19 @@ function withoutLeadingAssignments(step: string): string {
 }
 
 /** `d=node_modules/x` does nothing on its own; `f=$(npm test)` still runs `npm test`, so it stays. */
-function isPlainAssignment(step: string): boolean {
-  return withoutLeadingAssignments(step) === '' && !containsCommandSubstitution(step)
+function isPlainAssignment(step: string, dialect: ShellDialect): boolean {
+  return withoutLeadingAssignments(step) === '' && !containsCommandSubstitution(step, dialect)
 }
 
 /** Loop headers and closing keywords do no work — but a header that runs a command (`for f in $(ls)`) does. */
-function isShellStructure(step: string): boolean {
+function isShellStructure(step: string, dialect: ShellDialect): boolean {
   if (STRUCTURE_KEYWORD.test(step)) return true
-  return STRUCTURE_HEADER.test(step) && !containsCommandSubstitution(step)
+  return STRUCTURE_HEADER.test(step) && !containsCommandSubstitution(step, dialect)
 }
 
 /** Removes redirections (`2>&1`, `> out.txt`) outside quotes — a `>` inside a commit message is kept. */
-function withoutRedirections(command: string): string {
-  const masked = maskQuotedText(command)
+function withoutRedirections(command: string, dialect: ShellDialect): string {
+  const masked = maskQuotedText(command, dialect)
   let result = ''
   let copiedUpTo = 0
   for (const match of masked.matchAll(REDIRECTION)) {
@@ -198,10 +258,10 @@ function withoutRedirections(command: string): string {
  * group brackets and wrapping keywords (`do`, `then`, `if`…) removed, and loop headers, closing keywords and
  * plain assignments dropped.
  */
-export function commandSteps(rawCommand: string): string[] {
-  return splitSteps(stripComments(stripHeredocBodies(rawCommand)))
+export function commandSteps(rawCommand: string, dialect: ShellDialect = DEFAULT_DIALECT): string[] {
+  return splitSteps(stripComments(stripHeredocBodies(rawCommand, dialect), dialect), dialect)
     .map((step) => withoutKeywordPrefixes(withoutGroupBrackets(step)))
-    .filter((step) => step !== '' && !isShellStructure(step) && !isPlainAssignment(step))
+    .filter((step) => step !== '' && !isShellStructure(step, dialect) && !isPlainAssignment(step, dialect))
 }
 
 /**
@@ -209,18 +269,20 @@ export function commandSteps(rawCommand: string): string[] {
  * after the first `|`, and redirections removed; `pnpm exec tsc` read as `npx tsc`. For an assignment or a
  * loop header that runs a command (`f=$(find . -name x)`, `for f in $(npm test)`), the command inside.
  */
-export function simpleCommandOf(step: string): string {
+export function simpleCommandOf(step: string, dialect: ShellDialect = DEFAULT_DIALECT): string {
   const command = withoutLeadingAssignments(step)
   if (command === '' || STRUCTURE_HEADER.test(command)) return step.match(FIRST_SUBSTITUTION)?.[1]?.trim() ?? ''
-  const [firstStage = ''] = splitOutsideQuotes(command, PIPE_SEPARATORS)
-  return withoutRedirections(firstStage).replace(/\s+/g, ' ').trim().replace(TOOL_RUNNER, 'npx ')
+  const [firstStage = ''] = splitOutsideQuotes(command, PIPE_SEPARATORS, dialect)
+  return withoutRedirections(firstStage, dialect).replace(/\s+/g, ' ').trim().replace(TOOL_RUNNER, 'npx ')
 }
 
 /**
  * Shell glue that does no work of its own — `cd`, `true`, `:`, or printing text — as long as it runs
  * nothing inside it and pipes nothing. Agents wrap commands in these (`… || true`, `; echo "exit=$?"`).
  */
-export function isGlueStep(step: string): boolean {
-  if (containsCommandSubstitution(step) || splitOutsideQuotes(step, PIPE_SEPARATORS).length > 1) return false
+export function isGlueStep(step: string, dialect: ShellDialect = DEFAULT_DIALECT): boolean {
+  if (containsCommandSubstitution(step, dialect) || splitOutsideQuotes(step, PIPE_SEPARATORS, dialect).length > 1) {
+    return false
+  }
   return GLUE_COMMANDS.some((command) => startsWithWord(step, command))
 }

@@ -2,6 +2,7 @@
 // Pure. `NormalizedEvent` is imported as a type only, so this module and `patterns.ts` have no runtime cycle.
 import type { NormalizedEvent } from './patterns'
 import { dependencyMetadata } from './dependency-metadata'
+import type { ShellDialect } from '../capture/shell-dialect'
 
 /** What a rule can read besides the one-line command it matched: the step as written, and the whole command. */
 export interface RuleContext {
@@ -9,6 +10,8 @@ export interface RuleContext {
   raw: string
   /** The whole captured command, where heredoc bodies (`-F - <<EOF`) still are */
   original: string
+  /** The shell that wrote it; POSIX when missing */
+  dialect?: ShellDialect
 }
 
 export interface Rule {

@@ -4,6 +4,7 @@ import { commandSteps, isGlueStep, simpleCommandOf } from '../capture/command-st
 import { DEFAULT_EXCLUDED_CATEGORIES } from '../summary/exclusions'
 import type { NormalizedEvent } from './patterns'
 import { READ_ONLY_CATEGORY } from './read-only'
+import { DEFAULT_DIALECT, type ShellDialect } from '../capture/shell-dialect'
 
 /** Matches a step: `command` is its simple form (one line, redirections gone), `raw` the step as written. */
 export type MatchCommand = (command: string, raw: string) => NormalizedEvent
@@ -58,21 +59,22 @@ function primaryStepEvent(stepEvents: NormalizedEvent[]): NormalizedEvent {
 export function classifyCompound(
   command: string,
   matchCommand: MatchCommand,
-  refineStep: RefineStep = (event) => event
+  refineStep: RefineStep = (event) => event,
+  dialect: ShellDialect = DEFAULT_DIALECT
 ): NormalizedEvent {
-  const workSteps = commandSteps(command).filter((step) => !isGlueStep(step))
+  const workSteps = commandSteps(command, dialect).filter((step) => !isGlueStep(step, dialect))
   // Matched as a whole (so heredoc text inside it is still there), but it's the one work step that ran. Refined only
   // when it is that one step: with several, each step is refined by itself below
   const matchedWhole = matchCommand(command, command)
   const wholeCommandEvent = {
-    ...(workSteps.length === 1 ? refineStep(matchedWhole, simpleCommandOf(workSteps[0])) : matchedWhole),
+    ...(workSteps.length === 1 ? refineStep(matchedWhole, simpleCommandOf(workSteps[0], dialect)) : matchedWhole),
     matchedStep: workSteps.length === 1 ? workSteps[0] : command,
   }
   const isRecognisedSingleCommand = workSteps.length <= 1 && wholeCommandEvent.category !== UNCLASSIFIED.category
   if (isRecognisedSingleCommand || workSteps.length === 0) return wholeCommandEvent
 
   const stepEvents = workSteps.map((step) => {
-    const simpleCommand = simpleCommandOf(step)
+    const simpleCommand = simpleCommandOf(step, dialect)
     return { ...refineStep(matchCommand(simpleCommand, step), simpleCommand), matchedStep: step }
   })
   const primaryEvent = primaryStepEvent(stepEvents)

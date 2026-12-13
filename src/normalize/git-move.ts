@@ -3,6 +3,7 @@
 // language. Pure: no git calls. Reading the stored command covers past days too, with no change to capture.
 import { commandSteps, simpleCommandOf } from '../capture/command-steps'
 import { parseGitInvocation } from './git-invocation'
+import { DEFAULT_DIALECT, isPowerShell, type ShellDialect } from '../capture/shell-dialect'
 
 export type GitMove =
   | { kind: 'create-branch'; branch: string }
@@ -163,7 +164,8 @@ const MOVE_READERS: Record<string, (words: string[]) => GitMove | null> = {
  * The branch-moving work in a command, in the order it ran: every step of a compound command is read
  * (`git stash && git switch -c feat/x && git stash pop`), with git's global options (`-C dir`) set aside.
  */
-export function gitMovesOf(command: string): GitMove[] {
+export function gitMovesOf(command: string, dialect: ShellDialect = DEFAULT_DIALECT): GitMove[] {
+  if (isPowerShell(dialect)) return []
   return commandSteps(command).flatMap((step) => {
     const invocation = parseGitInvocation(simpleCommandOf(step))
     const readMove = invocation?.subcommand ? MOVE_READERS[invocation.subcommand] : undefined

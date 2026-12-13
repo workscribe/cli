@@ -5,6 +5,7 @@ import path from 'path'
 import { commandSteps, simpleCommandOf } from '../capture/command-steps'
 import { shellWords } from '../capture/shell-syntax'
 import { parseGitInvocation } from './git-invocation'
+import { DEFAULT_DIALECT, isPowerShell, type ShellDialect } from '../capture/shell-dialect'
 
 // What the shell expands before `cd` sees it: none of these can be followed from the text
 export const NOT_LITERAL = /[$`*?{}()[\]<>|;&]/
@@ -71,6 +72,8 @@ export interface CommandDirectoriesInput {
   command: string
   /** What `~` stands for */
   home: string
+  /** The shell that wrote the command; `cd` and `-C` are followed by POSIX rules only, so PowerShell can't be placed */
+  dialect?: ShellDialect
 }
 
 /**
@@ -78,7 +81,12 @@ export interface CommandDirectoriesInput {
  * command that never changes folder; null when one change of folder can't be followed, since then nothing the command
  * did can be placed.
  */
-export function directoriesOfCommand({ command, home }: CommandDirectoriesInput): string[] | null {
+export function directoriesOfCommand({
+  command,
+  home,
+  dialect = DEFAULT_DIALECT,
+}: CommandDirectoriesInput): string[] | null {
+  if (isPowerShell(dialect)) return null
   const visited: string[] = []
   for (const step of commandSteps(command)) {
     const simple = simpleCommandOf(step)

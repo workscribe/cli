@@ -3,6 +3,7 @@
 // does: it may have rewritten files, and it isn't a read. Pure.
 import { commandSteps, simpleCommandOf } from '../capture/command-steps'
 import { maskQuotedText, shellWords, splitOutsideQuotes } from '../capture/shell-syntax'
+import { DEFAULT_DIALECT, isPowerShell, type ShellDialect } from '../capture/shell-dialect'
 
 /** The interpreters whose script can come from standard input. */
 const INTERPRETERS = ['python', 'python3', 'node', 'ruby', 'perl']
@@ -89,20 +90,21 @@ function stdinInterpreterOf(stage: string): string | null {
 }
 
 /** Whether one command (no pipe) runs a script from standard input. */
-export function runsScriptFromStdin(command: string): boolean {
-  return stdinInterpreterOf(command) !== null
+export function runsScriptFromStdin(command: string, dialect: ShellDialect = DEFAULT_DIALECT): boolean {
+  return !isPowerShell(dialect) && stdinInterpreterOf(command) !== null
 }
 
 /** The interpreters a stored command runs scripts from standard input with, in every step and every stage of a pipe. */
-export function stdinScriptInterpreters(command: string): string[] {
+export function stdinScriptInterpreters(command: string, dialect: ShellDialect = DEFAULT_DIALECT): string[] {
+  if (isPowerShell(dialect)) return []
   return commandSteps(command)
     .flatMap((step) => splitOutsideQuotes(step, PIPE_SEPARATORS))
     .flatMap((stage) => stdinInterpreterOf(stage) ?? [])
 }
 
 /** How many scripts from standard input a stored command runs. */
-export function stdinScriptCount(command: string): number {
-  return stdinScriptInterpreters(command).length
+export function stdinScriptCount(command: string, dialect: ShellDialect = DEFAULT_DIALECT): number {
+  return stdinScriptInterpreters(command, dialect).length
 }
 
 const INTERPRETER_NAMES = new RegExp(`\\b(?:${[...INTERPRETERS, ...SCRIPT_SHELLS].join('|')})\\b`)

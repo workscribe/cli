@@ -1,4 +1,5 @@
 import { shellWords } from '../../capture/shell-syntax'
+import { DEFAULT_DIALECT, type ShellDialect } from '../../capture/shell-dialect'
 
 // Which package script a command runs (WOR-202): `npm run lint`, `yarn lint`, `pnpm run typecheck`, `bun run build`. Pure.
 // Only a command whose script is certainly the nearest `package.json`'s is an invocation: any option that names another
@@ -163,8 +164,8 @@ function scriptNameOf(manager: ScriptManager, words: string[]): string | null {
 }
 
 /** The package script a simple command runs, or null when it isn't one, or can't be told which project's it is. */
-export function scriptInvocationOf(command: string): ScriptInvocation | null {
-  const words = shellWords(command).map(({ word }) => word)
+export function scriptInvocationOf(command: string, dialect: ShellDialect = DEFAULT_DIALECT): ScriptInvocation | null {
+  const words = shellWords(command, dialect).map(({ word }) => word)
   while (words.length > 0 && LEADING_ASSIGNMENT.test(words[0])) words.shift()
   const manager = words.shift()
   if (!isScriptManager(manager)) return null
