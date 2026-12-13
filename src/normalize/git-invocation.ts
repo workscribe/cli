@@ -1,6 +1,7 @@
 // Reads `git [global options] <subcommand> …` — git's own options (`-C <dir>`, `-c k=v`, `--work-tree=…`) apart from
 // the subcommand — so the rules see the subcommand. Pure: no file system or git calls.
 import { type ShellWord, shellWords } from '../capture/shell-syntax'
+import { DEFAULT_DIALECT, type ShellDialect } from '../capture/shell-dialect'
 
 export interface GitInvocation {
   /** `-C` directories, in order — each relative to the previous one */
@@ -27,8 +28,8 @@ const OPTIONS_WITH_VALUE = new Set([
 ])
 
 /** Reads `git [global options] <subcommand> …`, or null if the text isn't a git command. */
-export function parseGitInvocation(command: string): GitInvocation | null {
-  const words = shellWords(command.trim())
+export function parseGitInvocation(command: string, dialect: ShellDialect = DEFAULT_DIALECT): GitInvocation | null {
+  const words = shellWords(command.trim(), dialect)
   if (words[0]?.word !== 'git') return null
 
   const invocation: GitInvocation = {
@@ -66,8 +67,8 @@ function splitLongOption(word: string): [string, string | undefined] {
  * `git -C "/a b" -c x=y commit -m "…"` as `git commit -m "…"`: the global options dropped, the rest kept as typed —
  * so every git rule matches on the subcommand. Anything that isn't a git command comes back unchanged.
  */
-export function withoutGitGlobalOptions(command: string): string {
-  const invocation = parseGitInvocation(command)
+export function withoutGitGlobalOptions(command: string, dialect: ShellDialect = DEFAULT_DIALECT): string {
+  const invocation = parseGitInvocation(command, dialect)
   if (!invocation || invocation.subcommandStart === -1) return command
   const trimmed = command.trim()
   return `git ${trimmed.slice(invocation.subcommandStart)}`

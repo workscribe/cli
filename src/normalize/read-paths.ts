@@ -7,11 +7,14 @@ import { commandSteps, MAX_STORED_COMMAND_LENGTH, simpleCommandOf } from '../cap
 import { containsCommandSubstitution, maskQuotedText, shellWords } from '../capture/shell-syntax'
 import { parseGitInvocation } from './git-invocation'
 import { isReadOnlyCommand, readSedArguments } from './read-only'
+import { DEFAULT_DIALECT, type ShellDialect } from '../capture/shell-dialect'
 
 /** Where a command ran, and the repository its paths are named relative to. */
 export interface ReadPathContext {
   cwd: string
   repoRoot: string
+  /** The shell that wrote the command; PowerShell is never read-only yet, so it names no path */
+  dialect?: ShellDialect
 }
 
 /** The most paths one command names: enough to tell what was read, never a listing. */
@@ -329,8 +332,8 @@ function pathsOfStep(simple: string, folder: string | null, repoRoot: string): s
  * The files and folders a read-only command looked at, relative to the repository and each named once, at most
  * `MAX_PATHS`. Nothing for a command that writes, or that the read-only list can't vouch for.
  */
-export function readPathsOf(command: string, { cwd, repoRoot }: ReadPathContext): string[] {
-  if (!isReadOnlyCommand(command)) return []
+export function readPathsOf(command: string, { cwd, repoRoot, dialect = DEFAULT_DIALECT }: ReadPathContext): string[] {
+  if (!isReadOnlyCommand(command, dialect)) return []
   let folder: string | null = cwd
   const found: string[] = []
   const isGrouped = GROUPING.test(maskQuotedText(command))

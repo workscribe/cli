@@ -13,10 +13,13 @@ import {
   stripComments,
   type SeparatedPart,
 } from '../capture/shell-syntax'
+import { DEFAULT_DIALECT, isPowerShell, type ShellDialect } from '../capture/shell-dialect'
 
 const OUTCOME_CATEGORIES = new Set(['testing', 'building', 'linting'])
 // A command with none of these is one plain command, whose exit code is its own
 const HAS_STRUCTURE = /[|;&\n!]/
+// PowerShell: chains and pipes, groups and blocks, variables (`$?`), `-and`/`-or`/`-not`, and the statements that wrap a run
+const POWERSHELL_STRUCTURE = /[|;&\n!{}()$]|\s-(?:and|or|not)\b|\b(?:if|try|foreach|for|while|do|switch|trap)\b/i
 // Groups, backticks and options that change what a pipeline's or a list's exit code is. A here-doc is not one: it
 // only feeds a command's input, so it changes nothing about whose exit code the line reports.
 const UNREAD_SHAPE = /[({`]|\bpipefail\b/
@@ -53,6 +56,8 @@ export interface ExitReport {
   exitCode: number | null
   /** The tool the event was stored with (`metadata.tool`), used to find which step of the line is the run */
   tool?: string | null
+  /** The shell that wrote the command; a PowerShell line with any structure gets no credit for a 0 */
+  dialect?: ShellDialect
 }
 
 function startsWithUnreadCommand(step: string): boolean {
@@ -111,8 +116,18 @@ function runStepsOf(steps: SeparatedPart[], tool: string | null): { indexes: num
  * `echo`s come before it, and so does one that ends a pipeline (`cat in | tool`). A line with a shape this doesn't read
  * (a group, `$(…)`, `if`, `time`, `!`, `pipefail`…) gets no credit either.
  */
-export function reportedExitCode({ command, category, exitCode, tool = null }: ExitReport): number | null {
-  if (exitCode !== 0 || !OUTCOME_CATEGORIES.has(category) || !HAS_STRUCTURE.test(command)) return exitCode
+export function reportedExitCode({
+  command,
+  category,
+  exitCode,
+  tool = null,
+  dialect = DEFAULT_DIALECT,
+}: ExitReport): number | null {
+  if (exitCode !== 0 || !OUTCOME_CATEGORIES.has(category)) return exitCode
+  // The shapes read below are POSIX's (`&&` chains, `;`, `!`); PowerShell's (`$?`, `-and`, blocks, `try`) aren't read
+  const hasStructure = isPowerShell(dialect) ? POWERSHELL_STRUCTURE.test(command) : HAS_STRUCTURE.test(command)
+  if (!hasStructure) return exitCode
+  if (isPowerShell(dialect)) return null
   const withoutBodies = stripHeredocBodies(command)
   if (containsCommandSubstitution(withoutBodies)) return null
   const steps = stepsOf(withoutBodies)
@@ -130,7 +145,8 @@ const NOT_AND_CHAIN = /[|;\n!]|(?<!&)&(?!&)/
  * `&&`, which stops at the first failure. `rm a || echo failed`, `rm a; echo done`, `rm a | tail`, `rm a &`, an `if` or a
  * group exit 0 whether or not the `rm` did. Pure.
  */
-export function isExitOfEveryStep(command: string): boolean {
+export function isExitOfEveryStep(command: string, dialect: ShellDialect = DEFAULT_DIALECT): boolean {
+  if (isPowerShell(dialect)) return false
   const unquoted = maskQuotedText(stripComments(stripHeredocBodies(command))).trim()
   if (UNREAD_SHAPE.test(unquoted) || NOT_AND_CHAIN.test(unquoted)) return false
   return unquoted.split(AND).every((step) => !startsWithUnreadCommand(step.trim()))

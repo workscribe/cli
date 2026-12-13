@@ -9,6 +9,7 @@ import {
   splitOutsideQuotes,
 } from '../capture/shell-syntax'
 import { parseGitInvocation } from './git-invocation'
+import { DEFAULT_DIALECT, isPowerShell, type ShellDialect } from '../capture/shell-dialect'
 
 export const READ_ONLY_CATEGORY = 'exploring'
 
@@ -151,7 +152,7 @@ function substitutionsOnlyRead(step: string): boolean {
   const literalMasked = maskLiteralText(step)
   const commands = substitutionCommands(literalMasked)
   const openers = literalMasked.split('$(').length - 1 + Math.ceil((literalMasked.split('`').length - 1) / 2)
-  return commands.length === openers && commands.every(isReadOnlyCommand)
+  return commands.length === openers && commands.every((command) => isReadOnlyCommand(command))
 }
 
 function isReadOnlyStep(step: string): boolean {
@@ -168,7 +169,10 @@ function writesToFile(step: string): boolean {
 }
 
 /** Whether a whole captured command only reads: it runs something, and everything it runs is on the list. */
-export function isReadOnlyCommand(command: string): boolean {
+export function isReadOnlyCommand(command: string, dialect: ShellDialect = DEFAULT_DIALECT): boolean {
+  // The list below is POSIX commands read by POSIX rules; until PowerShell has one (WOR-232), nothing PowerShell ran is
+  // known to only read
+  if (isPowerShell(dialect)) return false
   const steps = commandSteps(command)
   if (steps.some(writesToFile)) return false
   const workSteps = steps.filter((step) => !isGlueStep(step))

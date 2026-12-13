@@ -7,6 +7,7 @@ import { commandSteps, simpleCommandOf } from '../capture/command-steps'
 import { shellWords, type ShellWord } from '../capture/shell-syntax'
 import { directoriesOfCommand, NOT_LITERAL } from './command-directories'
 import { parseGitInvocation } from './git-invocation'
+import { DEFAULT_DIALECT, isPowerShell, type ShellDialect } from '../capture/shell-dialect'
 
 export type FileOperation =
   | { action: 'delete'; path: string }
@@ -21,6 +22,8 @@ export interface FileOperationsInput {
   home: string
   /** Whether a path is a folder now: a `mv` onto a folder moves the file into it, which this can't name */
   isDirectory: (target: string) => boolean
+  /** The shell that wrote the command; PowerShell's deletes and renames aren't read yet, so it has none */
+  dialect?: ShellDialect
 }
 
 /** A word of the command, and whether it was quoted: a quoted `~` is not the home folder to the shell. */
@@ -128,7 +131,14 @@ function operationsOfStep(step: string, reading: Reading): FileOperation[] {
 }
 
 /** The files the command deleted or renamed, in order, a path once (the first operation on it wins). */
-export function fileOperationsOf({ command, cwd, home, isDirectory }: FileOperationsInput): FileOperation[] {
+export function fileOperationsOf({
+  command,
+  cwd,
+  home,
+  isDirectory,
+  dialect = DEFAULT_DIALECT,
+}: FileOperationsInput): FileOperation[] {
+  if (isPowerShell(dialect)) return []
   const directories = directoriesOfCommand({ command, home })
   const paths: PathReading = { cwd, home, canReadRelative: directories !== null && directories.length === 0 }
   const operations = commandSteps(command).flatMap((step) => operationsOfStep(step, { paths, isDirectory }))

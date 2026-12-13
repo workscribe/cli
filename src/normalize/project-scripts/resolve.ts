@@ -1,5 +1,6 @@
 import type { NormalizedEvent } from '../patterns'
 import { scriptInvocationOf } from './invocation'
+import type { ShellDialect } from '../../capture/shell-dialect'
 
 // Refines a generic step through the project's own scripts (WOR-202): `npm run lint` is the `lint` script of the nearest
 // `package.json`, and what that script runs says what the command was. Pure over an injected reader of the file, so the
@@ -69,6 +70,8 @@ export function movesDirectory(command: string): boolean {
 export interface RefineContext {
   resolver: ScriptResolver
   state: ResolutionState
+  /** The shell that wrote the command; POSIX when missing */
+  dialect?: ShellDialect
   /** Classifies a script's body one level deeper, with the same resolver */
   classifyBody: (body: string, state: ResolutionState) => NormalizedEvent
 }
@@ -79,7 +82,7 @@ export interface RefineContext {
  */
 export function refineStep(event: NormalizedEvent, simpleCommand: string, context: RefineContext): NormalizedEvent {
   if (!isGeneric(event) || context.state.depth >= MAX_DEPTH) return event
-  const invocation = scriptInvocationOf(simpleCommand)
+  const invocation = scriptInvocationOf(simpleCommand, context.dialect)
   if (invocation === null) return event
   const key = `${invocation.manager}:${invocation.script}`
   if (context.state.seen.includes(key)) return event

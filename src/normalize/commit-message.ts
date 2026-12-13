@@ -3,6 +3,7 @@
 import { heredocBodies } from '../capture/command-steps'
 import { isOutsideQuotes } from '../capture/shell-syntax'
 import { parseGitInvocation } from './git-invocation'
+import { DEFAULT_DIALECT, isPowerShell, type ShellDialect } from '../capture/shell-dialect'
 
 // The first line of `$(cat <<'EOF'` — anchored to one line, so there's nothing for the engine to backtrack over
 const SUBSTITUTION_OPENER = /^\$\(\s*cat\s*<<-?\s*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\1\s*$/
@@ -65,7 +66,12 @@ function messageFromFile(file: string | undefined, step: string, original: strin
  * (a file, or `-` for a heredoc). The first message given is the subject. Null if the step isn't a commit.
  * `original` is the whole captured command, where heredoc bodies for `-F -` still are.
  */
-export function commitMessageOf(step: string, original: string): CommitMessage | null {
+export function commitMessageOf(
+  step: string,
+  original: string,
+  dialect: ShellDialect = DEFAULT_DIALECT
+): CommitMessage | null {
+  if (isPowerShell(dialect)) return null
   const invocation = parseGitInvocation(step)
   if (invocation?.subcommand !== 'commit') return null
   const args = invocation.args.map(({ word }) => word)
