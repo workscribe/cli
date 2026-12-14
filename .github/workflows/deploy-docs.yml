@@ -17,11 +17,19 @@ jobs:
       # second control next to DeepSource (.deepsource.toml). It runs before the clone so a leak stops the job before
       # the deploy token is used. Findings are redacted in the log, which is public for a public repo. The image is
       # pinned by digest (v8.30.1); to upgrade, change both the tag in this comment and the digest.
+      #
+      # The container gets only the files that are published: docs/site/ is the one mount, so it can't read the rest of
+      # the checkout, including .git/config where actions/checkout keeps the GITHUB_TOKEN. It has no network, so it
+      # can't send anything out, and nothing to write to.
       - name: Scan docs/site for secrets
         run: |
-          docker run --rm -v "$PWD:/repo:ro" \
+          docker run --rm \
+            --network none \
+            --read-only \
+            --security-opt no-new-privileges \
+            -v "$PWD/docs/site:/scan:ro" \
             ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f \
-            dir /repo/docs/site --redact --no-banner --exit-code 1
+            dir /scan --redact --no-banner --exit-code 1
 
       - name: Push to docs repo
         run: |
