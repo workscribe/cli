@@ -7,7 +7,7 @@ description: How Workscribe handles your data and what never leaves your machine
 
 ## What stays local
 
-Everything you capture. All captured data is stored in `~/.workscribe/` on your machine. Workscribe sends no usage data, install ID or analytics: the only request it makes on its own is a once-a-day check of the npm registry for a newer version, which carries nothing about you or your activity. Summaries are built offline by the template engine; your activity leaves your machine only if you ask a coding agent to summarize it with the Workscribe skill (see below).
+Everything you capture. All captured data is stored in `~/.workscribe/` on your machine (on Windows, in `%LOCALAPPDATA%\Workscribe\`, with the configuration in `%APPDATA%\Workscribe\`, unless an older install already keeps it in `~\.workscribe\`). Workscribe sends no usage data, install ID or analytics: the only request it makes on its own is a once-a-day check of the npm registry for a newer version, which carries nothing about you or your activity. Summaries are built offline by the template engine; your activity leaves your machine only if you ask a coding agent to summarize it with the Workscribe skill (see below).
 
 | Location | Contents |
 |---|---|
@@ -16,7 +16,7 @@ Everything you capture. All captured data is stored in `~/.workscribe/` on your 
 | `~/.workscribe/exports/` | Markdown files from `workscribe export` |
 | `~/.workscribe/backups/` | Copies of the database taken before a data upgrade — the newest 3 are kept, none older than your [retention limit](#how-long-data-is-kept), and secrets are removed from them once the upgrade has removed them from your database |
 
-Both the database and config file are written with `0600` permissions (owner read/write only). Backups hold the same data as the database, so they get the same protection: the folder is `0700` and each copy `0600`.
+Both the database and config file are written with `0600` permissions (owner read/write only). Backups hold the same data as the database, so they get the same protection: the folder is `0700` and each copy `0600`. On Windows there are no such permission bits: the folders sit in your account's profile, which only you (and administrators) can open. Workscribe won't set up in a folder inside OneDrive, since OneDrive would sync and copy the data: `workscribe init` stops and says so.
 
 **What's recorded from a command, and what isn't:**
 - **Long commands:** a command is stored after redaction with its heredoc bodies (`<<EOF … EOF`) removed, so the text of a script you pipe in never reaches the database; the lines that open and close each heredoc stay. A command still longer than 2000 characters is cut before the step that crosses that limit. Only new commands are shortened; ones captured earlier stay as they were. What Workscribe reads from a command, such as a commit message, is read before this.

@@ -18,7 +18,7 @@ export function pathModuleOf(platform: NodeJS.Platform): path.PlatformPath {
   return isWindows(platform) ? path.win32 : path.posix
 }
 
-const isWindows = (platform: NodeJS.Platform): boolean => platform === WINDOWS_PLATFORM
+export const isWindows = (platform: NodeJS.Platform): boolean => platform === WINDOWS_PLATFORM
 
 /** The key without its trailing `/`, except a root, which is nothing but its slash. */
 function withoutTrailingSlash(key: string, platform: NodeJS.Platform): string {

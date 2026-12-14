@@ -13,6 +13,8 @@ vi.mock('fs', () => ({
 
 vi.mock('../../src/db', () => ({ getDb: vi.fn() }))
 
+vi.mock('../../src/utils/onedrive', () => ({ isInOneDrive: vi.fn(() => false) }))
+
 vi.mock('../../src/config', () => ({
   readConfig: vi.fn(),
   writeConfig: vi.fn(),
@@ -22,7 +24,7 @@ vi.mock('../../src/utils/paths', () => ({
   WORKSCRIBE_DIR: '/home/user/.workscribe',
   CONFIG_PATH: '/home/user/.workscribe/config.json',
   UPDATE_CHECK_PATH: '/home/user/.workscribe/update-check.json',
-  REQUIRED_DIRS: ['/home/user/.workscribe'],
+  REQUIRED_DIRS: ['/home/user/.workscribe', '/home/user/.config/workscribe'],
 }))
 
 vi.mock('../../src/capture/shell-hook', async (importOriginal) => ({
@@ -94,6 +96,7 @@ import {
 import { AI_HOOK_INTEGRATIONS } from '../../src/capture/hooks'
 import { log } from '../../src/utils/logger'
 import { registerInit } from '../../src/cli/init'
+import { isInOneDrive } from '../../src/utils/onedrive'
 import { createTestConfig } from '../helpers/config'
 import { detectAgents } from '../../src/skills/detect'
 import { installSkill, readInstallState } from '../../src/skills/installer'
@@ -561,5 +564,25 @@ describe('workscribe init — a leftover Chronicle hook (WOR-153)', () => {
     mockPrompts.mockClear()
     await makeProgram().parseAsync(['init'], { from: 'user' })
     expect(mockPrompts).not.toHaveBeenCalledWith(expect.objectContaining({ name: 'removeChronicle' }))
+  })
+})
+
+describe('workscribe init — data folder in OneDrive (WOR-233)', () => {
+  it.each([
+    ['data', '/home/user/.workscribe'],
+    ['config', '/home/user/.config/workscribe'],
+  ])('stops before creating any folder when only the %s folder is in OneDrive, naming it', async (_name, synced) => {
+    vi.mocked(isInOneDrive).mockImplementation((folder) => folder === synced)
+    mockFs.existsSync.mockReturnValue(false)
+    const exit = vi.spyOn(process, 'exit').mockImplementation(() => {
+      throw new Error('exit')
+    })
+
+    await expect(makeProgram().parseAsync(['init'], { from: 'user' })).rejects.toThrow('exit')
+
+    expect(exit).toHaveBeenCalledWith(1)
+    expect(mockLog.error).toHaveBeenCalledWith(expect.stringContaining(`${synced} is inside OneDrive`))
+    expect(mockFs.mkdirSync).not.toHaveBeenCalled()
+    exit.mockRestore()
   })
 })

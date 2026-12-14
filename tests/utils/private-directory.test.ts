@@ -45,4 +45,15 @@ describe('ensurePrivateDirectory', () => {
     expect(modeOf(directory)).toBe(0o700)
     expect(fs.statSync(directory).ctimeMs).toBe(before)
   })
+
+  it('on Windows creates the folder and its parents but never changes the mode of an existing one', () => {
+    const directory = path.join(tempFolder(), 'local', 'Workscribe')
+    ensurePrivateDirectory(directory, 'win32')
+    fs.chmodSync(directory, 0o755)
+
+    ensurePrivateDirectory(directory, 'win32')
+
+    expect(fs.existsSync(directory)).toBe(true)
+    expect(modeOf(directory)).toBe(0o755)
+  })
 })
