@@ -5,6 +5,7 @@ import prompts from 'prompts'
 import chalk from 'chalk'
 import { CONFIG_PATH, REQUIRED_DIRS } from '../utils/paths'
 import { isInOneDrive } from '../utils/onedrive'
+import { canonicalPath } from '../capture/excluded-paths'
 import { fail } from './fail'
 import { readConfig, writeConfig, WorkscribeConfig } from '../config'
 import { getDb } from '../db'
@@ -54,7 +55,9 @@ function step(current: number, total: number, label: string): void {
 function runDataDirectoriesStep(): void {
   step(1, TOTAL_STEPS, 'Creating data directories')
 
-  const syncedDir = REQUIRED_DIRS.find((dir) => isInOneDrive(dir, process.env))
+  const syncedDir = REQUIRED_DIRS.find((dir) =>
+    [dir, canonicalPath(dir)].some((spelling) => isInOneDrive(spelling, process.env))
+  )
   if (syncedDir) {
     fail(
       `${syncedDir} is inside OneDrive, which syncs and copies your data. Move your profile's app data out of OneDrive, then run init again.`

@@ -92,6 +92,25 @@ describe('resolveDataDirs on Windows', () => {
     })
   })
 
+  it.each([
+    ['workscribe.db', 'C:\\Users\\dev\\.local\\share\\workscribe\\workscribe.db'],
+    ['config.json', 'C:\\Users\\dev\\.config\\workscribe\\config.json'],
+  ])('keeps a store from the XDG layout, found by its %s, rather than start an empty one', (_name, file) => {
+    expect(windowsDirsWith([file])).toEqual({
+      legacyDir: WINDOWS_LEGACY,
+      dataDir: 'C:\\Users\\dev\\.local\\share\\workscribe',
+      configDir: 'C:\\Users\\dev\\.config\\workscribe',
+      stateDir: 'C:\\Users\\dev\\.local\\state\\workscribe',
+    })
+  })
+
+  it('keeps ~\\.workscribe ahead of a store from the XDG layout', () => {
+    expect(
+      windowsDirsWith([`${WINDOWS_LEGACY}\\config.json`, 'C:\\Users\\dev\\.local\\share\\workscribe\\workscribe.db'])
+        .dataDir
+    ).toBe(WINDOWS_LEGACY)
+  })
+
   it('is not a legacy install because ~\\.workscribe or its alerts file exists', () => {
     expect(windowsDirsWith([WINDOWS_LEGACY, `${WINDOWS_LEGACY}\\alerts.pending`]).dataDir).toBe(
       'C:\\Users\\dev\\AppData\\Local\\Workscribe'

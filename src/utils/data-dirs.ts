@@ -9,7 +9,9 @@ const LEGACY_DIR_NAME = '.workscribe'
 const APP_DIR_NAME = 'workscribe'
 const WINDOWS_APP_DIR_NAME = 'Workscribe'
 /** A legacy install has one of these in ~/.workscribe; an XDG install never writes them there. */
-const LEGACY_MARKERS = ['workscribe.db', 'config.json']
+const DATABASE_FILE = 'workscribe.db'
+const CONFIG_FILE = 'config.json'
+const LEGACY_MARKERS = [DATABASE_FILE, CONFIG_FILE]
 
 export interface DataDirsInput {
   homeDir: string
@@ -31,16 +33,21 @@ export function resolveDataDirs({ homeDir, env, exists, platform = process.platf
   const legacyDir = pathModule.join(homeDir, LEGACY_DIR_NAME)
   const isLegacy = LEGACY_MARKERS.some((marker) => exists(pathModule.join(legacyDir, marker)))
   if (isLegacy) return { legacyDir, dataDir: legacyDir, configDir: legacyDir, stateDir: legacyDir }
-  if (isWindows(platform)) return windowsDirs(homeDir, env, legacyDir)
   // An empty XDG_*_HOME counts as unset, as the spec says — else the data would land in the current folder
   const xdgDir = (variable: keyof DataDirsInput['env'], fallback: string[]): string =>
     pathModule.join(env[variable] || pathModule.join(homeDir, ...fallback), APP_DIR_NAME)
-  return {
+  const xdgDirs = {
     legacyDir,
     dataDir: xdgDir('XDG_DATA_HOME', ['.local', 'share']),
     configDir: xdgDir('XDG_CONFIG_HOME', ['.config']),
     stateDir: xdgDir('XDG_STATE_HOME', ['.local', 'state']),
   }
+  if (!isWindows(platform)) return xdgDirs
+  // Windows used the XDG layout before it had its own (Git Bash users, mostly): a store there is kept, with its pause
+  // flag and exclusions, rather than left behind for a new empty one
+  const hasXdgStore =
+    exists(pathModule.join(xdgDirs.dataDir, DATABASE_FILE)) || exists(pathModule.join(xdgDirs.configDir, CONFIG_FILE))
+  return hasXdgStore ? xdgDirs : windowsDirs(homeDir, env, legacyDir)
 }
 
 /** Local app data holds the data and state (it never roams or syncs); config is the one thing that may roam. */

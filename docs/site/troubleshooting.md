@@ -224,7 +224,7 @@ Installs from before Workscribe used the XDG folders keep everything in `~/.work
 | Debug log, pause flag | `~/.local/state/workscribe/` (or `$XDG_STATE_HOME/workscribe/`) |
 | Everything above, on Windows | `%LOCALAPPDATA%\Workscribe\` (database, exports, backups, debug log, pause flag, `alerts.pending`), and `%APPDATA%\Workscribe\` for `config.json` |
 
-`~/.workscribe/` exists on fresh macOS and Linux installs too, holding only `alerts.pending`, which the shell hook checks (on Windows `alerts.pending` sits with the rest of the state, in `%LOCALAPPDATA%\Workscribe\`). Workscribe treats an install as the older kind only when `~/.workscribe/` has a `workscribe.db` or `config.json`.
+`~/.workscribe/` exists on fresh macOS and Linux installs too, holding only `alerts.pending`, which the shell hook checks (on Windows `alerts.pending` sits with the rest of the state, in `%LOCALAPPDATA%\Workscribe\`). On Windows, an install whose database is already in `~\.local\share\workscribe\` (or whose `config.json` is in `~\.config\workscribe\`) keeps using those folders. Workscribe treats an install as the older kind only when `~/.workscribe/` has a `workscribe.db` or `config.json`.
 
 **Settings from `init` gone after installing?** Workscribe 2.1 and earlier moved a fresh install to a new, empty database and config in `~/.workscribe/` right after `workscribe init`. If that happened to you, your new activity is in `~/.workscribe/` and Workscribe keeps using it, but the choices you made in `init` are in `~/.config/workscribe/config.json`. Copy that file over `~/.workscribe/config.json`, or run `workscribe init` again. The activity captured before the move is in `~/.local/share/workscribe/workscribe.db`.
 
@@ -234,7 +234,7 @@ Installs from before Workscribe used the XDG folders keep everything in `~/.work
 
 Workscribe keeps its database and settings out of OneDrive, because OneDrive would sync and copy them, and a database file being synced can be damaged. `init` stops when your local app data (`%LOCALAPPDATA%`) or roaming app data (`%APPDATA%`) is inside a OneDrive folder, which happens when OneDrive backs up your Documents or Desktop and your profile was moved with them.
 
-Move your profile's app data out of OneDrive (or stop OneDrive from backing up that folder), then run `workscribe init` again. Nothing was created before the message.
+Move your profile's app data out of OneDrive, then run `workscribe init` again. The check goes by where the folder is, not by whether OneDrive is backing it up, so pausing OneDrive's backup doesn't clear it; it also follows a junction or link to its destination. Nothing was created before the message.
 
 ---
 

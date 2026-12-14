@@ -8,6 +8,7 @@ vi.mock('fs', () => ({
     readFileSync: vi.fn(),
     writeFileSync: vi.fn(),
     appendFileSync: vi.fn(),
+    realpathSync: { native: vi.fn((target: string) => target) },
   },
 }))
 
@@ -584,5 +585,20 @@ describe('workscribe init — data folder in OneDrive (WOR-233)', () => {
     expect(mockLog.error).toHaveBeenCalledWith(expect.stringContaining(`${synced} is inside OneDrive`))
     expect(mockFs.mkdirSync).not.toHaveBeenCalled()
     exit.mockRestore()
+  })
+
+  it('also refuses a folder whose spelling is outside OneDrive but leads into it, such as a junction', async () => {
+    const realpathNative = (fs.realpathSync as unknown as { native: ReturnType<typeof vi.fn> }).native
+    realpathNative.mockImplementation((target: string) => `${target}-target`)
+    vi.mocked(isInOneDrive).mockImplementation((folder) => folder.endsWith('-target'))
+    const exit = vi.spyOn(process, 'exit').mockImplementation(() => {
+      throw new Error('exit')
+    })
+
+    await expect(makeProgram().parseAsync(['init'], { from: 'user' })).rejects.toThrow('exit')
+
+    expect(mockFs.mkdirSync).not.toHaveBeenCalled()
+    exit.mockRestore()
+    realpathNative.mockImplementation((target: string) => target)
   })
 })
