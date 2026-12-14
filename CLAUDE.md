@@ -36,6 +36,10 @@ npm run build && workscribe status
 
 `.github/workflows/test.yml` runs typecheck, lint, test and build on Linux, macOS and Windows for every PR and push to `main`; Windows reports without blocking until WOR-242, and the `Tests` check is the one to require. The Husky hooks run `npm test` and a lint of the staged files on commit and `npm run build` on push, but never `typecheck`, so CI is where types are checked.
 
+### Automated review
+
+DeepSource (`.deepsource.toml`) and CodeRabbit (`.coderabbit.yaml`) review every PR, and **neither fixes anything** — they only report, and you make every change. DeepSource owns security, secrets and dependency findings, anti-patterns and `shell/`; CodeRabbit owns logic, edge cases, docs drift and migration edits; CI owns types, lint, tests and build. Don't repeat another owner's finding, and don't apply a suggested code block without reading it. The full split, and what to do when two tools overlap, is in `workscribe/docs/review-tooling.md` (one folder above this repo).
+
 ## Architecture
 
 Workscribe is a passive terminal activity capture tool. The data flows in one direction:
