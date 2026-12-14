@@ -13,6 +13,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # docs/site/ is published to a public repo, and a manual run skips PR review, so scan it here too. This is the
+      # second control next to DeepSource (.deepsource.toml). It runs before the clone so a leak stops the job before
+      # the deploy token is used. Findings are redacted in the log, which is public for a public repo. The image is
+      # pinned by digest (v8.30.1); to upgrade, change both the tag in this comment and the digest.
+      - name: Scan docs/site for secrets
+        run: |
+          docker run --rm -v "$PWD:/repo:ro" \
+            ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f \
+            dir /repo/docs/site --redact --no-banner --exit-code 1
+
       - name: Push to docs repo
         run: |
           git config --global user.email "github-actions[bot]@users.noreply.github.com"
