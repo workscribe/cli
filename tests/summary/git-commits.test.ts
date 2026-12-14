@@ -340,3 +340,24 @@ describe('getCommitSizes', () => {
     expect([...(sizes?.keys() ?? [])]).toEqual(['abc0000'])
   })
 })
+
+describe('git output with Windows line endings', () => {
+  it('has no carriage return on another person`s subject', () => {
+    gitOutput('teammate@example.com\tteammate feature\r\ndev@example.com\tmy fix\r\n')
+
+    expect(getOthersSubjects('/Users/dev/api', 'dev@example.com')).toEqual(['teammate feature'])
+  })
+
+  it('counts the files of a commit shown with Windows line endings', () => {
+    const marker = '\u0001'
+    gitOutput(`${marker}a1b2c3d\tp1\r\n\r\n2\t1\ta.ts\r\n-\t-\tbin.dat\r\n`)
+
+    expect(getCommitSizes('/repo', ['a1b2c3d'])).toEqual(new Map([['a1b2c3d', { files: 2, added: 2, removed: 1 }]]))
+  })
+
+  it('has none on the subject of a commit in the window', () => {
+    gitOutput('a1b2c3d\tdev@example.com\t2026-10-25T09:15:00+01:00\tfix: token validation\r\n')
+
+    expect(getCommitsInWindow(WINDOW)?.map(({ subject }) => subject)).toEqual(['fix: token validation'])
+  })
+})

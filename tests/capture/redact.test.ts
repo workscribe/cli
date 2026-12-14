@@ -456,6 +456,8 @@ describe('redact', () => {
       'sort --key 2,3 names.txt',
       'nginx --key=certs/server.key',
       'ssh-add --key ~/.ssh/id_ed25519',
+      'ssh-add --key C:\\Users\\dev\\.ssh\\id_rsa',
+      'nginx --key=C:\\certs\\server.key',
       'psql --no-password db',
       'git log --author=me',
       'gh api -f key=value',
@@ -882,5 +884,15 @@ describe('redact', () => {
     ])('%s', (prose) => {
       expect(redact(prose)).toBe(prose)
     })
+  })
+})
+
+describe('a Windows path after --key', () => {
+  it('is a key file, not a secret, as a POSIX one is', () => {
+    expect(redact('tool --key C:\\Users\\dev\\.ssh\\id_rsa')).toBe('tool --key C:\\Users\\dev\\.ssh\\id_rsa')
+  })
+
+  it('does not make a value with id_ in it, and no separator, a key file', () => {
+    expect(redact('tool --key id_ABCDEF123456SECRET')).toBe('tool --key [REDACTED]')
   })
 })

@@ -9,6 +9,7 @@ import {
   simpleCommandOf,
   splitSteps,
   stripHeredocBodies,
+  withoutExecutableSuffix,
 } from '../../src/capture/command-steps'
 
 const SKILL_SAVE = [
@@ -159,6 +160,70 @@ describe('commandSteps — review fixes', () => {
 describe('simpleCommandOf — quoted redirection characters', () => {
   it('keeps > and < inside quotes and removes real redirections', () => {
     expect(simpleCommandOf('git commit -m "feat: a > b and <Foo>" 2>&1')).toBe('git commit -m "feat: a > b and <Foo>"')
+  })
+})
+
+describe('withoutExecutableSuffix', () => {
+  it('drops .exe from a bare command name in PowerShell, in any case', () => {
+    expect(withoutExecutableSuffix('git.exe status', 'pwsh')).toBe('git status')
+    expect(withoutExecutableSuffix('node.exe x.js', 'pwsh')).toBe('node x.js')
+    expect(withoutExecutableSuffix('Python.EXE -c "print(1)"', 'pwsh')).toBe('Python -c "print(1)"')
+    expect(withoutExecutableSuffix('tool.exe', 'pwsh')).toBe('tool')
+  })
+
+  it('leaves a path to one, a later word and other extensions alone', () => {
+    expect(withoutExecutableSuffix('./tool.exe run', 'pwsh')).toBe('./tool.exe run')
+    expect(withoutExecutableSuffix('C:\\x\\git.exe status', 'pwsh')).toBe('C:\\x\\git.exe status')
+    expect(withoutExecutableSuffix('echo git.exe', 'pwsh')).toBe('echo git.exe')
+    expect(withoutExecutableSuffix('run.exe2 x', 'pwsh')).toBe('run.exe2 x')
+    expect(withoutExecutableSuffix('git.cmd status', 'pwsh')).toBe('git.cmd status')
+  })
+
+  it('changes nothing in a POSIX shell, where no command is reclassified by it', () => {
+    expect(withoutExecutableSuffix('git.exe status')).toBe('git.exe status')
+    expect(withoutExecutableSuffix('rm.exe x', 'posix')).toBe('rm.exe x')
+  })
+
+  it('is part of the simple command a PowerShell rule is matched on', () => {
+    expect(simpleCommandOf('git.exe status 2>&1 | tail', 'pwsh')).toBe('git status')
+    expect(simpleCommandOf('git.exe status 2>&1 | tail')).toBe('git.exe status')
+  })
+})
+
+describe('isGlueStep in PowerShell', () => {
+  it('counts Set-Location and printing as glue, whatever their case', () => {
+    expect(isGlueStep('Set-Location C:\\src', 'pwsh')).toBe(true)
+    expect(isGlueStep('SL ..', 'pwsh')).toBe(true)
+    expect(isGlueStep('Write-Host "done"', 'pwsh')).toBe(true)
+    expect(isGlueStep('CD x', 'pwsh')).toBe(true)
+  })
+
+  it('does not change what is glue in a POSIX shell', () => {
+    expect(isGlueStep('Set-Location x')).toBe(false)
+    expect(isGlueStep('Write-Host x')).toBe(false)
+    expect(isGlueStep('CD x')).toBe(false)
+    expect(isGlueStep('cd x')).toBe(true)
+  })
+
+  it('is not glue when it runs something inside it', () => {
+    expect(isGlueStep('Write-Host $(Remove-Item x)', 'pwsh')).toBe(false)
+  })
+
+  it.each([
+    'Write-Host (Remove-Item y)',
+    'echo (rm y)',
+    'Set-Location (rm y)',
+    'sl (rm y)',
+    'cd (rm y)',
+    'Write-Output @(rm y)',
+    'Write-Host { rm y }',
+  ])('is not glue when a group or block after the word runs something: %s', (step) => {
+    expect(isGlueStep(step, 'pwsh')).toBe(false)
+  })
+
+  it('is still glue when the parentheses are quoted text', () => {
+    expect(isGlueStep('Write-Host "done (ok)"', 'pwsh')).toBe(true)
+    expect(isGlueStep("Write-Output 'a { b'", 'pwsh')).toBe(true)
   })
 })
 

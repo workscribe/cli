@@ -371,10 +371,13 @@ describe('scrub-secrets job — the database file itself', () => {
 
   /** Enough rows for pages to split, which leaves old copies in unused space, plus one long enough for overflow pages. */
   function storeSecrets(db: DatabaseSync): void {
+    // One transaction: a commit per row waits on the disk each time, which a CI runner turns into seconds
+    db.exec('BEGIN')
     for (let index = 0; index < MANY_EVENTS; index++) {
       insert(db, { command: COMMAND_WITH_SECRET, metadata: JSON.stringify({ prompt: COMMAND_WITH_SECRET }) })
     }
     insert(db, { command: `run ${'--flag '.repeat(2000)} --password=${SECRET}` })
+    db.exec('COMMIT')
     db.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get()
   }
 

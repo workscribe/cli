@@ -125,7 +125,7 @@ interface ShownCommit {
 /** The output split at the marker line that starts each commit. */
 function shownCommitsOf(output: string): ShownCommit[] {
   const commits: ShownCommit[] = []
-  for (const line of output.split('\n')) {
+  for (const line of output.split(/\r?\n/)) {
     if (line.startsWith(COMMIT_MARKER)) {
       const [hash, parents = ''] = line.slice(COMMIT_MARKER.length).split('\t')
       commits.push({ hash, isMerge: parents.split(' ').length >= MERGE_PARENTS, numstat: [] })
@@ -211,7 +211,7 @@ export function getOthersSubjects(repoRoot: string, author: string | null): stri
   const wantedAuthor = author.toLowerCase()
   const mine = new Set<string>()
   const theirs = new Set<string>()
-  for (const line of output.split('\n')) {
+  for (const line of output.split(/\r?\n/)) {
     const [email, ...subjectParts] = line.split('\t')
     const subject = subjectParts.join('\t')
     if (!subject) continue
@@ -261,7 +261,7 @@ export function findCommitsInWindow({
   if (output === '') return []
 
   const wantedAuthor = author?.toLowerCase() ?? null
-  return output.split('\n').flatMap((line) => {
+  return output.split(/\r?\n/).flatMap((line) => {
     // The subject goes last, since only it can contain a tab
     const [hash, email, committedAt, ...subjectParts] = line.split('\t')
     const subject = subjectParts.join('\t')

@@ -21,7 +21,7 @@ const UNTRANSLATED_GIT = { LC_ALL: 'C', LANGUAGE: 'C' }
 export function getCommitsSince(sha: string, cwd: string): string[] {
   if (!REVISION_OBJECT_NAME.test(sha)) return []
   const output = gitOutput(['log', `${sha}..HEAD`, '--format=%s'], cwd, GIT_TIMEOUT_MS)
-  return output?.split('\n').filter(Boolean) ?? []
+  return output?.split(/\r?\n/).filter(Boolean) ?? []
 }
 
 /** A time as git reads it inside `HEAD@{…}`: UTC, to the second. */
@@ -54,7 +54,7 @@ export function getCommitsDuring({ start, end }: { start: Date; end: Date }, cwd
     env: { ...process.env, ...UNTRANSLATED_GIT },
   })
   if (result.error || result.status !== 0 || (result.stderr ?? '').includes(REFLOG_TOO_SHORT)) return []
-  return result.stdout.split('\n').filter(Boolean)
+  return result.stdout.split(/\r?\n/).filter(Boolean)
 }
 
 /** The subject of the commit `HEAD` points to, or null when git can't say (no repo, no commits, too slow). */

@@ -4,6 +4,7 @@
 import {
   commentStart,
   containsCommandSubstitution,
+  containsPowerShellGrouping,
   isOutsideQuotes,
   lastSeparatorAtOrBefore,
   maskQuotedText,
@@ -23,6 +24,8 @@ export const MAX_STORED_COMMAND_LENGTH = 2000
 export const TEXT_SOURCES = ['echo', 'printf']
 // Steps that do no work of their own when they run nothing inside them
 const GLUE_COMMANDS = ['cd', 'true', ':', ...TEXT_SOURCES]
+// PowerShell's: its folder change and its printing, lower-case because it ignores case
+const POWERSHELL_GLUE_COMMANDS = [...GLUE_COMMANDS, 'set-location', 'sl', 'write-host', 'write-output']
 // `<<TAG`, `<<-TAG`, `<<'TAG'`, `<<"TAG"` — but not a `<<<` here-string
 const HEREDOC_OPENER = /(?<!<)<<(?!<)-?\s*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\1/g
 // Words that wrap the command after them: `do npm test`, `if npm test`, `! grep x`, `time make`
@@ -37,6 +40,8 @@ const LEADING_ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\$\([^)]*
 const REDIRECTION = /(?:^|\s)(?:\d*>>?|&>>?|<)\s*(?:&\d+|[^\s;|&]+)/g
 // Package-runner forms that mean "run this tool", rewritten to `npx …` so the npx rules recognise them
 const TOOL_RUNNER = /^(?:(?:pnpm|yarn|npm)\s+exec|pnpm\s+dlx|bunx)\s+/
+// A bare command name typed with its Windows extension: `git.exe status`, `node.exe x.js`. A path to one is left alone
+const WINDOWS_EXECUTABLE_NAME = /^([A-Za-z][\w-]*)\.exe(?=\s|$)/i
 const FIRST_SUBSTITUTION = /\$\(([^()]*)\)/
 // `$(…)` and backtick substitutions, for the commands inside them
 const SUBSTITUTIONS = /\$\(([^()]*)\)|`([^`]*)`/g
@@ -265,6 +270,14 @@ export function commandSteps(rawCommand: string, dialect: ShellDialect = DEFAULT
 }
 
 /**
+ * A PowerShell command with `.exe` removed from its first word when that is a bare command name, so the rules see `git`,
+ * not `git.exe`. Only PowerShell: in a POSIX shell `rm.exe` is whatever file it is, and no POSIX command is reclassified.
+ */
+export function withoutExecutableSuffix(command: string, dialect: ShellDialect = DEFAULT_DIALECT): string {
+  return isPowerShell(dialect) ? command.replace(WINDOWS_EXECUTABLE_NAME, '$1') : command
+}
+
+/**
  * The command a step mainly runs, in a form the normalizer rules can match: leading assignments, everything
  * after the first `|`, and redirections removed; `pnpm exec tsc` read as `npx tsc`. For an assignment or a
  * loop header that runs a command (`f=$(find . -name x)`, `for f in $(npm test)`), the command inside.
@@ -273,16 +286,25 @@ export function simpleCommandOf(step: string, dialect: ShellDialect = DEFAULT_DI
   const command = withoutLeadingAssignments(step)
   if (command === '' || STRUCTURE_HEADER.test(command)) return step.match(FIRST_SUBSTITUTION)?.[1]?.trim() ?? ''
   const [firstStage = ''] = splitOutsideQuotes(command, PIPE_SEPARATORS, dialect)
-  return withoutRedirections(firstStage, dialect).replace(/\s+/g, ' ').trim().replace(TOOL_RUNNER, 'npx ')
+  const typedCommand = withoutRedirections(firstStage, dialect).replace(/\s+/g, ' ').trim()
+  return withoutExecutableSuffix(typedCommand, dialect).replace(TOOL_RUNNER, 'npx ')
 }
 
 /**
- * Shell glue that does no work of its own — `cd`, `true`, `:`, or printing text — as long as it runs
- * nothing inside it and pipes nothing. Agents wrap commands in these (`… || true`, `; echo "exit=$?"`).
+ * Shell glue that does no work of its own — `cd`, `true`, `:`, or printing text (in PowerShell also `Set-Location`,
+ * `Write-Host` and `Write-Output`, in any case) — as long as it runs nothing inside it and pipes nothing. A PowerShell
+ * group or block after the word (`Write-Host (rm y)`) runs something, so it is not glue. Agents wrap commands in these
+ * (`… || true`, `; echo "exit=$?"`).
  */
 export function isGlueStep(step: string, dialect: ShellDialect = DEFAULT_DIALECT): boolean {
   if (containsCommandSubstitution(step, dialect) || splitOutsideQuotes(step, PIPE_SEPARATORS, dialect).length > 1) {
     return false
+  }
+  if (isPowerShell(dialect)) {
+    // A group after the word (`Write-Host (rm y)`) runs something: it is work, and the read-only check must see it
+    if (containsPowerShellGrouping(step)) return false
+    const lowerCased = step.toLowerCase()
+    return POWERSHELL_GLUE_COMMANDS.some((command) => startsWithWord(lowerCased, command))
   }
   return GLUE_COMMANDS.some((command) => startsWithWord(step, command))
 }
