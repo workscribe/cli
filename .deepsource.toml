@@ -5,11 +5,12 @@
 # DeepSource only reports: no [[transformers]] here, and Autofix and AI review are off in the repository's settings.
 version = 1
 
+# Don't exclude docs/: docs/site/ is published to the public workscribe/docs repo by .github/workflows/deploy-docs.yml,
+# which has no secret scan of its own, so DeepSource's secrets analyzer is the only control on that tree.
 exclude_patterns = [
   "dist/**",
   "coverage/**",
   "node_modules/**",
-  "docs/**",
 ]
 
 test_patterns = [
