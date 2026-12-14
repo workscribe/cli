@@ -1,0 +1,87 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+#
+# CodeRabbit owns the semantic review: logic, edge cases, intent and docs drift. Types, lint, tests and build belong to CI
+# (.github/workflows/test.yml); security, secrets and dependency scanning belong to DeepSource (.deepsource.toml).
+# The full split is in workscribe/docs/review-tooling.md; change that first when a tool's remit changes.
+#
+# CodeRabbit only reports. Every finishing touch that writes code back is off, and no finding is applied for the author.
+
+language: en-US
+tone_instructions: Direct and brief. Say what is wrong and why; do not rewrite the code.
+
+reviews:
+  profile: chill
+  high_level_summary: true
+  poem: false
+  in_progress_fortune: false
+  auto_review:
+    enabled: true
+    drafts: false
+  path_filters:
+    - '!**/dist/**'
+    - '!**/coverage/**'
+    - '!package-lock.json'
+  path_instructions:
+    - path: '**/*'
+      instructions: |
+        Review logic, edge cases, error handling and intent. Do not comment on style, formatting, types or lint
+        issues: CI runs tsc, ESLint, Prettier, vitest and the build. Do not report security, secrets or dependency
+        findings: DeepSource covers those. Describe the problem; do not offer rewritten code blocks.
+    - path: 'src/**'
+      instructions: |
+        When a command is added or changed, check that the matching file in docs/site/ changed in the same PR.
+    - path: 'src/db/migrations/**'
+      instructions: |
+        Flag any edit to an existing migration: a migration is append-only once it has been built. A new migration
+        is fine.
+  tools:
+    # Lint: ESLint in CI is the one owner
+    eslint:
+      enabled: false
+    biome:
+      enabled: false
+    oxc:
+      enabled: false
+    markdownlint:
+      enabled: false
+    yamllint:
+      enabled: false
+    # Security and secrets: DeepSource is the one owner
+    gitleaks:
+      enabled: false
+    trufflehog:
+      enabled: false
+    opengrep:
+      enabled: false
+    osvScanner:
+      enabled: false
+    trivy:
+      enabled: false
+    presidio:
+      enabled: false
+    # Shell scripts (shell/): DeepSource's shell analyzer is the owner
+    shellcheck:
+      enabled: false
+    # CI results: CI already reports them, so CodeRabbit must not repeat them
+    github-checks:
+      enabled: false
+    # Workflow files: DeepSource doesn't read these, so CodeRabbit keeps both
+    actionlint:
+      enabled: true
+    zizmor:
+      enabled: true
+  # Everything that writes code back is off
+  finishing_touches:
+    autofix:
+      enabled: false
+    fix_ci:
+      enabled: false
+    resolve_merge_conflict:
+      enabled: false
+    unit_tests:
+      enabled: false
+    simplify:
+      enabled: false
+
+chat:
+  auto_reply: true

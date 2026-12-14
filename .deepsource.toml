@@ -1,0 +1,27 @@
+# DeepSource owns the deterministic analysis: security, secrets, anti-patterns and shell scripts. Types, lint, tests and
+# build belong to CI (.github/workflows/test.yml); logic and intent review belong to CodeRabbit (.coderabbit.yaml).
+# The full split is in workscribe/docs/review-tooling.md; change that first when a tool's remit changes.
+#
+# DeepSource only reports: no [[transformers]] here, and Autofix and AI review are off in the repository's settings.
+version = 1
+
+# Don't exclude docs/: docs/site/ is published to the public workscribe/docs repo by .github/workflows/deploy-docs.yml,
+# which has no secret scan of its own, so DeepSource's secrets analyzer is the only control on that tree.
+exclude_patterns = [
+  "dist/**",
+  "coverage/**",
+  "node_modules/**",
+]
+
+test_patterns = [
+  "tests/**",
+]
+
+[[analyzers]]
+name = "javascript"
+
+[[analyzers]]
+name = "secrets"
+
+[[analyzers]]
+name = "shell"
