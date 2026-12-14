@@ -14,7 +14,10 @@ vi.mock('fs', () => ({
 
 vi.mock('../../src/db', () => ({ getDb: vi.fn() }))
 
-vi.mock('../../src/utils/onedrive', () => ({ isInOneDrive: vi.fn(() => false) }))
+vi.mock('../../src/utils/onedrive', () => ({
+  isInOneDrive: vi.fn(() => false),
+  ONEDRIVE_ROOT_VARIABLES: ['ONEDRIVE', 'ONEDRIVECONSUMER', 'ONEDRIVECOMMERCIAL'],
+}))
 
 vi.mock('../../src/config', () => ({
   readConfig: vi.fn(),
@@ -599,6 +602,20 @@ describe('workscribe init — data folder in OneDrive (WOR-233)', () => {
 
     expect(mockFs.mkdirSync).not.toHaveBeenCalled()
     exit.mockRestore()
+    realpathNative.mockImplementation((target: string) => target)
+  })
+
+  it('compares against the OneDrive root as the file system spells it, not as the variable says', async () => {
+    const realpathNative = (fs.realpathSync as unknown as { native: ReturnType<typeof vi.fn> }).native
+    realpathNative.mockImplementation((target: string) => (target === 'D:\\sync-alias' ? 'D:\\Real\\OneDrive' : target))
+    vi.stubEnv('ONEDRIVE', 'D:\\sync-alias')
+
+    await makeProgram().parseAsync(['init'], { from: 'user' })
+
+    expect(isInOneDrive).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ ONEDRIVE: 'D:\\Real\\OneDrive' })
+    )
     realpathNative.mockImplementation((target: string) => target)
   })
 })

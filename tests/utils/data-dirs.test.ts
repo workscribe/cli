@@ -104,6 +104,18 @@ describe('resolveDataDirs on Windows', () => {
     })
   })
 
+  it.each(['dataDir', 'configDir', 'stateDir'] as const)(
+    'keeps the XDG layout when only its %s exists, as init or an interrupted uninstall leaves it',
+    (name) => {
+      const xdg = {
+        dataDir: 'C:\\Users\\dev\\.local\\share\\workscribe',
+        configDir: 'C:\\Users\\dev\\.config\\workscribe',
+        stateDir: 'C:\\Users\\dev\\.local\\state\\workscribe',
+      }
+      expect(windowsDirsWith([xdg[name]])).toEqual({ legacyDir: WINDOWS_LEGACY, ...xdg })
+    }
+  )
+
   it('keeps ~\\.workscribe ahead of a store from the XDG layout', () => {
     expect(
       windowsDirsWith([`${WINDOWS_LEGACY}\\config.json`, 'C:\\Users\\dev\\.local\\share\\workscribe\\workscribe.db'])
@@ -136,12 +148,23 @@ describe('alertsDirOf', () => {
     stateDir: '/state/workscribe',
   }
 
-  it('is the state folder on Windows, where the hook is told its path', () => {
-    expect(alertsDirOf(dirs, 'win32')).toBe('/state/workscribe')
+  it('is the state folder in the Windows Known Folders, where the hook is told its path', () => {
+    const knownFolders = { ...dirs, dataDir: '/state/workscribe' }
+    expect(alertsDirOf(knownFolders, 'win32')).toBe('/state/workscribe')
   })
 
   it.each(['darwin', 'linux'] as const)('is ~/.workscribe on %s, where the shell hooks look for it', (platform) => {
     expect(alertsDirOf(dirs, platform)).toBe('/home/dev/.workscribe')
+  })
+
+  it('is ~\\.workscribe for a Windows store in the XDG layout, which Git Bash hooks look in', () => {
+    const xdg = {
+      legacyDir: 'C:\\h\\.workscribe',
+      dataDir: 'C:\\h\\data',
+      configDir: 'C:\\h\\config',
+      stateDir: 'C:\\h\\state',
+    }
+    expect(alertsDirOf(xdg, 'win32')).toBe('C:\\h\\.workscribe')
   })
 
   it('is the one legacy folder for a Windows install that kept ~\\.workscribe', () => {

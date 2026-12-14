@@ -43,10 +43,14 @@ export function resolveDataDirs({ homeDir, env, exists, platform = process.platf
     stateDir: xdgDir('XDG_STATE_HOME', ['.local', 'state']),
   }
   if (!isWindows(platform)) return xdgDirs
-  // Windows used the XDG layout before it had its own (Git Bash users, mostly): a store there is kept, with its pause
-  // flag and exclusions, rather than left behind for a new empty one
+  // Windows used the XDG layout before it had its own (Git Bash users, mostly): whatever it left there is kept, with
+  // its pause flag and exclusions, rather than a new empty store started beside it. Nothing writes these folders on
+  // Windows any more, so one that exists is the old install's — even with no database or config in it, because `init`
+  // made the folder first and a locked one can be left behind by an uninstall
   const hasXdgStore =
-    exists(pathModule.join(xdgDirs.dataDir, DATABASE_FILE)) || exists(pathModule.join(xdgDirs.configDir, CONFIG_FILE))
+    [xdgDirs.dataDir, xdgDirs.configDir, xdgDirs.stateDir].some(exists) ||
+    exists(pathModule.join(xdgDirs.dataDir, DATABASE_FILE)) ||
+    exists(pathModule.join(xdgDirs.configDir, CONFIG_FILE))
   return hasXdgStore ? xdgDirs : windowsDirs(homeDir, env, legacyDir)
 }
 
@@ -61,8 +65,10 @@ function windowsDirs(homeDir: string, env: DataDirsInput['env'], legacyDir: stri
 
 /**
  * The folder that holds `alerts.pending`. The POSIX shell hooks look for it at a fixed `~/.workscribe`; the PowerShell
- * hook gets its path written in at install, so on Windows it sits with the rest of the state.
+ * hook gets its path written in at install, so on the Windows Known Folders it sits with the rest of the state. A
+ * Windows store in the XDG layout (data and state in different folders) is used from Git Bash, whose hook looks in
+ * `~/.workscribe`, so its alerts stay there.
  */
 export function alertsDirOf(dirs: DataDirs, platform: NodeJS.Platform = process.platform): string {
-  return isWindows(platform) ? dirs.stateDir : dirs.legacyDir
+  return isWindows(platform) && dirs.dataDir === dirs.stateDir ? dirs.stateDir : dirs.legacyDir
 }

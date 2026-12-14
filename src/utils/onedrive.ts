@@ -3,7 +3,7 @@ import { isInsideFolder, isWindows } from './path-key'
 // OneDrive syncs and copies what it holds, so the database and the files beside it must not live there (RFC §3.3 D5).
 // Pure given the platform and environment: every rule is testable on any OS.
 
-const ONEDRIVE_ROOT_VARIABLES = ['ONEDRIVE', 'ONEDRIVECONSUMER', 'ONEDRIVECOMMERCIAL']
+export const ONEDRIVE_ROOT_VARIABLES = ['ONEDRIVE', 'ONEDRIVECONSUMER', 'ONEDRIVECOMMERCIAL']
 const PATH_SEPARATORS = /[\\/]/
 /** OneDrive's own folder names: `OneDrive`, or `OneDrive - <organisation>` for a work account. */
 const ONEDRIVE_FOLDER_NAME = /^onedrive(?: - .+)?$/i

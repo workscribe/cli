@@ -4,7 +4,7 @@ import path from 'path'
 import prompts from 'prompts'
 import chalk from 'chalk'
 import { CONFIG_PATH, REQUIRED_DIRS } from '../utils/paths'
-import { isInOneDrive } from '../utils/onedrive'
+import { isInOneDrive, ONEDRIVE_ROOT_VARIABLES } from '../utils/onedrive'
 import { canonicalPath } from '../capture/excluded-paths'
 import { fail } from './fail'
 import { readConfig, writeConfig, WorkscribeConfig } from '../config'
@@ -51,12 +51,22 @@ function step(current: number, total: number, label: string): void {
   log.plain(chalk.bold(`\n  [${current}/${total}] ${label}`))
 }
 
+/** The environment with each OneDrive root spelled as the file system does, so a root given through a link still matches. */
+function withCanonicalOneDriveRoots(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const canonical = { ...env }
+  for (const variable of ONEDRIVE_ROOT_VARIABLES) {
+    if (env[variable]) canonical[variable] = canonicalPath(env[variable])
+  }
+  return canonical
+}
+
 // ── Step 1: Data directories ──────────────────────────────────────────────
 function runDataDirectoriesStep(): void {
   step(1, TOTAL_STEPS, 'Creating data directories')
 
+  const oneDriveEnvironment = withCanonicalOneDriveRoots(process.env)
   const syncedDir = REQUIRED_DIRS.find((dir) =>
-    [dir, canonicalPath(dir)].some((spelling) => isInOneDrive(spelling, process.env))
+    [dir, canonicalPath(dir)].some((spelling) => isInOneDrive(spelling, oneDriveEnvironment))
   )
   if (syncedDir) {
     fail(
