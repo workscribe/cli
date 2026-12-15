@@ -28,35 +28,11 @@ export interface DataDirs {
   stateDir: string
 }
 
-/** Which of the layouts was chosen: the folder `init` and the shell hooks know about decides where alerts go. */
-export type StorageLayout = 'legacy' | 'xdg' | 'known-folders'
-
-export interface Storage {
-  layout: StorageLayout
-  dirs: DataDirs
-  /**
-   * The folder that holds `alerts.pending`. The POSIX shell hooks look for it at a fixed `~/.workscribe`, so it stays
-   * there for every layout they can run against, including a Windows store in the XDG layout (Git Bash). Only the
-   * Windows Known Folders put it with the state, where the PowerShell hook is told its path at install.
-   */
-  alertsDir: string
-}
-
-export function resolveDataDirs(input: DataDirsInput): DataDirs {
-  return resolveStorage(input).dirs
-}
-
-export function resolveStorage({ homeDir, env, exists, platform = process.platform }: DataDirsInput): Storage {
+export function resolveDataDirs({ homeDir, env, exists, platform = process.platform }: DataDirsInput): DataDirs {
   const pathModule = pathModuleOf(platform)
   const legacyDir = pathModule.join(homeDir, LEGACY_DIR_NAME)
   const isLegacy = LEGACY_MARKERS.some((marker) => exists(pathModule.join(legacyDir, marker)))
-  if (isLegacy) {
-    return {
-      layout: 'legacy',
-      dirs: { legacyDir, dataDir: legacyDir, configDir: legacyDir, stateDir: legacyDir },
-      alertsDir: legacyDir,
-    }
-  }
+  if (isLegacy) return { legacyDir, dataDir: legacyDir, configDir: legacyDir, stateDir: legacyDir }
   // An empty XDG_*_HOME counts as unset, as the spec says — else the data would land in the current folder
   const xdgDir = (variable: keyof DataDirsInput['env'], fallback: string[]): string =>
     pathModule.join(env[variable] || pathModule.join(homeDir, ...fallback), APP_DIR_NAME)
@@ -66,19 +42,17 @@ export function resolveStorage({ homeDir, env, exists, platform = process.platfo
     configDir: xdgDir('XDG_CONFIG_HOME', ['.config']),
     stateDir: xdgDir('XDG_STATE_HOME', ['.local', 'state']),
   }
-  const xdg: Storage = { layout: 'xdg', dirs: xdgDirs, alertsDir: legacyDir }
-  if (!isWindows(platform)) return xdg
-  // Windows used the XDG layout before it had its own (Git Bash users, mostly): whatever it left there is kept, with
-  // its pause flag and exclusions, rather than a new empty store started beside it. Nothing writes these folders on
-  // Windows any more, so one that exists is the old install's — even with no database or config in it, because `init`
-  // made the folder first and a locked one can be left behind by an uninstall
-  const hasXdgStore =
-    [xdgDirs.dataDir, xdgDirs.configDir, xdgDirs.stateDir].some(exists) ||
-    exists(pathModule.join(xdgDirs.dataDir, DATABASE_FILE)) ||
-    exists(pathModule.join(xdgDirs.configDir, CONFIG_FILE))
-  if (hasXdgStore) return xdg
-  const dirs = windowsDirs(homeDir, env, legacyDir)
-  return { layout: 'known-folders', dirs, alertsDir: dirs.stateDir }
+  if (!isWindows(platform)) return xdgDirs
+  // Windows used the XDG layout before it had its own (Git Bash users, mostly). A store there is kept, with its pause
+  // flag and exclusions, rather than a new empty one started beside it; so is a store already in the Known Folders
+  // against a bare XDG folder an older build left. A folder with nothing in it is the old install's too when the Known
+  // Folders hold nothing: `init` made it first, and a locked uninstall can leave just that
+  const knownDirs = windowsDirs(homeDir, env, legacyDir)
+  const hasStore = (dirs: DataDirs): boolean =>
+    exists(pathModule.join(dirs.dataDir, DATABASE_FILE)) || exists(pathModule.join(dirs.configDir, CONFIG_FILE))
+  if (hasStore(xdgDirs)) return xdgDirs
+  if (hasStore(knownDirs)) return knownDirs
+  return [xdgDirs.dataDir, xdgDirs.configDir, xdgDirs.stateDir].some(exists) ? xdgDirs : knownDirs
 }
 
 /** Local app data holds the data and state (it never roams or syncs); config is the one thing that may roam. */

@@ -16,6 +16,7 @@ vi.mock('../../src/db', () => ({ getDb: vi.fn() }))
 
 vi.mock('../../src/utils/onedrive', () => ({
   isInOneDrive: vi.fn(() => false),
+  isNamedLikeOneDrive: vi.fn(() => false),
   ONEDRIVE_ROOT_VARIABLES: ['ONEDRIVE', 'ONEDRIVECONSUMER', 'ONEDRIVECOMMERCIAL'],
 }))
 
@@ -100,7 +101,7 @@ import {
 import { AI_HOOK_INTEGRATIONS } from '../../src/capture/hooks'
 import { log } from '../../src/utils/logger'
 import { registerInit } from '../../src/cli/init'
-import { isInOneDrive } from '../../src/utils/onedrive'
+import { isInOneDrive, isNamedLikeOneDrive } from '../../src/utils/onedrive'
 import { createTestConfig } from '../helpers/config'
 import { detectAgents } from '../../src/skills/detect'
 import { installSkill, readInstallState } from '../../src/skills/installer'
@@ -617,5 +618,14 @@ describe('workscribe init — data folder in OneDrive (WOR-233)', () => {
       expect.objectContaining({ ONEDRIVE: 'D:\\Real\\OneDrive' })
     )
     realpathNative.mockImplementation((target: string) => target)
+  })
+
+  it('only warns, and carries on, for a folder that is named like OneDrive but that no root names', async () => {
+    vi.mocked(isNamedLikeOneDrive).mockReturnValueOnce(true)
+
+    await makeProgram().parseAsync(['init'], { from: 'user' })
+
+    expect(mockLog.warn).toHaveBeenCalledWith(expect.stringContaining('named OneDrive above it'))
+    expect(mockFs.existsSync).toHaveBeenCalled()
   })
 })

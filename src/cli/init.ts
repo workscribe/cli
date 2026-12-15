@@ -4,7 +4,7 @@ import path from 'path'
 import prompts from 'prompts'
 import chalk from 'chalk'
 import { CONFIG_PATH, REQUIRED_DIRS } from '../utils/paths'
-import { isInOneDrive, ONEDRIVE_ROOT_VARIABLES } from '../utils/onedrive'
+import { isInOneDrive, isNamedLikeOneDrive, ONEDRIVE_ROOT_VARIABLES } from '../utils/onedrive'
 import { canonicalPath } from '../capture/excluded-paths'
 import { fail } from './fail'
 import { readConfig, writeConfig, WorkscribeConfig } from '../config'
@@ -71,6 +71,13 @@ function runDataDirectoriesStep(): void {
   if (syncedDir) {
     fail(
       `${syncedDir} is inside OneDrive, which syncs and copies your data. Move your profile's app data out of OneDrive, then run init again.`
+    )
+  }
+
+  const namedLikeOneDrive = REQUIRED_DIRS.find((dir) => isNamedLikeOneDrive(dir))
+  if (namedLikeOneDrive) {
+    log.warn(
+      `${namedLikeOneDrive} has a folder named OneDrive above it. If OneDrive syncs it, your data is copied there: move your profile's app data out of it.`
     )
   }
 

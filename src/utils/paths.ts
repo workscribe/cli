@@ -1,21 +1,21 @@
 import path from 'path'
 import os from 'os'
 import fs from 'fs'
-import { resolveStorage } from './data-dirs'
+import { resolveDataDirs } from './data-dirs'
 
 // Decided once per process: legacy installs keep ~/.workscribe, fresh ones use XDG, or the Known Folders on Windows (see
 // data-dirs.ts)
-const { dirs: dataDirs, alertsDir: ALERTS_DIR } = resolveStorage({
-  homeDir: os.homedir(),
-  env: process.env,
-  exists: fs.existsSync,
-})
-const { dataDir: xdgDataDir, configDir: xdgConfigDir, stateDir: xdgStateDir } = dataDirs
-// ALERTS_DIR is where alerts.pending lives: ~/.workscribe for the POSIX shell hooks, which look there without knowing the
-// XDG paths, and the state folder on the Windows Known Folders, where the PowerShell hook is told its path
+const {
+  legacyDir,
+  dataDir: xdgDataDir,
+  configDir: xdgConfigDir,
+  stateDir: xdgStateDir,
+} = resolveDataDirs({ homeDir: os.homedir(), env: process.env, exists: fs.existsSync })
+// ~/.workscribe: the folder the shell hooks know, whatever layout holds the data
+export const LEGACY_DIR = legacyDir
 
 // All directories that must exist for Workscribe to function (deduplicated for legacy installs).
-export const REQUIRED_DIRS: string[] = [...new Set([xdgDataDir, xdgConfigDir, xdgStateDir, ALERTS_DIR])]
+export const REQUIRED_DIRS: string[] = [...new Set([xdgDataDir, xdgConfigDir, xdgStateDir, LEGACY_DIR])]
 
 export const WORKSCRIBE_DIR = xdgDataDir
 export const DB_PATH = path.join(xdgDataDir, 'workscribe.db')
@@ -29,5 +29,7 @@ export const EXPORTS_DIR = path.join(xdgDataDir, 'exports')
 // Copies of the database taken before a data upgrade (src/db/jobs/backup.ts) — private, newest 3 kept
 export const BACKUPS_DIR = path.join(xdgDataDir, 'backups')
 export const PAUSE_FLAG_PATH = path.join(xdgStateDir, 'paused')
+// Fixed at ~/.workscribe/alerts.pending on every OS, so the shell hooks (the bash hook on Windows too, under Git Bash)
+// can check it without knowing where the data lives; the PowerShell hook ticket moves it together with that hook.
 // Content is irrelevant — its presence signals pending alerts.
-export const ALERTS_PENDING_PATH = path.join(ALERTS_DIR, 'alerts.pending')
+export const ALERTS_PENDING_PATH = path.join(LEGACY_DIR, 'alerts.pending')

@@ -15,8 +15,9 @@ vi.mock('../../src/db/index', () => {
 })
 
 vi.mock('../../src/utils/paths', () => ({
-  WORKSCRIBE_DIR: '/home/user/.workscribe',
-  REQUIRED_DIRS: ['/home/user/.workscribe', '/home/user/.config/workscribe'],
+  WORKSCRIBE_DIR: '/home/user/.local/share/workscribe',
+  LEGACY_DIR: '/home/user/.workscribe',
+  REQUIRED_DIRS: ['/home/user/.local/share/workscribe', '/home/user/.config/workscribe', '/home/user/.workscribe'],
 }))
 
 vi.mock('../../src/capture/shell-hook', () => ({
@@ -150,6 +151,7 @@ describe('workscribe uninstall', () => {
       mockFs.existsSync.mockReturnValue(true)
       mockIsHookInstalled.mockReturnValue(false)
       mockPrompts.mockResolvedValue({ deleteData: true })
+      mockFs.rmSync.mockImplementationOnce(() => undefined) // ~/.workscribe
       mockFs.rmSync.mockImplementationOnce(() => {
         throw new Error('EBUSY: resource busy or locked')
       })
@@ -159,10 +161,28 @@ describe('workscribe uninstall', () => {
 
       await makeProgram().parseAsync(['uninstall'], { from: 'user' })
 
-      expect(mockFs.rmSync).toHaveBeenCalledTimes(2) // the second folder is still deleted
+      expect(mockFs.rmSync).toHaveBeenCalledTimes(3) // the other folders are still deleted
       expect(log.warn).toHaveBeenCalledWith(expect.stringContaining('EBUSY'))
-      expect(log.warn).toHaveBeenCalledWith(expect.stringContaining("rm -rf '/home/user/.workscribe'"))
+      expect(log.warn).toHaveBeenCalledWith(expect.stringContaining("rm -rf '/home/user/.local/share/workscribe'"))
       expect(process.exitCode).toBe(1)
+    })
+
+    it('deletes ~/.workscribe first, and leaves the other folders when it stays, so a retry finds the same data', async () => {
+      mockFs.existsSync.mockReturnValue(true)
+      mockIsHookInstalled.mockReturnValue(false)
+      mockPrompts.mockResolvedValue({ deleteData: true })
+      mockFs.rmSync.mockImplementationOnce(() => {
+        throw new Error('EBUSY: resource busy or locked')
+      })
+      onTestFinished(() => {
+        process.exitCode = undefined
+      })
+
+      await makeProgram().parseAsync(['uninstall'], { from: 'user' })
+
+      expect(mockFs.rmSync).toHaveBeenCalledTimes(1)
+      expect(mockFs.rmSync).toHaveBeenCalledWith('/home/user/.workscribe', expect.anything())
+      expect(log.warn).toHaveBeenCalledWith(expect.stringContaining('running uninstall again finds the same data'))
     })
 
     it('keeps the data directory when user declines', async () => {
