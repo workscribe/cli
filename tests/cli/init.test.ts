@@ -8,10 +8,17 @@ vi.mock('fs', () => ({
     readFileSync: vi.fn(),
     writeFileSync: vi.fn(),
     appendFileSync: vi.fn(),
+    realpathSync: { native: vi.fn((target: string) => target) },
   },
 }))
 
 vi.mock('../../src/db', () => ({ getDb: vi.fn() }))
+
+vi.mock('../../src/utils/onedrive', () => ({
+  isInOneDrive: vi.fn(() => false),
+  isNamedLikeOneDrive: vi.fn(() => false),
+  ONEDRIVE_ROOT_VARIABLES: ['ONEDRIVE', 'ONEDRIVECONSUMER', 'ONEDRIVECOMMERCIAL'],
+}))
 
 vi.mock('../../src/config', () => ({
   readConfig: vi.fn(),
@@ -22,7 +29,8 @@ vi.mock('../../src/utils/paths', () => ({
   WORKSCRIBE_DIR: '/home/user/.workscribe',
   CONFIG_PATH: '/home/user/.workscribe/config.json',
   UPDATE_CHECK_PATH: '/home/user/.workscribe/update-check.json',
-  REQUIRED_DIRS: ['/home/user/.workscribe'],
+  REQUIRED_DIRS: ['/home/user/.workscribe', '/home/user/.config/workscribe'],
+  STORE_DIRS: ['/home/user/.workscribe', '/home/user/.config/workscribe'],
 }))
 
 vi.mock('../../src/capture/shell-hook', async (importOriginal) => ({
@@ -94,6 +102,7 @@ import {
 import { AI_HOOK_INTEGRATIONS } from '../../src/capture/hooks'
 import { log } from '../../src/utils/logger'
 import { registerInit } from '../../src/cli/init'
+import { isInOneDrive, isNamedLikeOneDrive } from '../../src/utils/onedrive'
 import { createTestConfig } from '../helpers/config'
 import { detectAgents } from '../../src/skills/detect'
 import { installSkill, readInstallState } from '../../src/skills/installer'
@@ -561,5 +570,84 @@ describe('workscribe init — a leftover Chronicle hook (WOR-153)', () => {
     mockPrompts.mockClear()
     await makeProgram().parseAsync(['init'], { from: 'user' })
     expect(mockPrompts).not.toHaveBeenCalledWith(expect.objectContaining({ name: 'removeChronicle' }))
+  })
+})
+
+describe('workscribe init — data folder in OneDrive (WOR-233)', () => {
+  it.each([
+    ['data', '/home/user/.workscribe'],
+    ['config', '/home/user/.config/workscribe'],
+  ])('stops before creating any folder when only the %s folder is in OneDrive, naming it', async (_name, synced) => {
+    vi.mocked(isInOneDrive).mockImplementation((folder) => folder === synced)
+    mockFs.existsSync.mockReturnValue(false)
+    const exit = vi.spyOn(process, 'exit').mockImplementation(() => {
+      throw new Error('exit')
+    })
+
+    await expect(makeProgram().parseAsync(['init'], { from: 'user' })).rejects.toThrow('exit')
+
+    expect(exit).toHaveBeenCalledWith(1)
+    expect(mockLog.error).toHaveBeenCalledWith(expect.stringContaining(`${synced} is inside OneDrive`))
+    expect(mockFs.mkdirSync).not.toHaveBeenCalled()
+    exit.mockRestore()
+  })
+
+  it('also refuses a folder whose spelling is outside OneDrive but leads into it, such as a junction', async () => {
+    const realpathNative = (fs.realpathSync as unknown as { native: ReturnType<typeof vi.fn> }).native
+    realpathNative.mockImplementation((target: string) => `${target}-target`)
+    vi.mocked(isInOneDrive).mockImplementation((folder) => folder.endsWith('-target'))
+    const exit = vi.spyOn(process, 'exit').mockImplementation(() => {
+      throw new Error('exit')
+    })
+
+    await expect(makeProgram().parseAsync(['init'], { from: 'user' })).rejects.toThrow('exit')
+
+    expect(mockFs.mkdirSync).not.toHaveBeenCalled()
+    exit.mockRestore()
+    realpathNative.mockImplementation((target: string) => target)
+  })
+
+  it('compares against the OneDrive root as the file system spells it, not as the variable says', async () => {
+    const realpathNative = (fs.realpathSync as unknown as { native: ReturnType<typeof vi.fn> }).native
+    realpathNative.mockImplementation((target: string) => (target === 'D:\\sync-alias' ? 'D:\\Real\\OneDrive' : target))
+    vi.stubEnv('ONEDRIVE', 'D:\\sync-alias')
+
+    await makeProgram().parseAsync(['init'], { from: 'user' })
+
+    expect(isInOneDrive).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ ONEDRIVE: 'D:\\Real\\OneDrive' })
+    )
+    realpathNative.mockImplementation((target: string) => target)
+  })
+
+  it('only warns, and carries on, for a folder that is named like OneDrive but that no root names', async () => {
+    vi.mocked(isNamedLikeOneDrive).mockReturnValueOnce(true)
+
+    await makeProgram().parseAsync(['init'], { from: 'user' })
+
+    expect(mockLog.warn).toHaveBeenCalledWith(expect.stringContaining('named OneDrive above it'))
+    expect(mockFs.existsSync).toHaveBeenCalled()
+  })
+
+  it('warns for a folder whose canonical destination is named like OneDrive', async () => {
+    const realpathNative = (fs.realpathSync as unknown as { native: ReturnType<typeof vi.fn> }).native
+    realpathNative.mockImplementation((target: string) => `${target}/OneDrive`)
+    vi.mocked(isNamedLikeOneDrive).mockImplementation((folder) => folder.endsWith('/OneDrive'))
+
+    await makeProgram().parseAsync(['init'], { from: 'user' })
+
+    expect(mockLog.warn).toHaveBeenCalledWith(expect.stringContaining('named OneDrive above it'))
+    realpathNative.mockImplementation((target: string) => target)
+    vi.mocked(isNamedLikeOneDrive).mockReturnValue(false)
+  })
+
+  it('does not refuse for ~/.workscribe, which holds only the alerts signal', async () => {
+    vi.mocked(isInOneDrive).mockImplementation((folder) => folder === '/home/user/.not-a-store')
+
+    await makeProgram().parseAsync(['init'], { from: 'user' })
+
+    expect(mockFs.existsSync).toHaveBeenCalled()
+    vi.mocked(isInOneDrive).mockReturnValue(false)
   })
 })

@@ -4,7 +4,7 @@ import path from 'path'
 import os from 'os'
 import prompts from 'prompts'
 import chalk from 'chalk'
-import { WORKSCRIBE_DIR, REQUIRED_DIRS } from '../utils/paths'
+import { WORKSCRIBE_DIR, REQUIRED_DIRS, LEGACY_DIR } from '../utils/paths'
 import {
   isHookInstalled,
   removeChronicleHook,
@@ -63,16 +63,35 @@ function detectShellRcFiles(): { name: string; rcFile: string }[] {
 }
 
 /** Deletes one data folder; one that stays locked is reported with how to remove it, and the rest still go. */
-function deleteDataFolder(directory: string): void {
+function deleteDataFolder(directory: string): boolean {
   try {
     removeFolder(directory)
     log.success(`Deleted ${directory}`)
+    return true
   } catch (error) {
     log.warn(
       `Couldn't delete ${directory} (${errorMessage(error)}). An editor, terminal, coding agent or antivirus may have a file ` +
         `in it open: close them, then run: ${removalCommand(directory)}`
     )
     process.exitCode = 1
+    return false
+  }
+}
+
+/**
+ * `~/.workscribe` goes first and, if it stays, so do the rest: the data folders are what tell the next run which store
+ * this is, so a retry must find them still there and delete the same one.
+ */
+function deleteDataFolders(directories: string[], alertsDirectory: string): void {
+  const ordered = [...directories].sort(
+    (first, second) => Number(second === alertsDirectory) - Number(first === alertsDirectory)
+  )
+  for (const directory of ordered) {
+    const deleted = deleteDataFolder(directory)
+    if (!deleted && directory === alertsDirectory) {
+      log.warn('The other Workscribe folders were left in place so that running uninstall again finds the same data.')
+      return
+    }
   }
 }
 
@@ -132,7 +151,7 @@ export function registerUninstall(program: Command): void {
         })
 
         if (deleteData) {
-          for (const dir of existingDirs) deleteDataFolder(dir)
+          deleteDataFolders(existingDirs, LEGACY_DIR)
         } else {
           log.info(`Data kept at ${WORKSCRIBE_DIR}`)
         }

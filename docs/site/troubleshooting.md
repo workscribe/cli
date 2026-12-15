@@ -28,7 +28,7 @@ Accept "Shell hook … is outdated. Update?". Your rc file is backed up first. C
 
 **"Your zsh hook runs …, which no longer exists" (or "The Workscribe file the Claude Code hook runs is gone"):** `workscribe init` pins each hook to the Node.js and the Workscribe file it was run with, so it keeps working when your default Node changes. If you then remove that Node.js version (a version manager clean-up), move or reinstall Workscribe, or run `init` through `npx` (which Workscribe doesn't pin, since its files are cleared), the hook points at a file that isn't there and stays silent: nothing is captured. `workscribe status` names the missing path. Run `workscribe init` from the install you want to keep and accept the update; open a new terminal afterwards. With pnpm or Volta, whose install path holds the package's version, `init` doesn't pin and the hook calls `workscribe` from your PATH.
 
-**"Couldn't delete … (EBUSY)" when uninstalling (Windows):** a folder in use can't be deleted on Windows. Workscribe retries for a moment, then tells you which folder is still held and the command that removes it (`Remove-Item -LiteralPath '<folder>' -Recurse -Force` on Windows, which is a PowerShell command (in `cmd.exe` use `rmdir /s /q "<folder>"`), and `rm -rf '<folder>'` elsewhere). Close what may have a file in it open (an editor, a terminal sitting in that folder, a coding agent, antivirus), then run that command. The other folders are still deleted, and `workscribe uninstall` exits with an error so scripts notice.
+**"Couldn't delete … (EBUSY)" when uninstalling (Windows):** a folder in use can't be deleted on Windows. Workscribe retries for a moment, then tells you which folder is still held and the command that removes it (`Remove-Item -LiteralPath '<folder>' -Recurse -Force` on Windows, which is a PowerShell command (in `cmd.exe` use `rmdir /s /q "<folder>"`), and `rm -rf '<folder>'` elsewhere). Close what may have a file in it open (an editor, a terminal sitting in that folder, a coding agent, antivirus), then run that command. The other folders are still deleted, and `workscribe uninstall` exits with an error so scripts notice. The one exception is `~/.workscribe/` (the folder holding the alerts signal): it is deleted first, and if it stays locked the database and config folders are left untouched, so that running `workscribe uninstall` again finds the same data. Close what holds `~/.workscribe/`, run `workscribe uninstall` again, and only then remove the package; deleting the other folders by hand first would make a later run look at a different store.
 
 **"An old Chronicle hook … errors at every prompt"** (or `_chronicle_precmd: unknown function: int` in your terminal): Workscribe 0.2.1, from before it was renamed, left a hook in your `~/.zshrc` or `~/.bashrc`. Run `workscribe init` and accept removing it.
 
@@ -222,10 +222,19 @@ Installs from before Workscribe used the XDG folders keep everything in `~/.work
 | Database, exports, backups | `~/.local/share/workscribe/` (or `$XDG_DATA_HOME/workscribe/`) |
 | `config.json` | `~/.config/workscribe/` (or `$XDG_CONFIG_HOME/workscribe/`) |
 | Debug log, pause flag | `~/.local/state/workscribe/` (or `$XDG_STATE_HOME/workscribe/`) |
+| Everything above, on Windows | `%LOCALAPPDATA%\Workscribe\` (database, exports, backups, debug log, pause flag), and `%APPDATA%\Workscribe\` for `config.json` |
 
-`~/.workscribe/` exists on fresh installs too, holding only `alerts.pending`, which the shell hook checks. Workscribe treats an install as the older kind only when `~/.workscribe/` has a `workscribe.db` or `config.json`.
+`~/.workscribe/` exists on fresh macOS and Linux installs too, holding only `alerts.pending`, which the shell hook checks (on Windows too, since Git Bash runs the same hook). On Windows, an install whose database is already in `~\.local\share\workscribe\` (or whose `config.json` is in `~\.config\workscribe\`) keeps using those folders. Workscribe treats an install as the older kind only when `~/.workscribe/` has a `workscribe.db` or `config.json`.
 
 **Settings from `init` gone after installing?** Workscribe 2.1 and earlier moved a fresh install to a new, empty database and config in `~/.workscribe/` right after `workscribe init`. If that happened to you, your new activity is in `~/.workscribe/` and Workscribe keeps using it, but the choices you made in `init` are in `~/.config/workscribe/config.json`. Copy that file over `~/.workscribe/config.json`, or run `workscribe init` again. The activity captured before the move is in `~/.local/share/workscribe/workscribe.db`.
+
+---
+
+## "… is inside OneDrive" when running `workscribe init` (Windows)
+
+Workscribe keeps its database and settings out of OneDrive, because OneDrive would sync and copy them, and a database file being synced can be damaged. `init` stops when your local app data (`%LOCALAPPDATA%`) or roaming app data (`%APPDATA%`) is inside the folder your `ONEDRIVE` environment variable names, which happens when OneDrive backs up your Documents or Desktop and your profile was moved with them.
+
+Move your profile's app data out of OneDrive, then run `workscribe init` again. The check goes by where the folder is, not by whether OneDrive is backing it up, so pausing OneDrive's backup doesn't clear it. A folder with a `OneDrive` folder above it that your environment doesn't name as a OneDrive root only gets a warning; it also follows a junction or link to its destination. Nothing was created before the message.
 
 ---
 

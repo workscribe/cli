@@ -1,4 +1,4 @@
-import { describe, it, expect, onTestFinished } from 'vitest'
+import { describe, it, expect, onTestFinished, vi } from 'vitest'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
@@ -44,5 +44,18 @@ describe('ensurePrivateDirectory', () => {
 
     expect(modeOf(directory)).toBe(0o700)
     expect(fs.statSync(directory).ctimeMs).toBe(before)
+  })
+
+  it('on Windows creates the folder and its parents without reading or changing its mode', () => {
+    const directory = path.join(tempFolder(), 'local', 'Workscribe')
+    const chmod = vi.spyOn(fs, 'chmodSync')
+    const stat = vi.spyOn(fs, 'statSync')
+
+    ensurePrivateDirectory(directory, 'win32')
+    ensurePrivateDirectory(directory, 'win32')
+
+    expect(fs.existsSync(directory)).toBe(true)
+    expect(chmod).not.toHaveBeenCalled()
+    expect(stat).not.toHaveBeenCalled()
   })
 })

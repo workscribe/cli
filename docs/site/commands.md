@@ -16,7 +16,7 @@ workscribe init
 Safe to re-run at any time — installs missing hooks, updates outdated ones, and skips everything already up to date.
 
 **What it does:**
-- Creates `~/.workscribe/` with owner-only permissions
+- Creates `~/.workscribe/` with owner-only permissions. On Windows it creates `%LOCALAPPDATA%\Workscribe\` and `%APPDATA%\Workscribe\` instead, and stops with "… is inside OneDrive" if either, or the folder it leads to, is inside your OneDrive folder (see [troubleshooting](/troubleshooting#-is-inside-onedrive-when-running-workscribe-init-windows)); a Windows install that already keeps its data in `~\.workscribe\` or `~\.local\share\workscribe\` keeps using it
 - Initialises the SQLite database
 - Installs or updates the shell hook in `~/.zshrc` or `~/.bashrc`. An update keeps one header above the hook, removing copies earlier updates stacked up
 - Offers to remove a leftover Chronicle hook (from Workscribe 0.2.1, before the rename), which errors at every prompt — defaults to yes. Your rc file is backed up first
