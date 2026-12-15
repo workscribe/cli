@@ -1,15 +1,18 @@
 import path from 'path'
 import os from 'os'
 import fs from 'fs'
-import { alertsDirOf, resolveDataDirs } from './data-dirs'
+import { resolveStorage } from './data-dirs'
 
 // Decided once per process: legacy installs keep ~/.workscribe, fresh ones use XDG, or the Known Folders on Windows (see
 // data-dirs.ts)
-const dataDirs = resolveDataDirs({ homeDir: os.homedir(), env: process.env, exists: fs.existsSync })
+const { dirs: dataDirs, alertsDir: ALERTS_DIR } = resolveStorage({
+  homeDir: os.homedir(),
+  env: process.env,
+  exists: fs.existsSync,
+})
 const { dataDir: xdgDataDir, configDir: xdgConfigDir, stateDir: xdgStateDir } = dataDirs
-// Where alerts.pending lives: ~/.workscribe for the POSIX shell hooks, which look there without knowing the XDG
-// paths; the state folder on Windows, where the hook is told its path
-const ALERTS_DIR = alertsDirOf(dataDirs)
+// ALERTS_DIR is where alerts.pending lives: ~/.workscribe for the POSIX shell hooks, which look there without knowing the
+// XDG paths, and the state folder on the Windows Known Folders, where the PowerShell hook is told its path
 
 // All directories that must exist for Workscribe to function (deduplicated for legacy installs).
 export const REQUIRED_DIRS: string[] = [...new Set([xdgDataDir, xdgConfigDir, xdgStateDir, ALERTS_DIR])]

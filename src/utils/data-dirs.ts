@@ -28,11 +28,35 @@ export interface DataDirs {
   stateDir: string
 }
 
-export function resolveDataDirs({ homeDir, env, exists, platform = process.platform }: DataDirsInput): DataDirs {
+/** Which of the layouts was chosen: the folder `init` and the shell hooks know about decides where alerts go. */
+export type StorageLayout = 'legacy' | 'xdg' | 'known-folders'
+
+export interface Storage {
+  layout: StorageLayout
+  dirs: DataDirs
+  /**
+   * The folder that holds `alerts.pending`. The POSIX shell hooks look for it at a fixed `~/.workscribe`, so it stays
+   * there for every layout they can run against, including a Windows store in the XDG layout (Git Bash). Only the
+   * Windows Known Folders put it with the state, where the PowerShell hook is told its path at install.
+   */
+  alertsDir: string
+}
+
+export function resolveDataDirs(input: DataDirsInput): DataDirs {
+  return resolveStorage(input).dirs
+}
+
+export function resolveStorage({ homeDir, env, exists, platform = process.platform }: DataDirsInput): Storage {
   const pathModule = pathModuleOf(platform)
   const legacyDir = pathModule.join(homeDir, LEGACY_DIR_NAME)
   const isLegacy = LEGACY_MARKERS.some((marker) => exists(pathModule.join(legacyDir, marker)))
-  if (isLegacy) return { legacyDir, dataDir: legacyDir, configDir: legacyDir, stateDir: legacyDir }
+  if (isLegacy) {
+    return {
+      layout: 'legacy',
+      dirs: { legacyDir, dataDir: legacyDir, configDir: legacyDir, stateDir: legacyDir },
+      alertsDir: legacyDir,
+    }
+  }
   // An empty XDG_*_HOME counts as unset, as the spec says — else the data would land in the current folder
   const xdgDir = (variable: keyof DataDirsInput['env'], fallback: string[]): string =>
     pathModule.join(env[variable] || pathModule.join(homeDir, ...fallback), APP_DIR_NAME)
@@ -42,7 +66,8 @@ export function resolveDataDirs({ homeDir, env, exists, platform = process.platf
     configDir: xdgDir('XDG_CONFIG_HOME', ['.config']),
     stateDir: xdgDir('XDG_STATE_HOME', ['.local', 'state']),
   }
-  if (!isWindows(platform)) return xdgDirs
+  const xdg: Storage = { layout: 'xdg', dirs: xdgDirs, alertsDir: legacyDir }
+  if (!isWindows(platform)) return xdg
   // Windows used the XDG layout before it had its own (Git Bash users, mostly): whatever it left there is kept, with
   // its pause flag and exclusions, rather than a new empty store started beside it. Nothing writes these folders on
   // Windows any more, so one that exists is the old install's — even with no database or config in it, because `init`
@@ -51,7 +76,9 @@ export function resolveDataDirs({ homeDir, env, exists, platform = process.platf
     [xdgDirs.dataDir, xdgDirs.configDir, xdgDirs.stateDir].some(exists) ||
     exists(pathModule.join(xdgDirs.dataDir, DATABASE_FILE)) ||
     exists(pathModule.join(xdgDirs.configDir, CONFIG_FILE))
-  return hasXdgStore ? xdgDirs : windowsDirs(homeDir, env, legacyDir)
+  if (hasXdgStore) return xdg
+  const dirs = windowsDirs(homeDir, env, legacyDir)
+  return { layout: 'known-folders', dirs, alertsDir: dirs.stateDir }
 }
 
 /** Local app data holds the data and state (it never roams or syncs); config is the one thing that may roam. */
@@ -61,14 +88,4 @@ function windowsDirs(homeDir: string, env: DataDirsInput['env'], legacyDir: stri
   const roamingDir = env.APPDATA || windowsPath.join(homeDir, 'AppData', 'Roaming')
   const dataDir = windowsPath.join(localDir, WINDOWS_APP_DIR_NAME)
   return { legacyDir, dataDir, configDir: windowsPath.join(roamingDir, WINDOWS_APP_DIR_NAME), stateDir: dataDir }
-}
-
-/**
- * The folder that holds `alerts.pending`. The POSIX shell hooks look for it at a fixed `~/.workscribe`; the PowerShell
- * hook gets its path written in at install, so on the Windows Known Folders it sits with the rest of the state. A
- * Windows store in the XDG layout (data and state in different folders) is used from Git Bash, whose hook looks in
- * `~/.workscribe`, so its alerts stay there.
- */
-export function alertsDirOf(dirs: DataDirs, platform: NodeJS.Platform = process.platform): string {
-  return isWindows(platform) && dirs.dataDir === dirs.stateDir ? dirs.stateDir : dirs.legacyDir
 }

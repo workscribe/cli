@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { alertsDirOf, resolveDataDirs } from '../../src/utils/data-dirs'
+import { resolveDataDirs, resolveStorage } from '../../src/utils/data-dirs'
 
 const HOME = '/Users/dev'
 const XDG = {
@@ -140,40 +140,32 @@ describe('resolveDataDirs on Windows', () => {
   })
 })
 
-describe('alertsDirOf', () => {
-  const dirs = {
-    legacyDir: '/home/dev/.workscribe',
-    dataDir: '/data/workscribe',
-    configDir: '/config/workscribe',
-    stateDir: '/state/workscribe',
-  }
+describe('resolveStorage alertsDir', () => {
+  const WINDOWS_HOME = 'C:\\Users\\dev'
+  const storageWith = (files: string[], platform: NodeJS.Platform, homeDir = HOME) =>
+    resolveStorage({ homeDir, env: {}, exists: (filePath) => files.includes(filePath), platform })
 
   it('is the state folder in the Windows Known Folders, where the hook is told its path', () => {
-    const knownFolders = { ...dirs, dataDir: '/state/workscribe' }
-    expect(alertsDirOf(knownFolders, 'win32')).toBe('/state/workscribe')
+    const storage = storageWith([], 'win32', WINDOWS_HOME)
+    expect(storage.layout).toBe('known-folders')
+    expect(storage.alertsDir).toBe('C:\\Users\\dev\\AppData\\Local\\Workscribe')
   })
 
   it.each(['darwin', 'linux'] as const)('is ~/.workscribe on %s, where the shell hooks look for it', (platform) => {
-    expect(alertsDirOf(dirs, platform)).toBe('/home/dev/.workscribe')
+    const storage = storageWith([], platform)
+    expect(storage.layout).toBe('xdg')
+    expect(storage.alertsDir).toBe('/Users/dev/.workscribe')
   })
 
   it('is ~\\.workscribe for a Windows store in the XDG layout, which Git Bash hooks look in', () => {
-    const xdg = {
-      legacyDir: 'C:\\h\\.workscribe',
-      dataDir: 'C:\\h\\data',
-      configDir: 'C:\\h\\config',
-      stateDir: 'C:\\h\\state',
-    }
-    expect(alertsDirOf(xdg, 'win32')).toBe('C:\\h\\.workscribe')
+    const storage = storageWith(['C:\\Users\\dev\\.local\\state\\workscribe'], 'win32', WINDOWS_HOME)
+    expect(storage.layout).toBe('xdg')
+    expect(storage.alertsDir).toBe('C:\\Users\\dev\\.workscribe')
   })
 
   it('is the one legacy folder for a Windows install that kept ~\\.workscribe', () => {
-    const legacy = {
-      legacyDir: 'C:\\h\\.workscribe',
-      dataDir: 'C:\\h\\.workscribe',
-      configDir: 'C:\\h\\.workscribe',
-      stateDir: 'C:\\h\\.workscribe',
-    }
-    expect(alertsDirOf(legacy, 'win32')).toBe(legacy.legacyDir)
+    const storage = storageWith(['C:\\Users\\dev\\.workscribe\\workscribe.db'], 'win32', WINDOWS_HOME)
+    expect(storage.layout).toBe('legacy')
+    expect(storage.alertsDir).toBe('C:\\Users\\dev\\.workscribe')
   })
 })
