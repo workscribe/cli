@@ -122,6 +122,16 @@ describe('a shell row and the agent command it ran', () => {
     expect(stored.agent_session_id).not.toBeNull()
   })
 
+  it('agent first, then a shell record that ended earlier and is imported late: still one event', () => {
+    const db = database()
+    insertEventRecord(db, agentCommand({ captured_at: secondsAfter(6), exit_code: -1 }))
+    insertEventRecord(db, { ...shellRow(), captured_at: T0, merge: SHELL_MERGE })
+
+    const [stored, ...others] = rows(db)
+    expect(others).toEqual([])
+    expect(stored).toMatchObject({ source: 'copilot-vscode', exit_code: 1, duration_ms: 900 })
+  })
+
   it('matches a multi-line command, and one with a redacted value', () => {
     const db = database()
     const command = 'deploy --token=[REDACTED]\nnpm test'

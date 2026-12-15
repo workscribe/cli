@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
+  shouldIngestBeforeCommand,
   shouldRunStartupChecks,
   shouldRunDataJobs,
   shouldShowSkillNotice,
@@ -85,5 +86,34 @@ describe('shouldShowSkillNotice', () => {
   ]
   it.each(neverShown)('never shows it for %j', (...args) => {
     expect(shouldShowSkillNotice(args)).toBe(false)
+  })
+})
+
+describe('shouldIngestBeforeCommand', () => {
+  it.each(['status', 'summary', 'week', 'export', 'events', 'history', 'upgrade', 'context', 'sessions'])(
+    'imports the spool before %s',
+    (command) => {
+      expect(shouldIngestBeforeCommand([command, '--json'])).toBe(true)
+    }
+  )
+
+  it.each(['_capture', '_hook', '_ingest', 'init', 'uninstall', 'clear', 'config', 'pause', 'help'])(
+    'never imports the spool before %s',
+    (command) => {
+      expect(shouldIngestBeforeCommand([command])).toBe(false)
+    }
+  )
+
+  it.each(['--version', '--help', '-h', '-V'])('does not wait for the spool to answer %s', (flag) => {
+    expect(shouldIngestBeforeCommand(['context', flag])).toBe(false)
+  })
+
+  it('runs no data jobs for context and sessions, which only import', () => {
+    expect(shouldRunDataJobs(['context'])).toBe(false)
+    expect(shouldRunDataJobs(['sessions'])).toBe(false)
+  })
+
+  it('leaves the spool import out of the startup checks', () => {
+    expect(shouldRunStartupChecks('_ingest')).toBe(false)
   })
 })

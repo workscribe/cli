@@ -5,7 +5,7 @@ import { CompletionCommand, bashCompletion, zshCompletion, fishCompletion } from
 export type { CompletionCommand }
 export { bashCompletion, zshCompletion, fishCompletion }
 
-export const HIDDEN_COMMANDS = new Set(['_capture', '_hook'])
+export const HIDDEN_COMMANDS = new Set(['_capture', '_hook', '_ingest'])
 
 // _capture/_hook fire on every shell command as a detached background process
 // that must never add latency — startup checks (the update check) skip
@@ -25,6 +25,16 @@ const INFORMATION_FLAGS = new Set(['--version', '-V', '--help', '-h'])
 export function shouldRunDataJobs(args: readonly string[]): boolean {
   const [command] = args
   if (command === undefined || !DATA_JOB_COMMANDS.has(command)) return false
+  return !args.some((arg) => INFORMATION_FLAGS.has(arg))
+}
+
+// The spool import (src/capture/spool/) runs before these too, and before `context` and `sessions`: they show what was
+// just typed, which on Windows waits in the spool for up to a minute. A short budget, no data jobs, no backup.
+export const INGEST_BEFORE_COMMANDS = new Set([...DATA_JOB_COMMANDS, 'context', 'sessions'])
+
+export function shouldIngestBeforeCommand(args: readonly string[]): boolean {
+  const [command] = args
+  if (command === undefined || !INGEST_BEFORE_COMMANDS.has(command)) return false
   return !args.some((arg) => INFORMATION_FLAGS.has(arg))
 }
 

@@ -229,3 +229,22 @@ describe('shouldFilter and the dialect', () => {
     expect(shouldFilter('Set-Location x; workscribe status', [])).toBe(false)
   })
 })
+
+describe('isDuplicate for a command imported later', () => {
+  const base = { command: 'git status', cwd: '/repo', captured_at: '2026-12-05T09:00:10.000Z' }
+  const at = (isoTime: string) => Date.parse(isoTime)
+
+  it('imports a record older than the last stored row, instead of dropping it', () => {
+    expect(isDuplicate('git status', '/repo', base, 5000, at('2026-12-05T09:00:00.000Z'))).toBe(false)
+  })
+
+  it('keeps the same command from two sessions that are more than 5 seconds apart, either way round', () => {
+    expect(isDuplicate('git status', '/repo', base, 5000, at('2026-12-05T09:00:20.000Z'))).toBe(false)
+    expect(isDuplicate('git status', '/repo', base, 5000, at('2026-12-05T08:59:50.000Z'))).toBe(false)
+  })
+
+  it('still drops a real duplicate within 5 seconds, whichever is older', () => {
+    expect(isDuplicate('git status', '/repo', base, 5000, at('2026-12-05T09:00:13.000Z'))).toBe(true)
+    expect(isDuplicate('git status', '/repo', base, 5000, at('2026-12-05T09:00:07.000Z'))).toBe(true)
+  })
+})

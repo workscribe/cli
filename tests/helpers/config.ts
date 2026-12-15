@@ -16,6 +16,7 @@ export function createTestConfig(overrides: Partial<WorkscribeConfig> = {}): Wor
       agentEdits: true,
       agentMessages: false,
       excludePaths: [],
+      spool: true,
     },
     redact: { extra: [] },
     summary: { format: 'markdown' },

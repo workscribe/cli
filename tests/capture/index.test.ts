@@ -333,7 +333,7 @@ describe('captureCommand — bounded stored command', () => {
 
     const stored = 'git commit -F - <<EOF\nEOF\ngit switch -c feat/y'
     expect(mockInsertEvent).toHaveBeenCalledWith(expect.objectContaining({ command: stored }))
-    expect(mockIsDuplicate).toHaveBeenCalledWith(stored, '/repo', undefined)
+    expect(mockIsDuplicate).toHaveBeenCalledWith(stored, '/repo', undefined, undefined, expect.any(Number))
   })
 
   it('classifies the whole command, so a message in the heredoc is still read', () => {
@@ -359,7 +359,13 @@ describe('captureCommand — bounded stored command', () => {
 
     captureCommand({ command: 'deploy --token=FAKEVALUE', cwd: '/repo', exitCode: 0, durationMs: 10 })
 
-    expect(mockIsDuplicate).toHaveBeenCalledWith('deploy --token=[REDACTED]', '/repo', undefined)
+    expect(mockIsDuplicate).toHaveBeenCalledWith(
+      'deploy --token=[REDACTED]',
+      '/repo',
+      undefined,
+      undefined,
+      expect.any(Number)
+    )
   })
 
   it('keeps a heredoc body out of the hint of an unclassified command', () => {
@@ -1404,5 +1410,56 @@ describe('captureCommand — the shell dialect', () => {
 
     expect(mockNormalize).toHaveBeenCalledWith('git push', expect.objectContaining({ dialect: 'posix' }))
     expect(JSON.parse(mockInsertEvent.mock.calls[0][0].metadata)).not.toHaveProperty('dialect')
+  })
+})
+
+describe('captureCommand — a command imported later', () => {
+  const ENDED_AT = new Date('2026-12-05T09:14:09.870Z')
+
+  it('is stored with the time it ended, and judged a duplicate from that time', () => {
+    captureCommand({ command: 'npm test', cwd: '/repo', exitCode: 1, durationMs: 7757, capturedAt: ENDED_AT })
+
+    expect(mockInsertEvent).toHaveBeenCalledWith(expect.objectContaining({ captured_at: '2026-12-05T09:14:09.870Z' }))
+    expect(mockIsDuplicate).toHaveBeenCalledWith('npm test', '/repo', undefined, undefined, ENDED_AT.getTime())
+  })
+
+  it('takes the branch of the record, for the event, its dimensions and its ticket keys', () => {
+    captureCommand({ command: 'npm test', cwd: '/repo', exitCode: 0, durationMs: 5, branch: 'feat/WOR-9-x' })
+
+    expect(mockInsertEvent).toHaveBeenCalledWith(
+      expect.objectContaining({ branch: 'feat/WOR-9-x', tickets: expect.anything() })
+    )
+  })
+
+  it('stores no branch for a detached HEAD the record names, and asks git when the record says nothing', () => {
+    captureCommand({ command: 'npm test', cwd: '/repo', exitCode: 0, durationMs: 5, branch: null })
+    expect(mockInsertEvent).toHaveBeenLastCalledWith(expect.objectContaining({ branch: null }))
+
+    captureCommand({ command: 'npm run lint', cwd: '/repo', exitCode: 0, durationMs: 5 })
+    expect(mockInsertEvent).toHaveBeenLastCalledWith(expect.objectContaining({ branch: 'main' }))
+  })
+
+  it('asks the lookup it is given for the repo, so an import can ask each folder once', () => {
+    const repoContext = vi.fn(() => ({ repoName: 'other', branch: 'dev', root: '/other', remote: null }))
+
+    captureCommand({ command: 'npm test', cwd: '/repo', exitCode: 0, durationMs: 5, repoContext })
+
+    expect(repoContext).toHaveBeenCalledWith('/repo')
+    expect(mockGetRepoContext).not.toHaveBeenCalled()
+    expect(mockInsertEvent).toHaveBeenCalledWith(expect.objectContaining({ repo_name: 'other', branch: 'dev' }))
+  })
+
+  it.each([
+    ['paused', () => mockFs.existsSync.mockReturnValue(true)],
+    ['filtered', () => mockShouldFilter.mockReturnValue(true)],
+    ['duplicate', () => mockIsDuplicate.mockReturnValue(true)],
+  ])('says it was %s', (outcome, setUp) => {
+    setUp()
+    expect(captureCommand({ command: 'npm test', cwd: '/repo', exitCode: 0, durationMs: 5 })).toBe(outcome)
+    expect(mockInsertEvent).not.toHaveBeenCalled()
+  })
+
+  it('says it stored a command it stored', () => {
+    expect(captureCommand({ command: 'npm test', cwd: '/repo', exitCode: 0, durationMs: 5 })).toBe('stored')
   })
 })

@@ -156,6 +156,9 @@ function attributionOf({ agentSession, context, command, config, dialect }: Attr
   })
 }
 
+/** What `captureCommand` did with an event: stored it, or why it didn't (a spool import counts these). */
+export type CaptureOutcome = 'stored' | 'filtered' | 'duplicate' | 'paused' | 'excluded'
+
 export function captureCommand(opts: {
   command?: string
   cwd: string
@@ -182,16 +185,22 @@ export function captureCommand(opts: {
   intent?: string
   /** The shell that wrote the command; a PowerShell row says so in its metadata so every reader reads it as PowerShell */
   dialect?: ShellDialect
-}): void {
+  /** When the command ended, for a record imported later; the moment of capture when absent */
+  capturedAt?: Date
+  /** The branch the command ran on, as the record says (null: detached); absent asks git, as it does for a live command */
+  branch?: string | null
+  /** How a folder's repo is looked up; a spool import passes a cache so each folder is asked once */
+  repoContext?: (directory: string) => RepoContext
+}): CaptureOutcome {
   // Check pause flag before any I/O
-  if (fs.existsSync(PAUSE_FLAG_PATH)) return
+  if (fs.existsSync(PAUSE_FLAG_PATH)) return 'paused'
 
   const config = readConfig()
   const { cwd, exitCode, durationMs } = opts
 
   // An excluded folder is never recorded: dropped like a pause, before anything is looked up or stored
-  if (isExcluded({ cwd, file: opts.file, command: opts.command }, config.capture.excludePaths)) return
-  if (opts.from && isExcluded({ cwd, file: opts.from }, config.capture.excludePaths)) return
+  if (isExcluded({ cwd, file: opts.file, command: opts.command }, config.capture.excludePaths)) return 'excluded'
+  if (opts.from && isExcluded({ cwd, file: opts.from }, config.capture.excludePaths)) return 'excluded'
 
   // ─── IDE event path ──────────────────────────────────────────────────────────
   // When --type is provided, the caller has already classified the event.
@@ -199,7 +208,7 @@ export function captureCommand(opts: {
   if (opts.type) {
     const isEdit = opts.type === 'code_edit'
     // A delete or a rename is about a file: with none named there is nothing to record
-    if ((opts.type === FILE_DELETE_CATEGORY || opts.type === FILE_RENAME_CATEGORY) && !opts.file) return
+    if ((opts.type === FILE_DELETE_CATEGORY || opts.type === FILE_RENAME_CATEGORY) && !opts.file) return 'filtered'
     const isCreate = isEdit && opts.action === FILE_CREATE_ACTION
     const counts: EditCounts = { linesAdded: opts.linesAdded ?? null, linesRemoved: opts.linesRemoved ?? null }
     const capturedAt = new Date().toISOString()
@@ -219,7 +228,7 @@ export function captureCommand(opts: {
             windowMs: IDE_DEDUP_WINDOW_MS,
           }
         : null
-    if (repeatableEdit && mergeRecentEdit(repeatableEdit)) return
+    if (repeatableEdit && mergeRecentEdit(repeatableEdit)) return 'duplicate'
 
     // A shell task running in a hooked terminal already got captured with a
     // real category by the shell hook — skip the generic duplicate.
@@ -227,7 +236,7 @@ export function captureCommand(opts: {
       const lastForCwd = getLastEventForCwd(cwd)
       if (lastForCwd && !lastForCwd.source) {
         const lastTime = new Date(lastForCwd.captured_at).getTime()
-        if (Date.now() - lastTime < TASK_RUN_DEDUP_WINDOW_MS) return
+        if (Date.now() - lastTime < TASK_RUN_DEDUP_WINDOW_MS) return 'duplicate'
       }
     }
 
@@ -266,7 +275,7 @@ export function captureCommand(opts: {
       merge: mergeRuleOf(opts),
     })
     refreshStacksOf([dimensions.project], config)
-    return
+    return 'stored'
   }
 
   // ─── Shell event path ─────────────────────────────────────────────────────────
@@ -274,18 +283,23 @@ export function captureCommand(opts: {
   const dialect = opts.dialect ?? DEFAULT_DIALECT
 
   // 1. Filter noise commands
-  if (shouldFilter(command, config.capture.ignore, dialect)) return
+  if (shouldFilter(command, config.capture.ignore, dialect)) return 'filtered'
 
   // 2. Redact sensitive patterns — before the duplicate check, which compares what is stored
   const safeCommand = redact(command, config.redact.extra)
   const storedCommand = boundedCommand(safeCommand, dialect)
+  // One time for the event, the duplicate test and the end of an AI session's commit range, so they always agree: the
+  // record's own for a command imported later
+  const capturedAt = opts.capturedAt ?? new Date()
 
   // 3. Deduplicate: same command + same cwd within 5 seconds
   // A row from a source this one merges with isn't a duplicate to drop: the merge below gives it this event's source
   const merge = mergeRuleOf(opts)
   const last = getLastEvent()
   const isMergeable = merge !== undefined && canMergeAcrossSources(merge, opts.source ?? null, last?.source ?? null)
-  if (!isMergeable && isDuplicate(storedCommand, cwd, last ?? undefined)) return
+  if (!isMergeable && isDuplicate(storedCommand, cwd, last ?? undefined, undefined, capturedAt.getTime())) {
+    return 'duplicate'
+  }
 
   // 4. Normalize to typed event — first, because the repo depends on which step did the work
   // A script the project defines (`npm run lint`) is what its `package.json` says it runs (WOR-202); nothing is read for
@@ -299,16 +313,21 @@ export function captureCommand(opts: {
     dialect,
   })
 
-  if (category === 'ai_session' && config.capture.aiTools === false) return
+  if (category === 'ai_session' && config.capture.aiTools === false) return 'filtered'
 
   // 5. Extract git context from where the work happened — `git -C ../web commit` belongs to web, not here — named
   // exactly as the IDE path, notes and `context` name it
   const workDirectory = effectiveDirectory({ matchedStep: matchedStep ?? safeCommand, cwd, dialect })
   // `git -C <excluded> …` run from elsewhere worked in the excluded folder
-  if (workDirectory !== cwd && isExcluded({ cwd: workDirectory }, config.capture.excludePaths)) return
-  const context = getRepoContext(workDirectory, config)
+  if (workDirectory !== cwd && isExcluded({ cwd: workDirectory }, config.capture.excludePaths)) {
+    return 'excluded'
+  }
+  const repoContextOf = opts.repoContext ?? ((directory: string) => getRepoContext(directory, config))
+  const liveContext = repoContextOf(workDirectory)
+  // The record's branch wins, for the event's dimensions and ticket keys as well as its column
+  const context = opts.branch === undefined ? liveContext : { ...liveContext, branch: opts.branch }
   const attribution = attributionOf({ agentSession: opts.agentSession, context, command: safeCommand, config, dialect })
-  if (attribution.kind === 'excluded') return
+  if (attribution.kind === 'excluded') return 'excluded'
   const { repoName, branch } = context
   const metadata: Record<string, unknown> = {
     ...withMessageFromFile(normalizedMetadata, workDirectory, config.redact.extra),
@@ -322,9 +341,6 @@ export function captureCommand(opts: {
     if (firstToken) metadata.tool = firstToken
     metadata.hint = commandHint(storedCommand)
   }
-
-  // One time for the event and the end of an AI session's commit range, so the two always agree
-  const capturedAt = new Date()
 
   // 6. For ai_session events, enrich metadata
   if (category === 'ai_session') {
@@ -375,4 +391,5 @@ export function captureCommand(opts: {
     merge,
   })
   refreshStacksOf([dimensions.project, attribution.kind === 'project' ? attribution.project : null], config)
+  return 'stored'
 }

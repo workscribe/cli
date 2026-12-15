@@ -2,7 +2,13 @@ import { Command } from 'commander'
 import { registerAllCommands } from './cli/commands'
 
 declare const __WORKSCRIBE_VERSION__: string
-import { shouldRunDataJobs, shouldRunStartupChecks, shouldShowSkillNotice } from './cli/completions'
+import {
+  shouldIngestBeforeCommand,
+  shouldRunDataJobs,
+  shouldRunStartupChecks,
+  shouldShowSkillNotice,
+} from './cli/completions'
+import { runIngestBeforeCommand } from './cli/spool-ingest'
 import { runDataJobsBeforeCommand } from './cli/data-jobs'
 import { runRetentionBeforeCommand } from './cli/retention-run'
 import { showOutdatedSkillNotice } from './skills/outdated-notice'
@@ -15,6 +21,12 @@ if (shouldRunStartupChecks(invokedCommand)) {
 }
 if (shouldShowSkillNotice(process.argv.slice(2))) {
   showOutdatedSkillNotice(__WORKSCRIBE_VERSION__)
+}
+
+// Before a command that reads: import what a shell spooled, so the last minute of commands is in the answer (never
+// the background capture; `context` and `sessions` get this and nothing more)
+if (shouldIngestBeforeCommand(process.argv.slice(2))) {
+  runIngestBeforeCommand()
 }
 
 // Before a data command people typed: record the version and give pending data jobs a short budget (never in the
