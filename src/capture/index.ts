@@ -35,6 +35,7 @@ import { packageScriptResolver } from './project-scripts'
 import { readProjectFiles } from '../stack/project-files'
 import { attributeCommand, type Attribution } from './attribution'
 import { commandFileLinks } from './file-links'
+import { DEFAULT_DIALECT, dialectMetadata, type ShellDialect } from './shell-dialect'
 import type { AgentSessionRef } from '../db/agent-sessions'
 import {
   FILE_CREATE_ACTION,
@@ -130,6 +131,7 @@ interface AttributionContext {
   context: RepoContext
   command: string
   config: WorkscribeConfig
+  dialect: ShellDialect
 }
 
 /**
@@ -137,7 +139,7 @@ interface AttributionContext {
  * above the repo has no project (WOR-201). Only such an event is read by the folders its command went into; a person's
  * shell already reports where the shell ended up.
  */
-function attributionOf({ agentSession, context, command, config }: AttributionContext): Attribution {
+function attributionOf({ agentSession, context, command, config, dialect }: AttributionContext): Attribution {
   if (!agentSession || context.project) return { kind: 'none' }
   // Git is asked once for a folder the command goes into more than once
   const projects = new Map<string, ReturnType<typeof projectRecord>>()
@@ -150,6 +152,7 @@ function attributionOf({ agentSession, context, command, config }: AttributionCo
     home: os.homedir(),
     projectAt,
     isExcludedFolder: (directory) => isExcluded({ cwd: directory }, config.capture.excludePaths),
+    dialect,
   })
 }
 
@@ -177,6 +180,8 @@ export function captureCommand(opts: {
   overlaps?: HookOverlaps
   /** What the agent said the command is for, already redacted and cut (`storableIntent`); stored as `metadata.intent` */
   intent?: string
+  /** The shell that wrote the command; a PowerShell row says so in its metadata so every reader reads it as PowerShell */
+  dialect?: ShellDialect
 }): void {
   // Check pause flag before any I/O
   if (fs.existsSync(PAUSE_FLAG_PATH)) return
@@ -266,13 +271,14 @@ export function captureCommand(opts: {
 
   // ─── Shell event path ─────────────────────────────────────────────────────────
   const command = opts.command as string
+  const dialect = opts.dialect ?? DEFAULT_DIALECT
 
   // 1. Filter noise commands
-  if (shouldFilter(command, config.capture.ignore)) return
+  if (shouldFilter(command, config.capture.ignore, dialect)) return
 
   // 2. Redact sensitive patterns — before the duplicate check, which compares what is stored
   const safeCommand = redact(command, config.redact.extra)
-  const storedCommand = boundedCommand(safeCommand)
+  const storedCommand = boundedCommand(safeCommand, dialect)
 
   // 3. Deduplicate: same command + same cwd within 5 seconds
   // A row from a source this one merges with isn't a duplicate to drop: the merge below gives it this event's source
@@ -290,22 +296,24 @@ export function captureCommand(opts: {
     matchedStep,
   } = normalizeCommand(safeCommand, {
     resolver: packageScriptResolver({ cwd, home: os.homedir() }),
+    dialect,
   })
 
   if (category === 'ai_session' && config.capture.aiTools === false) return
 
   // 5. Extract git context from where the work happened — `git -C ../web commit` belongs to web, not here — named
   // exactly as the IDE path, notes and `context` name it
-  const workDirectory = effectiveDirectory({ matchedStep: matchedStep ?? safeCommand, cwd })
+  const workDirectory = effectiveDirectory({ matchedStep: matchedStep ?? safeCommand, cwd, dialect })
   // `git -C <excluded> …` run from elsewhere worked in the excluded folder
   if (workDirectory !== cwd && isExcluded({ cwd: workDirectory }, config.capture.excludePaths)) return
   const context = getRepoContext(workDirectory, config)
-  const attribution = attributionOf({ agentSession: opts.agentSession, context, command: safeCommand, config })
+  const attribution = attributionOf({ agentSession: opts.agentSession, context, command: safeCommand, config, dialect })
   if (attribution.kind === 'excluded') return
   const { repoName, branch } = context
   const metadata: Record<string, unknown> = {
     ...withMessageFromFile(normalizedMetadata, workDirectory, config.redact.extra),
     ...(opts.intent ? { intent: opts.intent } : {}),
+    ...dialectMetadata(dialect),
   }
 
   // Hint passthrough: preserve context for unrecognised commands so the AI can describe them
@@ -356,7 +364,7 @@ export function captureCommand(opts: {
     source: opts.source ?? null,
     file_path: null,
   }
-  const files = commandFileLinks({ command: safeCommand, cwd, exitCode: storedExitCode, context, config })
+  const files = commandFileLinks({ command: safeCommand, cwd, exitCode: storedExitCode, context, config, dialect })
   const dimensions = { ...eventDimensions(context), files }
   insertEvent({
     ...shellEvent,

@@ -208,3 +208,24 @@ describe('isDuplicate', () => {
     expect(isDuplicate('deploy --token=[REDACTED]', '/projects/myapp', stored, 5000, now)).toBe(true)
   })
 })
+
+describe('shouldFilter and the dialect', () => {
+  it('reads a PowerShell command in its own syntax: `Set-Location` is glue there, `ls` still ignored', () => {
+    expect(shouldFilter('Set-Location x; ls', ['ls'], 'pwsh')).toBe(true)
+    expect(shouldFilter('Set-Location x; npm test', ['ls'], 'pwsh')).toBe(false)
+  })
+
+  it('drops a PowerShell call of workscribe, written with the call operator', () => {
+    expect(shouldFilter('& workscribe status', [], 'pwsh')).toBe(true)
+  })
+
+  it('keeps a PowerShell call of other work after the operator', () => {
+    expect(shouldFilter('& npm test', [], 'pwsh')).toBe(false)
+    expect(shouldFilter('& workscribe status; & npm test', [], 'pwsh')).toBe(false)
+  })
+
+  it('drops workscribe after a PowerShell glue word, which POSIX rules do not take for glue', () => {
+    expect(shouldFilter('Set-Location x; workscribe status', [], 'pwsh')).toBe(true)
+    expect(shouldFilter('Set-Location x; workscribe status', [])).toBe(false)
+  })
+})

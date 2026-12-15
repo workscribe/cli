@@ -24,3 +24,12 @@ describe('effectiveDirectory', () => {
     expect(effectiveDirectory({ matchedStep: 'git commit -m y', cwd: '/r/web' })).toBe('/r/web')
   })
 })
+
+describe('effectiveDirectory and the dialect', () => {
+  it('reads `git.exe -C` in PowerShell only, as the rules do', () => {
+    expect(effectiveDirectory({ matchedStep: 'git.exe -C ../web status', cwd: '/work/app', dialect: 'pwsh' })).toBe(
+      '/work/web'
+    )
+    expect(effectiveDirectory({ matchedStep: 'git.exe -C ../web status', cwd: '/work/app' })).toBe('/work/app')
+  })
+})

@@ -157,3 +157,31 @@ describe('movedMetadata', () => {
     expect(movedMetadata({ command: 'ls', metadata })).toBe(metadata)
   })
 })
+
+describe("read-only-commands job and a row's dialect", () => {
+  it('reads a PowerShell row as PowerShell: its cmdlet is a read, and the row keeps its dialect', () => {
+    const db = database()
+    const event = insert(db, { command: 'Get-ChildItem src', category: 'other', metadata: '{"dialect":"pwsh"}' })
+    runJob(db)
+    expect(row(db, event).category).toBe('exploring')
+    expect(JSON.parse(row(db, event).metadata ?? '{}')).toMatchObject({ dialect: 'pwsh', tool: 'get-childitem' })
+  })
+
+  it('leaves a PowerShell cmdlet that a row with no dialect would not read, as it was', () => {
+    const db = database()
+    const event = insert(db, { command: 'Get-ChildItem src', category: 'other' })
+    runJob(db)
+    expect(row(db, event).category).toBe('other')
+  })
+
+  it('does not take a PowerShell block for a read', () => {
+    const db = database()
+    const event = insert(db, {
+      command: 'Get-ChildItem | ForEach-Object { Remove-Item $_ }',
+      category: 'other',
+      metadata: '{"dialect":"pwsh"}',
+    })
+    runJob(db)
+    expect(row(db, event).category).toBe('other')
+  })
+})

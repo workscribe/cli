@@ -167,3 +167,17 @@ describe('npx-flag-commands job', () => {
     expect(names.indexOf(npxFlagCommandsJob.name)).toBeLessThan(names.indexOf(dropOldSessionsJob.name))
   })
 })
+
+describe("npx-flag-commands job and a row's dialect", () => {
+  it('keeps the dialect of a row it moves', () => {
+    const db = database()
+    const event = insert(db, {
+      command: 'npx --no-install eslint .',
+      category: 'running',
+      metadata: '{"tool":"--no-install","dialect":"pwsh"}',
+    })
+    runJob(db)
+    expect(row(db, event).category).not.toBe('running')
+    expect(JSON.parse(row(db, event).metadata ?? '{}')).toMatchObject({ dialect: 'pwsh' })
+  })
+})

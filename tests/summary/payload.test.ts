@@ -827,3 +827,25 @@ describe('eventRowToPayload: the files an event created, deleted or renamed (WOR
     })
   })
 })
+
+describe("eventRowToPayload and a row's dialect", () => {
+  it('reads a PowerShell row as PowerShell: its git moves are not read yet, and its dialect is never told', () => {
+    const command = 'git switch -c feat/x'
+    const powershell = eventRowToPayload(
+      makeEvent({ command, category: 'versioning', metadata: '{"dialect":"pwsh","tool":"git"}' })
+    )
+    const posix = eventRowToPayload(makeEvent({ command, category: 'versioning', metadata: '{"tool":"git"}' }))
+
+    expect(posix.gitMoves).toBeDefined()
+    expect(powershell.gitMoves).toBeUndefined()
+    expect(powershell.metadata).toEqual({ tool: 'git' })
+  })
+
+  it('gives no credit to the 0 of a PowerShell line with structure that POSIX would credit', () => {
+    const command = 'npm test; Write-Host done'
+    const powershell = eventRowToPayload(
+      makeEvent({ command, category: 'testing', exit_code: 0, metadata: '{"dialect":"pwsh"}' })
+    )
+    expect(powershell.exitCode).toBeNull()
+  })
+})

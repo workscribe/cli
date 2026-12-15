@@ -3,6 +3,7 @@ import type { BatchResult, DataJob, JobVerification } from './types'
 import { normalizeCommand } from '../../normalize/patterns'
 import { isResolvedMetadata } from '../../normalize/project-scripts/resolve'
 import { stdinScriptCount } from '../../normalize/stdin-scripts'
+import { dialectOfMetadata } from '../../capture/shell-dialect'
 
 // Moves stored `python3 - <<EOF` commands out of `exploring` (WOR-215). A script read from standard input was taken for
 // code that only prints, so it was filed as a read, and a script that rewrote files vanished from the story and from
@@ -52,10 +53,10 @@ function readCandidates(db: MigrationDatabase, afterId: number, limit: number): 
 }
 
 function isMovable(event: StoredEvent): boolean {
+  if (isResolvedMetadata(event.metadata)) return false
+  const dialect = dialectOfMetadata(event.metadata)
   return (
-    !isResolvedMetadata(event.metadata) &&
-    stdinScriptCount(event.command) > 0 &&
-    normalizeCommand(event.command).category !== EXPLORING
+    stdinScriptCount(event.command, dialect) > 0 && normalizeCommand(event.command, { dialect }).category !== EXPLORING
   )
 }
 
@@ -64,8 +65,9 @@ function runBatch(db: MigrationDatabase, afterId: number, limit: number): BatchR
   if (events.length === 0) return { lastId: null, issues: [] }
   const update = db.prepare('UPDATE events SET category = ?, metadata = ? WHERE id = ?')
   for (const event of events) {
-    if (isResolvedMetadata(event.metadata) || stdinScriptCount(event.command) === 0) continue
-    const { category, metadata } = normalizeCommand(event.command)
+    const dialect = dialectOfMetadata(event.metadata)
+    if (isResolvedMetadata(event.metadata) || stdinScriptCount(event.command, dialect) === 0) continue
+    const { category, metadata } = normalizeCommand(event.command, { dialect })
     if (category !== EXPLORING) update.run(category, movedMetadata(event.metadata, metadata), event.id)
   }
   return { lastId: events[events.length - 1].id, issues: [] }

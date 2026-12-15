@@ -1,6 +1,7 @@
 import type { MigrationDatabase } from '../migration-types'
 import type { BatchResult, DataJob, JobVerification } from './types'
 import { normalizeCommand } from '../../normalize/patterns'
+import { dialectOfMetadata } from '../../capture/shell-dialect'
 import { isResolvedMetadata } from '../../normalize/project-scripts/resolve'
 import type { NormalizedEvent } from '../../normalize/patterns'
 
@@ -156,7 +157,7 @@ function isResolvedThroughProject(event: StoredEvent): boolean {
 /** What a new capture says this row is, when that is another category the job may move it to. */
 function newClassification(event: StoredEvent): NormalizedEvent | null {
   if (isResolvedThroughProject(event)) return null
-  const classified = normalizeCommand(event.command)
+  const classified = normalizeCommand(event.command, { dialect: dialectOfMetadata(event.metadata) })
   const isMovable = classified.category !== event.category && !NEVER_MOVED_TO.has(classified.category)
   return isMovable ? classified : null
 }

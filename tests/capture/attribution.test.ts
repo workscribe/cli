@@ -58,3 +58,21 @@ describe('attributeCommand', () => {
     })
   })
 })
+
+describe('attributeCommand and the dialect', () => {
+  const project = { identity: 'remote:github.com/acme/api' } as ProjectRecord
+  const input = {
+    command: 'cd /work/api && npm test',
+    home: '/home/dev',
+    projectAt: () => project,
+    isExcludedFolder: () => false,
+  }
+
+  it('follows the folders of a POSIX command', () => {
+    expect(attributeCommand(input)).toEqual({ kind: 'project', project })
+  })
+
+  it('leads none from a PowerShell command, whose folders are not read yet', () => {
+    expect(attributeCommand({ ...input, dialect: 'pwsh' })).toEqual({ kind: 'none' })
+  })
+})

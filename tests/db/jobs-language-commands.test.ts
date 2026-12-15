@@ -278,3 +278,15 @@ describe('language-commands job', () => {
     expect(names.indexOf(languageCommandsJob.name)).toBeLessThan(names.indexOf(dropOldSessionsJob.name))
   })
 })
+
+describe("language-commands job and a row's dialect", () => {
+  it('moves a PowerShell row by the rules of its `.exe` name, which a row with no dialect would not match', () => {
+    const db = database()
+    const powershell = insert(db, { command: 'cargo.exe clippy', category: 'other', metadata: '{"dialect":"pwsh"}' })
+    const posix = insert(db, { command: 'cargo.exe clippy', category: 'other' })
+    runJob(db)
+    expect(row(db, powershell).category).not.toBe('other')
+    expect(JSON.parse(row(db, powershell).metadata ?? '{}')).toMatchObject({ dialect: 'pwsh' })
+    expect(row(db, posix).category).toBe('other')
+  })
+})

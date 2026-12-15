@@ -166,8 +166,8 @@ const MOVE_READERS: Record<string, (words: string[]) => GitMove | null> = {
  */
 export function gitMovesOf(command: string, dialect: ShellDialect = DEFAULT_DIALECT): GitMove[] {
   if (isPowerShell(dialect)) return []
-  return commandSteps(command).flatMap((step) => {
-    const invocation = parseGitInvocation(simpleCommandOf(step))
+  return commandSteps(command, dialect).flatMap((step) => {
+    const invocation = parseGitInvocation(simpleCommandOf(step, dialect), dialect)
     const readMove = invocation?.subcommand ? MOVE_READERS[invocation.subcommand] : undefined
     const move = readMove?.(invocation?.args.map((arg) => arg.word) ?? [])
     return move ? [move] : []

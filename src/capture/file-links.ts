@@ -10,6 +10,7 @@ import { fileOperationsOf } from '../normalize/file-operations'
 import type { FileLink } from '../db/dimensions'
 import type { RepoContext } from './git'
 import type { WorkscribeConfig } from '../config'
+import { DEFAULT_DIALECT, type ShellDialect } from './shell-dialect'
 
 interface CommandFileLinksInput {
   /** The command as stored (redacted: a path is never what is redacted) */
@@ -20,6 +21,8 @@ interface CommandFileLinksInput {
   /** The repo the command worked in */
   context: RepoContext
   config: WorkscribeConfig
+  /** The shell that wrote the command (PowerShell's file operations aren't read yet, so it links nothing) */
+  dialect?: ShellDialect
 }
 
 // A command naming more files than this links the first of them: capture runs after every command and must stay quick
@@ -37,9 +40,16 @@ function isDirectory(target: string): boolean {
  * The command's deleted and renamed files that are in its repo and not in an excluded folder, when its exit says they
  * were: a 0 for a line like `rm a || echo failed` or `rm a; echo done` is not the `rm`'s, so it links nothing.
  */
-export function commandFileLinks({ command, cwd, exitCode, context, config }: CommandFileLinksInput): FileLink[] {
-  if (exitCode !== 0 || context.root === null || !isExitOfEveryStep(command)) return []
-  const operations = fileOperationsOf({ command, cwd, home: os.homedir(), isDirectory })
+export function commandFileLinks({
+  command,
+  cwd,
+  exitCode,
+  context,
+  config,
+  dialect = DEFAULT_DIALECT,
+}: CommandFileLinksInput): FileLink[] {
+  if (exitCode !== 0 || context.root === null || !isExitOfEveryStep(command, dialect)) return []
+  const operations = fileOperationsOf({ command, cwd, home: os.homedir(), isDirectory, dialect })
   const links = operations.flatMap((operation) => {
     if (isExcluded({ cwd, file: operation.path }, config.capture.excludePaths)) return []
     const link = fileLinkInRepo(context, operation.path, operation.action)

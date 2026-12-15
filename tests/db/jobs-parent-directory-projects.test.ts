@@ -222,3 +222,14 @@ describe('what attributing does to a saved summary', () => {
     expect(findSummaryThread(saved(null, 10), block(after))).toBeNull()
   })
 })
+
+describe("the parent-directory-projects job and a row's dialect", () => {
+  it('attributes no PowerShell row by its cd, whose folders are not read yet, where a POSIX row is', () => {
+    const db = database()
+    const powershell = insertEvent(db, { command: `cd ${CLI_ROOT} && npm test`, metadata: '{"dialect":"pwsh"}' })
+    const posix = insertEvent(db, { command: `cd ${CLI_ROOT} && npm test` })
+    run(db)
+    expect(attributed(db, powershell)).toBeNull()
+    expect(attributed(db, posix)).toBe(CLI)
+  })
+})

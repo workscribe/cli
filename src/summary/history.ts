@@ -1,6 +1,7 @@
 // What `history` shows: a repo's commands in order, each with the branch moves it made in plain language and where
 // to look to get back what it changed. Pure: it reads stored (already redacted) commands, so past days work too.
 import { commandSteps, simpleCommandOf } from '../capture/command-steps'
+import { DEFAULT_DIALECT, dialectOfMetadata, type ShellDialect } from '../capture/shell-dialect'
 import { parseGitInvocation } from '../normalize/git-invocation'
 import { describeEventMoves } from '../ai/engines/template/branch-moves'
 import { agentNameOf } from '../ai/engines/template/agents'
@@ -31,8 +32,10 @@ export interface History {
 const EDITOR_SOURCE = 'vscode'
 
 /** Whether any step of the command is a git command: `git -C dir log`, compound and agent commands count. */
-export function isGitCommand(command: string): boolean {
-  return commandSteps(command).some((step) => parseGitInvocation(simpleCommandOf(step)) !== null)
+export function isGitCommand(command: string, dialect: ShellDialect = DEFAULT_DIALECT): boolean {
+  return commandSteps(command, dialect).some(
+    (step) => parseGitInvocation(simpleCommandOf(step, dialect), dialect) !== null
+  )
 }
 
 function sourceLabel(source: string | null): string {
@@ -50,7 +53,7 @@ export function buildHistory(rows: EventRow[], { all }: { all: boolean }): Histo
   const payloads = rows.map(eventRowToPayload)
   const { perEvent, leftStashed } = describeEventMoves(payloads)
   const entries = rows.flatMap((row, index): HistoryEntry[] => {
-    const isGit = isGitCommand(row.command)
+    const isGit = isGitCommand(row.command, dialectOfMetadata(row.metadata))
     if (!isGit && !all) return []
     return [
       {
