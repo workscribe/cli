@@ -17,6 +17,10 @@ export const LEGACY_DIR = legacyDir
 // All directories that must exist for Workscribe to function (deduplicated for legacy installs).
 export const REQUIRED_DIRS: string[] = [...new Set([xdgDataDir, xdgConfigDir, xdgStateDir, LEGACY_DIR])]
 
+// The folders that hold the data, config and state: the ones OneDrive must not sync (`~/.workscribe` holds only the
+// empty alerts signal unless it is the store itself)
+export const STORE_DIRS: string[] = [...new Set([xdgDataDir, xdgConfigDir, xdgStateDir])]
+
 export const WORKSCRIBE_DIR = xdgDataDir
 export const DB_PATH = path.join(xdgDataDir, 'workscribe.db')
 export const CONFIG_PATH = path.join(xdgConfigDir, 'config.json')

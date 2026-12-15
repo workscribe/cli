@@ -3,7 +3,7 @@ import fs from 'fs'
 import path from 'path'
 import prompts from 'prompts'
 import chalk from 'chalk'
-import { CONFIG_PATH, REQUIRED_DIRS } from '../utils/paths'
+import { CONFIG_PATH, REQUIRED_DIRS, STORE_DIRS } from '../utils/paths'
 import { isInOneDrive, isNamedLikeOneDrive, ONEDRIVE_ROOT_VARIABLES } from '../utils/onedrive'
 import { canonicalPath } from '../capture/excluded-paths'
 import { fail } from './fail'
@@ -65,7 +65,7 @@ function runDataDirectoriesStep(): void {
   step(1, TOTAL_STEPS, 'Creating data directories')
 
   const oneDriveEnvironment = withCanonicalOneDriveRoots(process.env)
-  const syncedDir = REQUIRED_DIRS.find((dir) =>
+  const syncedDir = STORE_DIRS.find((dir) =>
     [dir, canonicalPath(dir)].some((spelling) => isInOneDrive(spelling, oneDriveEnvironment))
   )
   if (syncedDir) {
@@ -74,7 +74,9 @@ function runDataDirectoriesStep(): void {
     )
   }
 
-  const namedLikeOneDrive = REQUIRED_DIRS.find((dir) => isNamedLikeOneDrive(dir))
+  const namedLikeOneDrive = STORE_DIRS.find((dir) =>
+    [dir, canonicalPath(dir)].some((spelling) => isNamedLikeOneDrive(spelling))
+  )
   if (namedLikeOneDrive) {
     log.warn(
       `${namedLikeOneDrive} has a folder named OneDrive above it. If OneDrive syncs it, your data is copied there: move your profile's app data out of it.`
