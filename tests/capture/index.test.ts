@@ -1387,3 +1387,22 @@ describe('captureCommand — the stack of the project (WOR-172)', () => {
     expect(mockInsertEvent).toHaveBeenCalledTimes(1)
   })
 })
+
+describe('captureCommand — the shell dialect', () => {
+  it('reads the command in the dialect it was given and stores it, so a reader finds it again', () => {
+    captureCommand({ command: 'Get-Content x', cwd: '/repo', exitCode: 0, durationMs: 5, dialect: 'pwsh' })
+
+    expect(mockShouldFilter).toHaveBeenCalledWith('Get-Content x', [], 'pwsh')
+    expect(mockNormalize).toHaveBeenCalledWith('Get-Content x', expect.objectContaining({ dialect: 'pwsh' }))
+    expect(JSON.parse(mockInsertEvent.mock.calls[0][0].metadata)).toMatchObject({ dialect: 'pwsh' })
+  })
+
+  it('stores no dialect for a POSIX command, as before', () => {
+    mockNormalize.mockReturnValue({ category: 'shipping', metadata: { tool: 'git' } })
+
+    captureCommand({ command: 'git push', cwd: '/repo', exitCode: 0, durationMs: 5 })
+
+    expect(mockNormalize).toHaveBeenCalledWith('git push', expect.objectContaining({ dialect: 'posix' }))
+    expect(JSON.parse(mockInsertEvent.mock.calls[0][0].metadata)).not.toHaveProperty('dialect')
+  })
+})

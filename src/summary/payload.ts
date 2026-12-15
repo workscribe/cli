@@ -10,6 +10,7 @@ import { isShellExpansion, withoutShellExpansions } from '../normalize/dependenc
 import { reportedExitCode } from '../normalize/exit-evidence'
 import { gitMovesOf, type GitMove } from '../normalize/git-move'
 import { mentionsStdinInterpreter, stdinScriptCount } from '../normalize/stdin-scripts'
+import { dialectOfMetadata, withoutDialect, type ShellDialect } from '../capture/shell-dialect'
 import type { AgentSessionPayload, EventPayload, SessionPayload } from '../ai/types'
 import type { AgentSessionInfo } from '../db/agent-sessions'
 import { FILE_RENAME_CATEGORY } from '../db/dimensions'
@@ -77,9 +78,9 @@ function withResolvedBranchNames(moves: GitMove[], row: EventRow): GitMove[] {
  * which step did — except that a new branch the session is now on was created (`git switch -c x && npm test` with
  * failing tests), so only that move is kept.
  */
-function gitMovesField(row: EventRow): Pick<EventPayload, 'gitMoves'> {
+function gitMovesField(row: EventRow, dialect: ShellDialect): Pick<EventPayload, 'gitMoves'> {
   if (!MENTIONS_GIT.test(row.command)) return {}
-  const moves = withResolvedBranchNames(gitMovesOf(row.command), row)
+  const moves = withResolvedBranchNames(gitMovesOf(row.command, dialect), row)
   const gitMoves = isFailedCommand(row)
     ? moves.filter((move) => move.kind === 'create-branch' && move.branch === row.branch)
     : moves
@@ -90,19 +91,20 @@ function gitMovesField(row: EventRow): Pick<EventPayload, 'gitMoves'> {
  * How many scripts the command ran from standard input (`python3 - <<EOF`): their bodies aren't stored, so the story can
  * only say they ran. Read from the command, whatever step set the event's category.
  */
-function scriptsField(row: EventRow): Pick<EventPayload, 'scripts'> {
+function scriptsField(row: EventRow, dialect: ShellDialect): Pick<EventPayload, 'scripts'> {
   if (!mentionsStdinInterpreter(row.command)) return {}
-  const scripts = stdinScriptCount(row.command)
+  const scripts = stdinScriptCount(row.command, dialect)
   return scripts > 0 ? { scripts } : {}
 }
 
 /**
  * What an event stores beside its category, as a payload carries it. A rename's old path is a path, and no path of a
  * renamed or deleted file goes anywhere yet (WOR-175): it is dropped here, so no contract or prompt can have it.
+ * The row's dialect is how the rows are read, not something to tell: it is dropped too, so no contract or prompt gains a key.
  * Package names stored before WOR-196 can hold shell expansions (`$(cat list.txt)` stored as two words).
  */
 function metadataOf(row: EventRow): Record<string, unknown> {
-  const metadata = parseMetadata(row.metadata)
+  const metadata = withoutDialect(parseMetadata(row.metadata))
   if (row.category === FILE_RENAME_CATEGORY) {
     const { from: _from, ...rest } = metadata
     return rest
@@ -114,6 +116,7 @@ function metadataOf(row: EventRow): Record<string, unknown> {
 
 export function eventRowToPayload(row: EventRow): EventPayload {
   const metadata = metadataOf(row)
+  const dialect = dialectOfMetadata(row.metadata)
   const payload: EventPayload = {
     category: row.category,
     metadata,
@@ -122,6 +125,7 @@ export function eventRowToPayload(row: EventRow): EventPayload {
       category: row.category,
       exitCode: row.exit_code,
       tool: typeof metadata.tool === 'string' ? metadata.tool : null,
+      dialect,
     }),
     durationMs: row.duration_ms,
     branch: row.branch,
@@ -129,8 +133,8 @@ export function eventRowToPayload(row: EventRow): EventPayload {
     ...(row.source ? { source: row.source } : {}),
     ...(row.agent_session_id == null ? {} : { agentSessionId: row.agent_session_id }),
     ...(row.category === 'code_edit' && row.file_path ? { filePath: row.file_path } : {}),
-    ...gitMovesField(row),
-    ...scriptsField(row),
+    ...gitMovesField(row, dialect),
+    ...scriptsField(row, dialect),
   }
   if (row.category !== 'other' || typeof metadata.hint !== 'string') return payload
 

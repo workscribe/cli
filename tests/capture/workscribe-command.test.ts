@@ -77,3 +77,23 @@ describe('isWorkscribeOnlyCommand — loop headers', () => {
     expect(isWorkscribeOnlyCommand('for f in $(npm test); do workscribe note $f; done')).toBe(false)
   })
 })
+
+describe('isWorkscribeOnlyCommand in PowerShell', () => {
+  it.each(['workscribe status', '& workscribe status', 'Set-Location x; & workscribe status'])(
+    'takes %s',
+    (command) => {
+      expect(isWorkscribeOnlyCommand(command, 'pwsh')).toBe(true)
+    }
+  )
+
+  it.each(['workscribe note (npm test)', '& workscribe note { npm test }', 'workscribe note @(Get-Date)'])(
+    'does not take %s, which runs what is in its group or block',
+    (command) => {
+      expect(isWorkscribeOnlyCommand(command, 'pwsh')).toBe(false)
+    }
+  )
+
+  it('takes a quoted parenthesis for text', () => {
+    expect(isWorkscribeOnlyCommand('workscribe note "fixed (mostly)"', 'pwsh')).toBe(true)
+  })
+})

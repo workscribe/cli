@@ -7,6 +7,7 @@ import { linkEventTickets } from '../tickets'
 import { countOf, getMetaValue } from './store'
 import { TICKET_PATTERN_KEY } from './ticket-refs'
 import { directoriesOfCommand } from '../../normalize/command-directories'
+import { dialectOfMetadata } from '../../capture/shell-dialect'
 import { attributableProject, projectHolding, type ProjectPaths } from '../../summary/directory-scope'
 import { ticketKeysOf, ticketPatternOf } from '../../capture/tickets'
 
@@ -41,7 +42,11 @@ export interface ParentDirectoryProjectsOptions {
 function projectOfWork(event: EventToAttribute, projects: ProjectPaths[], homeDir: string): number | null {
   const holder = (directory: string) => projectHolding(directory, projects, homeDir)
   if (event.file_path !== null) return path.isAbsolute(event.file_path) ? holder(event.file_path) : null
-  const directories = directoriesOfCommand({ command: event.command, home: homeDir })
+  const directories = directoriesOfCommand({
+    command: event.command,
+    home: homeDir,
+    dialect: dialectOfMetadata(event.metadata),
+  })
   return directories === null ? null : attributableProject(directories, holder)
 }
 

@@ -1,6 +1,7 @@
 // What a day's `exploring` rows read, for the story's Read line. Pure: the caller says where each folder's repository is
 // and which paths git ignores (`src/summary/read-resolver.ts`), so this never touches git or the file system.
 import { readPathsOf } from '../normalize/read-paths'
+import { dialectOfMetadata } from '../capture/shell-dialect'
 import type { EventRow } from '../db/types'
 
 const READING_CATEGORY = 'exploring'
@@ -24,7 +25,7 @@ function candidatesOf(rows: EventRow[], resolver: ReadPathResolver): RowReads[] 
     if (row.category !== READING_CATEGORY) return []
     const repoRoot = resolver.repoRootOf(row.cwd)
     if (repoRoot === null) return []
-    const paths = readPathsOf(row.command, { cwd: row.cwd, repoRoot })
+    const paths = readPathsOf(row.command, { cwd: row.cwd, repoRoot, dialect: dialectOfMetadata(row.metadata) })
     return paths.length > 0 ? [{ index, repoRoot, paths }] : []
   })
 }

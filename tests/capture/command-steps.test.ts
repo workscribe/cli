@@ -313,3 +313,11 @@ describe('boundedCommand', () => {
     expect(boundedCommand(`echo ${'x'.repeat(MAX_STORED_COMMAND_LENGTH * 2)}`)).toHaveLength(MAX_STORED_COMMAND_LENGTH)
   })
 })
+
+describe('simpleCommandOf and the PowerShell call operator', () => {
+  it('reads `& git status` as `git status` in PowerShell, and leaves a POSIX step as it is', () => {
+    expect(simpleCommandOf('& git status', 'pwsh')).toBe('git status')
+    expect(simpleCommandOf('&  npm test', 'pwsh')).toBe('npm test')
+    expect(simpleCommandOf('& git status')).toBe('& git status')
+  })
+})

@@ -277,13 +277,21 @@ export function withoutExecutableSuffix(command: string, dialect: ShellDialect =
   return isPowerShell(dialect) ? command.replace(WINDOWS_EXECUTABLE_NAME, '$1') : command
 }
 
+/** PowerShell's call operator at the start of a statement runs the command that follows by name: `& git status`. */
+const POWERSHELL_CALL_OPERATOR = /^&\s+/
+
+/** The step without a PowerShell call operator in front of it; any other dialect's step as it is. */
+export function withoutCallOperator(step: string, dialect: ShellDialect = DEFAULT_DIALECT): string {
+  return isPowerShell(dialect) ? step.trim().replace(POWERSHELL_CALL_OPERATOR, '') : step
+}
+
 /**
  * The command a step mainly runs, in a form the normalizer rules can match: leading assignments, everything
  * after the first `|`, and redirections removed; `pnpm exec tsc` read as `npx tsc`. For an assignment or a
  * loop header that runs a command (`f=$(find . -name x)`, `for f in $(npm test)`), the command inside.
  */
 export function simpleCommandOf(step: string, dialect: ShellDialect = DEFAULT_DIALECT): string {
-  const command = withoutLeadingAssignments(step)
+  const command = withoutLeadingAssignments(withoutCallOperator(step, dialect))
   if (command === '' || STRUCTURE_HEADER.test(command)) return step.match(FIRST_SUBSTITUTION)?.[1]?.trim() ?? ''
   const [firstStage = ''] = splitOutsideQuotes(command, PIPE_SEPARATORS, dialect)
   const typedCommand = withoutRedirections(firstStage, dialect).replace(/\s+/g, ' ').trim()

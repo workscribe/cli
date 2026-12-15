@@ -2,6 +2,7 @@
 // looked at on disk.
 import path from 'path'
 import { type GitInvocation, parseGitInvocation } from './git-invocation'
+import type { ShellDialect } from '../capture/shell-dialect'
 
 /** A literal directory that can be followed — not `~`, `$VAR`, `-` or a substitution, which only the shell expands. */
 function isLiteralDirectory(directory: string | null | undefined): directory is string {
@@ -31,7 +32,7 @@ export function gitDirectoryOf(invocation: GitInvocation, base: string): string 
  * shell ended up — the shell hook's `$PWD`, and Claude Code's `cwd`, which keeps a `cd` inside the project (checked
  * against Claude Code 2.1.311). Following it again would apply it twice.
  */
-export function effectiveDirectory(options: { matchedStep: string; cwd: string }): string {
-  const invocation = parseGitInvocation(options.matchedStep)
+export function effectiveDirectory(options: { matchedStep: string; cwd: string; dialect?: ShellDialect }): string {
+  const invocation = parseGitInvocation(options.matchedStep, options.dialect)
   return invocation ? gitDirectoryOf(invocation, options.cwd) : options.cwd
 }

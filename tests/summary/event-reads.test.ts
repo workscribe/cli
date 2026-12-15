@@ -85,3 +85,10 @@ describe('readsOfRows', () => {
     expect(ignoredAmong).not.toHaveBeenCalled()
   })
 })
+
+describe("readsOfRows and a row's dialect", () => {
+  it('reads no paths from a PowerShell row, whose paths are not read yet, where a POSIX row has them', () => {
+    const rows = [row({ metadata: '{"tool":"cat","dialect":"pwsh"}' }), row()]
+    expect(readsOfRows(rows, resolver())).toEqual(new Map([[1, ['src/a.ts']]]))
+  })
+})

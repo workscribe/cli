@@ -1,6 +1,7 @@
 import type { MigrationDatabase } from '../migration-types'
 import type { BatchResult, DataJob, JobVerification } from './types'
 import { isReadOnlyCommand, READ_ONLY_CATEGORY, readOnlyMetadata } from '../../normalize/read-only'
+import { dialectOfMetadata } from '../../capture/shell-dialect'
 
 // Moves stored commands that only read to `exploring`, so past days read like new ones (WOR-156). It only moves rows
 // into `exploring`: an old `grep x && ./deploy.sh` stays where it is. Grouping doesn't read `category`, so threads
@@ -39,7 +40,7 @@ export function movedMetadata({ command, metadata }: Pick<StoredEvent, 'command'
   const parsed = parsedObject(metadata)
   if (parsed === null) return metadata
   const { hint: _hint, tool: _tool, ...kept } = parsed
-  return JSON.stringify({ ...kept, ...readOnlyMetadata(command) })
+  return JSON.stringify({ ...kept, ...readOnlyMetadata(command, dialectOfMetadata(metadata)) })
 }
 
 function readCandidates(db: MigrationDatabase, afterId: number, limit: number): StoredEvent[] {
@@ -57,7 +58,8 @@ function runBatch(db: MigrationDatabase, afterId: number, limit: number): BatchR
   if (events.length === 0) return { lastId: null, issues: [] }
   const update = db.prepare('UPDATE events SET category = ?, metadata = ? WHERE id = ?')
   for (const event of events) {
-    if (isReadOnlyCommand(event.command)) update.run(READ_ONLY_CATEGORY, movedMetadata(event), event.id)
+    if (isReadOnlyCommand(event.command, dialectOfMetadata(event.metadata)))
+      update.run(READ_ONLY_CATEGORY, movedMetadata(event), event.id)
   }
   return { lastId: events[events.length - 1].id, issues: [] }
 }
@@ -71,7 +73,7 @@ function verify(db: MigrationDatabase): JobVerification {
     const events = readCandidates(db, afterId, VERIFY_PAGE_SIZE)
     if (events.length === 0) break
     checked += events.length
-    unresolved += events.filter((event) => isReadOnlyCommand(event.command)).length
+    unresolved += events.filter((event) => isReadOnlyCommand(event.command, dialectOfMetadata(event.metadata))).length
     afterId = events[events.length - 1].id
   }
   const notes = unresolved > 0 ? [`read-only events not moved: ${unresolved}`] : []

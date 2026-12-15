@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest'
+import { dialectMetadata, dialectOfMetadata, withoutDialect } from '../../src/capture/shell-dialect'
 import {
   closingQuotePositions,
   commentStart,
@@ -185,5 +186,43 @@ describe('boundedCommand in PowerShell', () => {
     expect(bounded.length).toBeLessThanOrEqual(MAX_STORED_COMMAND_LENGTH)
     expect(bounded.endsWith(statement)).toBe(true)
     expect(bounded.split('; ')).toHaveLength(3)
+  })
+})
+
+describe('dialectOfMetadata', () => {
+  it('is pwsh for a row that says so', () => {
+    expect(dialectOfMetadata('{"dialect":"pwsh","tool":"x"}')).toBe('pwsh')
+  })
+
+  it.each([
+    null,
+    undefined,
+    '',
+    '{}',
+    'not json',
+    '[]',
+    'null',
+    '5',
+    '["pwsh"]',
+    '"pwsh"',
+    '{"dialect":"posix"}',
+    '{"dialect":"cmd"}',
+    '{"shell":"pwsh"}',
+  ])('is posix for %s: a row stored before dialects, or one that names another key', (metadata) => {
+    expect(dialectOfMetadata(metadata)).toBe('posix')
+  })
+})
+
+describe('dialectMetadata', () => {
+  it('names a PowerShell dialect and nothing for posix, so no existing row changes', () => {
+    expect(dialectMetadata('pwsh')).toEqual({ dialect: 'pwsh' })
+    expect(dialectMetadata('posix')).toEqual({})
+  })
+})
+
+describe('withoutDialect', () => {
+  it('drops the dialect and keeps the rest', () => {
+    expect(withoutDialect({ dialect: 'pwsh', tool: 'git' })).toEqual({ tool: 'git' })
+    expect(withoutDialect({ tool: 'git' })).toEqual({ tool: 'git' })
   })
 })

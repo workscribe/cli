@@ -90,3 +90,23 @@ describe('buildHistory', () => {
     expect(entry.moves).toEqual(['Restored stashed changes (git stash pop)'])
   })
 })
+
+describe('isGitCommand and the dialect', () => {
+  it('reads `git.exe` as git in PowerShell only', () => {
+    expect(isGitCommand('git.exe status', 'pwsh')).toBe(true)
+    expect(isGitCommand('git.exe status')).toBe(false)
+  })
+
+  it('reads a row by the dialect in its metadata', () => {
+    const { entries } = buildHistory([run('git.exe status', { metadata: '{"dialect":"pwsh"}' })], { all: false })
+    expect(entries).toHaveLength(1)
+  })
+})
+
+describe('isGitCommand and the PowerShell call operator', () => {
+  it('reads `& git status` as git in PowerShell, and bare `git status` still', () => {
+    expect(isGitCommand('& git status', 'pwsh')).toBe(true)
+    expect(isGitCommand('& git.exe -C app log', 'pwsh')).toBe(true)
+    expect(isGitCommand('git status', 'pwsh')).toBe(true)
+  })
+})

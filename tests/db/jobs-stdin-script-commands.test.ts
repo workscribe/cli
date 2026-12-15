@@ -169,3 +169,14 @@ describe('stdin-script-commands job', () => {
     expect(names.indexOf(stdinScriptCommandsJob.name)).toBeLessThan(names.indexOf(dropOldSessionsJob.name))
   })
 })
+
+describe("stdin-script-commands job and a row's dialect", () => {
+  it('never takes a PowerShell row for a script from standard input, which POSIX rules would', () => {
+    const db = database()
+    const powershell = insert(db, { command: SCRIPT, category: 'exploring', metadata: '{"dialect":"pwsh"}' })
+    const posix = insert(db, { command: SCRIPT, category: 'exploring' })
+    runJob(db)
+    expect(row(db, powershell).category).toBe('exploring')
+    expect(row(db, posix).category).not.toBe('exploring')
+  })
+})

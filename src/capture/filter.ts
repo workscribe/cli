@@ -1,6 +1,7 @@
 import type { EventRow } from '../db/types'
 import { isWorkscribeOnlyCommand } from './workscribe-command'
 import { commandSteps, isGlueStep } from './command-steps'
+import { DEFAULT_DIALECT, type ShellDialect } from './shell-dialect'
 
 /** A command with its whitespace collapsed and trimmed: how commands are compared for noise and duplicates. */
 export function normalizeForFilter(cmd: string): string {
@@ -20,19 +21,19 @@ function isIgnoredStep(step: string, ignoreList: string[]): boolean {
  * `echo`) can't keep a command, but a command made only of such steps is dropped only if one of them is
  * on the ignore list — so `echo hi` on its own is still captured, as before.
  */
-export function shouldFilter(command: string, ignoreList: string[]): boolean {
+export function shouldFilter(command: string, ignoreList: string[], dialect: ShellDialect = DEFAULT_DIALECT): boolean {
   const normalized = normalizeForFilter(command)
   if (!normalized) return true
 
   // Workscribe's own commands — always excluded, not user-configurable. Checked on the raw command so
   // compound ones an agent runs are caught too, while `workscribe note "$(npm test)"` still counts as work.
-  if (isWorkscribeOnlyCommand(command)) return true
+  if (isWorkscribeOnlyCommand(command, dialect)) return true
 
   const normalizedIgnore = ignoreList.map(normalizeForFilter)
   if (normalizedIgnore.includes(normalized)) return true
 
-  const steps = commandSteps(command)
-  const isQuiet = (step: string): boolean => isIgnoredStep(step, normalizedIgnore) || isGlueStep(step)
+  const steps = commandSteps(command, dialect)
+  const isQuiet = (step: string): boolean => isIgnoredStep(step, normalizedIgnore) || isGlueStep(step, dialect)
   return steps.every(isQuiet) && steps.some((step) => isIgnoredStep(step, normalizedIgnore))
 }
 
