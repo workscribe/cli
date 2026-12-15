@@ -1,13 +1,16 @@
 // Recognises Workscribe's own commands inside compound shell input, so a coding agent running the
 // Workscribe skill (`cd repo && workscribe …`, `… | workscribe …`, heredocs) isn't captured as work.
 // Works on the raw command: heredocs and newlines are lost once whitespace is collapsed.
-import { containsCommandSubstitution, splitOutsideQuotes, startsWithWord } from './shell-syntax'
-import { commandSteps, isGlueStep, TEXT_SOURCES } from './command-steps'
+import {
+  containsCommandSubstitution,
+  containsPowerShellGrouping,
+  splitOutsideQuotes,
+  startsWithWord,
+} from './shell-syntax'
+import { commandSteps, isGlueStep, TEXT_SOURCES, withoutCallOperator } from './command-steps'
 import { DEFAULT_DIALECT, isPowerShell, type ShellDialect } from './shell-dialect'
 
 const PIPE_SEPARATORS = ['|']
-/** PowerShell's call operator, which starts a statement that runs a command by name: `& workscribe status`. */
-const POWERSHELL_CALL_OPERATOR = /^&\s+/
 
 /**
  * A step is Workscribe's when it starts with `workscribe` (whatever it's piped into), or when it only
@@ -16,8 +19,9 @@ const POWERSHELL_CALL_OPERATOR = /^&\s+/
  */
 function isWorkscribeStep(step: string, dialect: ShellDialect): boolean {
   if (containsCommandSubstitution(step, dialect)) return false
-  const called = isPowerShell(dialect) ? step.replace(POWERSHELL_CALL_OPERATOR, '') : step
-  const stages = splitOutsideQuotes(called, PIPE_SEPARATORS, dialect)
+  // A PowerShell group or block runs what is inside it, as a `$( )` does: `workscribe note (npm test)` ran the tests
+  if (isPowerShell(dialect) && containsPowerShellGrouping(step)) return false
+  const stages = splitOutsideQuotes(withoutCallOperator(step, dialect), PIPE_SEPARATORS, dialect)
   if (startsWithWord(stages[0] ?? '', 'workscribe')) return true
   const isTextOrWorkscribe = (stage: string): boolean =>
     startsWithWord(stage, 'workscribe') || TEXT_SOURCES.some((source) => startsWithWord(stage, source))

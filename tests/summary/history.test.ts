@@ -102,3 +102,11 @@ describe('isGitCommand and the dialect', () => {
     expect(entries).toHaveLength(1)
   })
 })
+
+describe('isGitCommand and the PowerShell call operator', () => {
+  it('reads `& git status` as git in PowerShell, and bare `git status` still', () => {
+    expect(isGitCommand('& git status', 'pwsh')).toBe(true)
+    expect(isGitCommand('& git.exe -C app log', 'pwsh')).toBe(true)
+    expect(isGitCommand('git status', 'pwsh')).toBe(true)
+  })
+})
