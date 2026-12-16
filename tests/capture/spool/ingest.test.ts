@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from 'vitest'
 import type { DatabaseSync } from 'node:sqlite'
 import { ingestSpool } from '../../../src/capture/spool/ingest'
 import type { SpoolRecord } from '../../../src/capture/spool/record'
-import { acquireLease, getCursor } from '../../../src/capture/spool/state'
+import { acquireLease, getCursor, setCursor } from '../../../src/capture/spool/state'
 import type { CaptureOutcome } from '../../../src/capture'
 import { line, metaDatabase, MemorySpool, NOW, record, SPOOL } from './helpers'
 
@@ -13,6 +13,7 @@ function run(
   db: DatabaseSync,
   options: {
     capture?: (record: SpoolRecord) => CaptureOutcome
+    isAlreadyStored?: (record: SpoolRecord) => boolean
     budgetMs?: number
     now?: () => number
     lockWaitMs?: number
@@ -100,7 +101,7 @@ describe('ingestSpool', () => {
 
     run(spool, db, {
       capture: () => {
-        cursorsWhileStoring.push(getCursor(db, spool.names()[0]))
+        cursorsWhileStoring.push(getCursor(db, SPOOL, spool.names()[0]))
         return 'stored'
       },
     })
@@ -385,5 +386,96 @@ describe('ingestSpool', () => {
     const { imported } = run(spool, metaDatabase())
 
     expect(imported[0]).toMatchObject({ shell: 'pwsh', cmd: 'Get-Content x', branch: 'main' })
+  })
+
+  describe('what a replay, a pause and a lost lease do', () => {
+    it('does not store a record the journal already holds, and still moves on', () => {
+      const spool = new MemorySpool()
+      spool.add('20261205-a.jsonl', line({ cmd: 'held', endedAt: at(1) }) + line({ cmd: 'new', endedAt: at(2) }))
+
+      const { result, imported } = run(spool, metaDatabase(), { isAlreadyStored: (spooled) => spooled.cmd === 'held' })
+
+      expect(imported.map((spooled) => spooled.cmd)).toEqual(['new'])
+      expect(result).toMatchObject({ duplicate: 1, stored: 1 })
+      expect(spool.names()).toEqual([])
+    })
+
+    it('leaves the files, and the cursor, while capture is paused, and imports them after', () => {
+      const spool = new MemorySpool()
+      spool.add('20261205-a.jsonl', line({ cmd: 'before the pause' }))
+      const db = metaDatabase()
+
+      const paused = run(spool, db, { capture: () => 'paused' })
+      const filesWhilePaused = spool.names()
+      const resumed = run(spool, db)
+
+      expect(paused.result).toMatchObject({ paused: 0, stored: 0, remaining: 1 })
+      expect(filesWhilePaused).toHaveLength(1)
+      expect(resumed.imported.map((spooled) => spooled.cmd)).toEqual(['before the pause'])
+      expect(spool.names()).toEqual([])
+    })
+
+    it('imports one record even when claiming and reading used the whole budget', () => {
+      const spool = new MemorySpool()
+      spool.add('20261205-a.jsonl', line({ cmd: 'one', endedAt: at(1) }) + line({ cmd: 'two', endedAt: at(2) }))
+      let clock = NOW
+
+      const { imported, result } = run(spool, metaDatabase(), { budgetMs: 10, now: () => (clock += 1000) })
+
+      expect(imported.map((spooled) => spooled.cmd)).toEqual(['one'])
+      expect(result.remaining).toBe(1)
+    })
+
+    it('stops, and leaves every file alone, when another run took the import over', () => {
+      const spool = new MemorySpool()
+      spool.add('20261205-a.jsonl', line({ cmd: 'one', endedAt: at(1) }) + line({ cmd: 'two', endedAt: at(2) }))
+      const db = metaDatabase()
+
+      const { imported } = run(spool, db, {
+        capture: (spooled) => {
+          db.prepare("UPDATE meta SET value = ? WHERE key = 'spool.lease'").run(
+            JSON.stringify({ owner: 'someone else', until: NOW + 60_000 })
+          )
+          imported_push(spooled)
+          return 'stored'
+        },
+      })
+      function imported_push(_spooled: SpoolRecord): void {}
+
+      expect(imported).toEqual([])
+      expect(spool.names()).toHaveLength(1)
+      expect(getCursor(db, SPOOL, spool.names()[0])).toBe(0)
+    })
+
+    it('keeps a file it could not look at, and its cursor, instead of taking it for finished', () => {
+      const spool = new MemorySpool()
+      spool.add('20261205-a.jsonl', line({ cmd: 'one' }))
+      const db = metaDatabase()
+      const first = run(spool, db, { budgetMs: 1, now: () => NOW })
+      expect(first.imported).toHaveLength(1)
+      spool.add('20261205-b.jsonl', line({ cmd: 'two', endedAt: at(40) }))
+      spool.statFailures.add('20261205-b.jsonl')
+
+      const second = run(spool, db)
+
+      expect(second.imported).toEqual([])
+      expect(spool.names()).toEqual(['20261205-b.jsonl'])
+    })
+
+    it('keeps the cursor of a claimed file it could not look at when it prunes, and drops those of files that are gone', () => {
+      const spool = new MemorySpool()
+      const db = metaDatabase()
+      acquireLease(db, 'seed', 0)
+      setCursor(db, 'seed', SPOOL, '20261205-a.100.ingesting', 12)
+      setCursor(db, 'seed', SPOOL, '20261205-gone.100.ingesting', 12)
+      db.exec("DELETE FROM meta WHERE key = 'spool.lease'")
+      spool.add('20261205-a.100.ingesting', 'x'.repeat(40) + '\n')
+      spool.statFailures.add('20261205-a.100.ingesting')
+
+      run(spool, db)
+
+      expect(getCursor(db, SPOOL, '20261205-a.100.ingesting')).toBe(12)
+      expect(getCursor(db, SPOOL, '20261205-gone.100.ingesting')).toBe(0)
+    })
   })
 })

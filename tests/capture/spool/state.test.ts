@@ -12,30 +12,58 @@ import {
 import { metaDatabase } from './helpers'
 
 describe('the cursor of a spool file', () => {
+  const FOLDER = '/state/spool'
+
   it('starts at 0, is kept and is forgotten', () => {
     const db = metaDatabase()
-    expect(getCursor(db, 'a.ingesting')).toBe(0)
-    setCursor(db, 'a.ingesting', 120)
-    expect(getCursor(db, 'a.ingesting')).toBe(120)
-    deleteCursor(db, 'a.ingesting')
-    expect(getCursor(db, 'a.ingesting')).toBe(0)
+    acquireLease(db, 'run', 0)
+    expect(getCursor(db, FOLDER, 'a.ingesting')).toBe(0)
+    expect(setCursor(db, 'run', FOLDER, 'a.ingesting', 120)).toBe(true)
+    expect(getCursor(db, FOLDER, 'a.ingesting')).toBe(120)
+    deleteCursor(db, FOLDER, 'a.ingesting')
+    expect(getCursor(db, FOLDER, 'a.ingesting')).toBe(0)
   })
 
   it('reads a damaged value as the start of the file', () => {
     const db = metaDatabase()
-    db.prepare("INSERT INTO meta (key, value) VALUES ('spool.cursor:a.ingesting', 'abc')").run()
-    expect(getCursor(db, 'a.ingesting')).toBe(0)
+    acquireLease(db, 'run', 0)
+    setCursor(db, 'run', FOLDER, 'a.ingesting', 5)
+    db.prepare("UPDATE meta SET value = 'abc' WHERE key LIKE 'spool.cursor:%'").run()
+    expect(getCursor(db, FOLDER, 'a.ingesting')).toBe(0)
   })
 
-  it('is dropped for a file that is gone, and kept for one that is not', () => {
+  it('is not moved by a run that no longer holds the lease', () => {
     const db = metaDatabase()
-    setCursor(db, 'gone.ingesting', 5)
-    setCursor(db, 'here.ingesting', 9)
+    acquireLease(db, 'first', 0)
+    setCursor(db, 'first', FOLDER, 'a.ingesting', 100)
+    acquireLease(db, 'second', LEASE_TTL_MS + 1)
 
-    pruneCursors(db, ['here.ingesting'])
+    expect(setCursor(db, 'first', FOLDER, 'a.ingesting', 40)).toBe(false)
+    expect(getCursor(db, FOLDER, 'a.ingesting')).toBe(100)
+    expect(setCursor(db, 'second', FOLDER, 'a.ingesting', 160)).toBe(true)
+  })
 
-    expect(getCursor(db, 'gone.ingesting')).toBe(0)
-    expect(getCursor(db, 'here.ingesting')).toBe(9)
+  it('belongs to its folder: two folders never share a cursor, and spellings of one folder do', () => {
+    const db = metaDatabase()
+    acquireLease(db, 'run', 0)
+    setCursor(db, 'run', '/one/spool', 'a.ingesting', 10)
+
+    expect(getCursor(db, '/two/spool', 'a.ingesting')).toBe(0)
+    expect(getCursor(db, '/one/spool/', 'a.ingesting')).toBe(10)
+  })
+
+  it('is dropped for a file that is gone from its folder, and kept for one that is not, or for another folder', () => {
+    const db = metaDatabase()
+    acquireLease(db, 'run', 0)
+    setCursor(db, 'run', FOLDER, 'gone.ingesting', 5)
+    setCursor(db, 'run', FOLDER, 'here.ingesting', 9)
+    setCursor(db, 'run', '/other/spool', 'gone.ingesting', 7)
+
+    pruneCursors(db, FOLDER, ['here.ingesting'])
+
+    expect(getCursor(db, FOLDER, 'gone.ingesting')).toBe(0)
+    expect(getCursor(db, FOLDER, 'here.ingesting')).toBe(9)
+    expect(getCursor(db, '/other/spool', 'gone.ingesting')).toBe(7)
   })
 })
 

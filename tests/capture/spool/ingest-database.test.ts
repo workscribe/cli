@@ -27,6 +27,7 @@ vi.mock('../../../src/config/registry', () => ({ loadAIToolRegistry: vi.fn(() =>
 
 import fs from 'fs'
 import path from 'path'
+import { captureCommand } from '../../../src/capture'
 import { getDb } from '../../../src/db'
 import { runSpoolIngest } from '../../../src/cli/spool-ingest'
 import { readConfig } from '../../../src/config'
@@ -52,6 +53,8 @@ beforeAll(async () => {
 })
 afterAll(async () => {
   vi.useRealTimers()
+  // Closed first: Windows won't delete a database file that is open
+  getDb().close()
   fs.rmSync((await temp).directory, { recursive: true, force: true })
 })
 
@@ -151,7 +154,7 @@ describe('importing a spool through the capture path', () => {
   it('stores a record with no branch by asking git, which finds none in a folder that is no repo', () => {
     write(
       '20261205-g.jsonl',
-      `${JSON.stringify({ ...record({ cmd: 'make lint-all', cwd: spoolDirectory }), branch: undefined })}\n`
+      `${JSON.stringify({ ...record({ cmd: 'make lint-all', cwd: spoolDirectory, endedAt: '2026-12-05T10:30:00.000Z' }), branch: undefined })}\n`
     )
 
     runSpoolIngest({ spoolDirectory, budgetMs: 5000 })
@@ -165,5 +168,42 @@ describe('importing a spool through the capture path', () => {
     runSpoolIngest({ spoolDirectory, budgetMs: 5000 })
 
     expect(events().at(-1)).toMatchObject({ command: 'make future', captured_at: '2026-12-05T11:00:00.000Z' })
+  })
+
+  it('stores a replayed record once, even when another event was stored after it', () => {
+    const before = events().length
+    const replayed = line({ cmd: 'make replayed', cwd: spoolDirectory, endedAt: '2026-12-05T10:40:00.000Z' })
+    write('20261205-i.jsonl', replayed)
+    runSpoolIngest({ spoolDirectory, budgetMs: 5000 })
+    captureCommand({ command: 'make live', cwd: spoolDirectory, exitCode: 0, durationMs: 5 })
+
+    // The cursor of a crash that came between storing the record and moving it: the same record is spooled again
+    write('20261205-j.jsonl', replayed)
+    runSpoolIngest({ spoolDirectory, budgetMs: 5000 })
+
+    expect(
+      events()
+        .slice(before)
+        .map((event) => event.command)
+    ).toEqual(['make replayed', 'make live'])
+  })
+
+  it('leaves the spool alone while capture is paused, and imports it once it is resumed', () => {
+    const before = events().length
+    const pauseFlag = path.join(path.dirname(spoolDirectory), 'paused')
+    write('20261205-k.jsonl', line({ cmd: 'make paused', cwd: spoolDirectory, endedAt: '2026-12-05T10:50:00.000Z' }))
+    fs.writeFileSync(pauseFlag, '')
+
+    expect(runSpoolIngest({ spoolDirectory, budgetMs: 5000 })).toBeNull()
+    expect(fs.readdirSync(spoolDirectory)).toEqual(['20261205-k.jsonl'])
+
+    fs.rmSync(pauseFlag)
+    runSpoolIngest({ spoolDirectory, budgetMs: 5000 })
+
+    expect(
+      events()
+        .slice(before)
+        .map((event) => event.command)
+    ).toEqual(['make paused'])
   })
 })

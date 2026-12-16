@@ -79,15 +79,29 @@ export interface ClaimResult {
   expired: number
 }
 
+/** A name for a claimed file that no file has: the time, and a number after it when two claims share a millisecond. */
+function unusedClaimName(fileSystem: SpoolFileSystem, directory: string, name: string, nowMs: number): string {
+  const stem = name.slice(0, -SPOOL_EXTENSION.length)
+  for (let attempt = 0; ; attempt++) {
+    const claimedName = `${stem}.${nowMs + attempt}${CLAIMED_EXTENSION}`
+    if (fileSystem.stat(path.join(directory, claimedName)) === null) return claimedName
+  }
+}
+
 /** Claims `x.jsonl` as `x.<time>.ingesting`; null when the shell has it open, which waits for the next run. */
 function claimOne(fileSystem: SpoolFileSystem, directory: string, name: string, nowMs: number): string | null {
-  const claimedName = `${name.slice(0, -SPOOL_EXTENSION.length)}.${nowMs}${CLAIMED_EXTENSION}`
+  const claimedName = unusedClaimName(fileSystem, directory, name, nowMs)
   try {
     fileSystem.rename(path.join(directory, name), path.join(directory, claimedName))
     return claimedName
   } catch {
     return null
   }
+}
+
+/** The claimed files in the folder now, whether or not a look at them succeeded: what a cursor may still belong to. */
+export function claimedFileNames(fileSystem: SpoolFileSystem, directory: string): string[] {
+  return fileSystem.list(directory).filter((name) => CLAIMED_FILE_NAME.test(name))
 }
 
 /**
@@ -138,7 +152,9 @@ export function readUnreadLines(
   limitBytes: number = SPOOL_FILE_CAP_BYTES
 ): UnreadLines {
   const info = fileSystem.stat(filePath)
-  if (info === null || offset >= info.size) return { lines: [], reachedEnd: true }
+  // A file that can't be looked at isn't a file that has ended: it is left, with its cursor, for the next run
+  if (info === null) return { lines: [], reachedEnd: false }
+  if (offset >= info.size) return { lines: [], reachedEnd: true }
   const length = Math.min(info.size - offset, Math.min(limitBytes, SPOOL_FILE_CAP_BYTES))
   let bytes: Buffer
   try {
@@ -154,7 +170,8 @@ export function readUnreadLines(
     lineStart = index + 1
   }
   if (lines.length === 0 && bytes.length > MAX_LINE_LENGTH) lines.push({ text: '', endOffset: offset + bytes.length })
-  return { lines, reachedEnd: offset + length >= info.size }
+  // What was returned, not what was asked for: a short read doesn't reach the end
+  return { lines, reachedEnd: offset + bytes.length >= info.size }
 }
 
 /** Deletes a claimed file once it has nothing left to import. */

@@ -1,4 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
+import fs from 'fs'
 import { Command } from 'commander'
 
 vi.mock('../../src/capture', () => ({ captureCommand: vi.fn(() => 'stored') }))
@@ -6,14 +7,15 @@ vi.mock('../../src/capture/git', () => ({ getRepoContext: vi.fn() }))
 vi.mock('../../src/capture/spool/files', () => ({ hasSpoolFiles: vi.fn(() => true), nodeSpoolFileSystem: {} }))
 vi.mock('../../src/capture/spool/ingest', () => ({ ingestSpool: vi.fn(() => ({ stored: 0 })) }))
 vi.mock('../../src/config', () => ({ readConfig: vi.fn(() => ({ capture: { spool: true } })) }))
-vi.mock('../../src/db', () => ({ getDb: vi.fn() }))
-vi.mock('../../src/utils/paths', () => ({ SPOOL_DIR: '/state/spool' }))
+vi.mock('../../src/db', () => ({ getDb: vi.fn(), hasShellEventAt: vi.fn(() => false) }))
+vi.mock('../../src/utils/paths', () => ({ SPOOL_DIR: '/state/spool', PAUSE_FLAG_PATH: '/state/paused' }))
 
 import { captureCommand } from '../../src/capture'
 import { getRepoContext } from '../../src/capture/git'
 import { hasSpoolFiles } from '../../src/capture/spool/files'
 import { ingestSpool, type IngestOptions } from '../../src/capture/spool/ingest'
 import { readConfig } from '../../src/config'
+import { hasShellEventAt } from '../../src/db'
 import { registerIngest, runIngestBeforeCommand, runSpoolIngest } from '../../src/cli/spool-ingest'
 import { debugLog } from '../../src/utils/logger'
 import { record } from '../capture/spool/helpers'
@@ -43,6 +45,25 @@ describe('runIngestBeforeCommand', () => {
 })
 
 describe('runSpoolIngest', () => {
+  it('does nothing while capture is paused, so what ran before the pause waits', () => {
+    const exists = vi.spyOn(fs, 'existsSync').mockReturnValue(true)
+    try {
+      expect(runSpoolIngest({ budgetMs: 300 })).toBeNull()
+      expect(ingestSpool).not.toHaveBeenCalled()
+    } finally {
+      exists.mockRestore()
+    }
+  })
+
+  it('tells a record the journal holds by when it ended and where', () => {
+    runSpoolIngest({ budgetMs: 300 })
+    const { isAlreadyStored } = optionsOfRun()
+
+    isAlreadyStored?.(record({ cwd: 'C:\\work', endedAt: '2026-12-05T09:14:09.870Z' }))
+
+    expect(hasShellEventAt).toHaveBeenCalledWith('2026-12-05T09:14:09.870Z', 'C:\\work')
+  })
+
   it('does nothing for an empty folder, without reading the configuration', () => {
     vi.mocked(hasSpoolFiles).mockReturnValueOnce(false)
 

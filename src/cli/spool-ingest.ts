@@ -1,5 +1,6 @@
 // Runs the spool import for the commands that ask for it: `_ingest` (the Windows hooks' background run) and the
 // commands that read, which import first so the last minute of commands is in what they show (RFC §4.4).
+import fs from 'fs'
 import { Command } from 'commander'
 import { captureCommand } from '../capture'
 import { getRepoContext, type RepoContext } from '../capture/git'
@@ -7,9 +8,9 @@ import { dialectOfShell, durationOf, exitCodeOf, type SpoolRecord } from '../cap
 import { hasSpoolFiles, nodeSpoolFileSystem } from '../capture/spool/files'
 import { ingestSpool, type IngestResult } from '../capture/spool/ingest'
 import { readConfig } from '../config'
-import { getDb } from '../db'
+import { getDb, hasShellEventAt } from '../db'
 import { debugLog } from '../utils/logger'
-import { SPOOL_DIR } from '../utils/paths'
+import { PAUSE_FLAG_PATH, SPOOL_DIR } from '../utils/paths'
 
 /** A command that reads waits this long at most for the import, then shows what it has */
 const READ_COMMAND_BUDGET_MS = 300
@@ -26,6 +27,9 @@ interface SpoolIngestOptions {
   readLimitBytes?: number
 }
 
+/** When a record is stored as ending: a clock that ran ahead of this one is read as now, as nothing happened in the future. */
+const endedAtOf = (record: SpoolRecord): Date => new Date(Math.min(Date.parse(record.endedAt), Date.now()))
+
 /** Stores one record through the capture path, the repo of each folder asked of git once for the whole run. */
 function captureRecord(record: SpoolRecord, repoContext: (directory: string) => RepoContext) {
   return captureCommand({
@@ -33,8 +37,7 @@ function captureRecord(record: SpoolRecord, repoContext: (directory: string) => 
     cwd: record.cwd,
     exitCode: exitCodeOf(record),
     durationMs: durationOf(record),
-    // A clock that ran ahead of this one is read as now: nothing happened in the future
-    capturedAt: new Date(Math.min(Date.parse(record.endedAt), Date.now())),
+    capturedAt: endedAtOf(record),
     dialect: dialectOfShell(record.shell),
     branch: record.branch,
     repoContext,
@@ -50,6 +53,8 @@ export function runSpoolIngest({
 }: SpoolIngestOptions): IngestResult | null {
   // A look at the folder before the configuration is read: an empty one, nearly always, costs nothing
   if (!hasSpoolFiles(nodeSpoolFileSystem, spoolDirectory)) return null
+  // While paused nothing is imported: what ran before the pause is imported after it, not thrown away unread
+  if (fs.existsSync(PAUSE_FLAG_PATH)) return null
   const config = readConfig()
   if (config.capture.spool === false) return null
   const contexts = new Map<string, RepoContext>()
@@ -67,6 +72,7 @@ export function runSpoolIngest({
     readLimitBytes,
     getDatabase: getDb,
     capture: (record) => captureRecord(record, repoContext),
+    isAlreadyStored: (record) => hasShellEventAt(endedAtOf(record).toISOString(), record.cwd),
   })
 }
 

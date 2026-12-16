@@ -11,6 +11,9 @@ export class MemorySpool implements SpoolFileSystem {
   files = new Map<string, { text: string; modifiedAtMs: number }>()
   renameFailures = new Set<string>()
   removeFailures = false
+  statFailures = new Set<string>()
+  /** Reads return at most this many bytes, as a read that stops short does */
+  shortReadBytes: number | null = null
   removed: string[] = []
 
   add(name: string, text: string, modifiedAtMs = NOW): void {
@@ -30,6 +33,7 @@ export class MemorySpool implements SpoolFileSystem {
   }
 
   stat(filePath: string) {
+    if (this.statFailures.has(path.basename(filePath))) return null
     const file = this.files.get(filePath)
     return file ? { size: Buffer.byteLength(file.text), modifiedAtMs: file.modifiedAtMs } : null
   }
@@ -52,7 +56,8 @@ export class MemorySpool implements SpoolFileSystem {
 
   readRange(filePath: string, offset: number, length: number): Buffer {
     if (this.readFailures.has(path.basename(filePath))) throw new Error('ENOENT')
-    return Buffer.from(this.files.get(filePath)?.text ?? '').subarray(offset, offset + length)
+    const end = offset + Math.min(length, this.shortReadBytes ?? length)
+    return Buffer.from(this.files.get(filePath)?.text ?? '').subarray(offset, end)
   }
 }
 

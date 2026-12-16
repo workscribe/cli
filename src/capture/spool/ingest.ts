@@ -7,6 +7,7 @@ import type { MigrationDatabase } from '../../db/migration-types'
 import { BUSY_TIMEOUT_MS, isDatabaseLocked } from '../../db/transaction'
 import type { CaptureOutcome } from '../index'
 import {
+  claimedFileNames,
   claimSpoolFiles,
   hasSpoolFiles,
   nodeSpoolFileSystem,
@@ -32,6 +33,8 @@ export interface IngestOptions {
   getDatabase: () => MigrationDatabase
   /** Stores one record through the capture path */
   capture: (record: SpoolRecord) => CaptureOutcome
+  /** Whether the journal already holds this record: what a replay after a crash is told apart from new work by */
+  isAlreadyStored?: (record: SpoolRecord) => boolean
   /** Stop after this long, leaving the rest for the next run; none for the hook's background run */
   budgetMs?: number
   /** Wait at most this long for another process's write lock */
@@ -104,7 +107,7 @@ function readClaimedFile(name: string, { db, fileSystem, directory, nowMs, readL
   const { lines, reachedEnd } = readUnreadLines(
     fileSystem,
     path.join(directory, name),
-    getCursor(db, name),
+    getCursor(db, directory, name),
     readLimitBytes
   )
   const decoded = decodeSpoolLines(lines.map((line) => line.text))
@@ -127,59 +130,78 @@ function inOrder(first: PendingLine, second: PendingLine): number {
 interface ImportContext {
   db: MigrationDatabase
   owner: string
+  directory: string
   capture: IngestOptions['capture']
+  isAlreadyStored: IngestOptions['isAlreadyStored']
   now: () => number
   startedAt: number
   budgetMs: number | undefined
   result: IngestResult
 }
 
-/** Stores one line, counting what became of it; false when the database is locked and the line must wait. */
-function importLine(line: PendingLine, { capture, now, result }: ImportContext): boolean {
-  if (line.record === null) {
+/**
+ * Stores one line, counting what became of it. `wait` means the line is not done with and must stay at the cursor: the
+ * database is locked, or capture is paused (commands that ran before the pause are imported after it, not thrown away).
+ */
+function importLine(line: PendingLine, { capture, isAlreadyStored, now, result }: ImportContext): 'done' | 'wait' {
+  const { record } = line
+  if (record === null) {
     result.invalid++
-  } else if (now() - Date.parse(line.record.endedAt) > SPOOL_RECORD_MAX_AGE_MS) {
+  } else if (now() - Date.parse(record.endedAt) > SPOOL_RECORD_MAX_AGE_MS) {
     result.expiredRecords++
+  } else if (isAlreadyStored?.(record)) {
+    result.duplicate++
   } else {
     try {
-      result[capture(line.record)]++
+      const outcome = capture(record)
+      if (outcome === 'paused') return 'wait'
+      result[outcome]++
     } catch (error) {
-      if (isDatabaseLocked(error)) return false
+      if (isDatabaseLocked(error)) return 'wait'
       result.failed++
     }
   }
-  return true
+  return 'done'
+}
+
+interface QueueResult {
+  remaining: number
+  processed: Map<string, number>
+  /** Another run took the import over: nothing this one saw is still its to change */
+  lostLease: boolean
 }
 
 /**
- * Imports the queue in order until it is done, out of time, locked out or no longer the importer. The cursor moves
- * after a record is stored: a crash in between replays that one record, which the duplicate test drops (it is the last
- * row and ended at the same time), and a locked database leaves the cursor where it was, so nothing is ever lost.
- * Returns how many lines were not reached, and how many of each file were.
+ * Imports the queue in order until it is done, out of time, kept waiting or no longer the importer. The cursor moves
+ * after a record is stored, and only while this run holds the lease: a crash in between replays that one record, which
+ * the journal already holds (`isAlreadyStored`), and a lock or a pause leaves the cursor where it was, so nothing is
+ * lost. At least one line is imported however long the claiming and reading took, or a slow start could starve a backlog.
  */
-function importQueue(
-  queue: PendingLine[],
-  context: ImportContext
-): { remaining: number; processed: Map<string, number> } {
-  const { db, owner, now, startedAt, budgetMs } = context
+function importQueue(queue: PendingLine[], context: ImportContext): QueueResult {
+  const { db, owner, directory, now, startedAt, budgetMs } = context
   const processed = new Map<string, number>()
   let lastRenewedAt = startedAt
+  const stopped = (index: number, lostLease = false): QueueResult => ({
+    remaining: queue.length - index,
+    processed,
+    lostLease,
+  })
   for (const [index, line] of queue.entries()) {
-    const isOutOfTime = budgetMs !== undefined && now() - startedAt >= budgetMs
-    const mustRenew = now() - lastRenewedAt >= LEASE_RENEW_EVERY_MS
-    if (isOutOfTime || (mustRenew && !renewLease(db, owner, now())))
-      return { remaining: queue.length - index, processed }
-    if (mustRenew) lastRenewedAt = now()
-    if (!importLine(line, context)) return { remaining: queue.length - index, processed }
+    if (index > 0 && budgetMs !== undefined && now() - startedAt >= budgetMs) return stopped(index)
+    if (now() - lastRenewedAt >= LEASE_RENEW_EVERY_MS) {
+      if (!renewLease(db, owner, now())) return stopped(index, true)
+      lastRenewedAt = now()
+    }
+    if (importLine(line, context) === 'wait') return stopped(index)
     try {
-      setCursor(db, line.file, line.endOffset)
+      if (!setCursor(db, owner, directory, line.file, line.endOffset)) return stopped(index + 1, true)
     } catch (error) {
-      if (isDatabaseLocked(error)) return { remaining: queue.length - index, processed }
+      if (isDatabaseLocked(error)) return stopped(index)
       throw error
     }
     processed.set(line.file, (processed.get(line.file) ?? 0) + 1)
   }
-  return { remaining: 0, processed }
+  return { remaining: 0, processed, lostLease: false }
 }
 
 /** Reads the claimed files, stopping when the budget is spent; the files left unread stay claimed for the next run. */
@@ -196,11 +218,12 @@ function readClaimedFiles(
 }
 
 /**
- * Imports what the shells spooled. A database that stays locked or a record that can't be stored leaves it for the
- * next run, and the cursor says exactly where that is; it throws only for a database error that isn't a lock.
+ * Imports what the shells spooled. A database that stays locked, or capture being paused, leaves the file for the next
+ * run with its cursor at the record it reached; a record that can't be stored is counted as failed and skipped. It
+ * throws only for a database error that isn't a lock.
  */
 export function ingestSpool(options: IngestOptions): IngestResult {
-  const { spoolDirectory, capture, budgetMs, lockWaitMs, readLimitBytes } = options
+  const { spoolDirectory, capture, isAlreadyStored, budgetMs, lockWaitMs, readLimitBytes } = options
   const fileSystem = options.fileSystem ?? nodeSpoolFileSystem
   const now = options.now ?? Date.now
   const result = emptyResult()
@@ -216,7 +239,7 @@ export function ingestSpool(options: IngestOptions): IngestResult {
     hasLease = true
     const { claimed, expired } = claimSpoolFiles(fileSystem, spoolDirectory, startedAt)
     result.expiredFiles = expired
-    pruneCursors(db, claimed)
+    pruneCursors(db, spoolDirectory, claimedFileNames(fileSystem, spoolDirectory))
 
     const isOutOfTime = () => budgetMs !== undefined && now() - startedAt >= budgetMs
     const { files, unread } = readClaimedFiles(claimed, {
@@ -228,12 +251,25 @@ export function ingestSpool(options: IngestOptions): IngestResult {
       isOutOfTime,
     })
     const queue = files.flatMap((file) => file.lines).sort(inOrder)
-    const { remaining, processed } = importQueue(queue, { db, owner, capture, now, startedAt, budgetMs, result })
-    result.remaining = remaining + unread
+    const queued = importQueue(queue, {
+      db,
+      owner,
+      directory: spoolDirectory,
+      capture,
+      isAlreadyStored,
+      now,
+      startedAt,
+      budgetMs,
+      result,
+    })
+    result.remaining = queued.remaining + unread
 
-    for (const file of files) {
-      const isFinished = file.reachedEnd && (processed.get(file.name) ?? 0) === file.lines.length
-      if (isFinished && removeSpoolFile(fileSystem, spoolDirectory, file.name)) deleteCursor(db, file.name)
+    // A run that lost the import leaves every file alone: its successor owns them now
+    for (const file of queued.lostLease ? [] : files) {
+      const isFinished = file.reachedEnd && (queued.processed.get(file.name) ?? 0) === file.lines.length
+      if (isFinished && removeSpoolFile(fileSystem, spoolDirectory, file.name)) {
+        deleteCursor(db, spoolDirectory, file.name)
+      }
     }
   } catch (error) {
     if (!isDatabaseLocked(error)) throw error

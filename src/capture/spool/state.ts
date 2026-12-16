@@ -2,9 +2,12 @@
 // importing now. `node:sqlite`-free, like the retention state.
 import type { MigrationDatabase } from '../../db/migration-types'
 import { deleteMetaValue, getMetaValue, getMetaValuesWithPrefix, setMetaValue } from '../../db/jobs/store'
+import { createHash } from 'crypto'
+import path from 'path'
 import { withImmediateTransaction } from '../../db/transaction'
 
 const CURSOR_PREFIX = 'spool.cursor:'
+const DIRECTORY_KEY_LENGTH = 12
 const LEASE_KEY = 'spool.lease'
 /** Longer than the slowest single record: a 5 s lock wait and a few git calls */
 export const LEASE_TTL_MS = 60_000
@@ -29,25 +32,56 @@ function readLease(db: MigrationDatabase): Lease | null {
   }
 }
 
+/**
+ * Which folder a cursor belongs to: a short hash of where it is, so the default folder and one `_ingest --dir` names
+ * never share a cursor, or prune each other's. Case and separators don't tell Windows folders apart.
+ */
+function directoryKeyOf(directory: string): string {
+  const identity = path.resolve(directory).replaceAll('\\', '/').toLowerCase()
+  return createHash('sha1').update(identity).digest('hex').slice(0, DIRECTORY_KEY_LENGTH)
+}
+
+const cursorKeyOf = (directory: string, fileName: string): string =>
+  `${CURSOR_PREFIX}${directoryKeyOf(directory)}:${fileName}`
+
 /** The byte offset a claimed file has been imported up to; 0 for one never started. */
-export function getCursor(db: MigrationDatabase, fileName: string): number {
-  const offset = Number(getMetaValue(db, `${CURSOR_PREFIX}${fileName}`))
+export function getCursor(db: MigrationDatabase, directory: string, fileName: string): number {
+  const offset = Number(getMetaValue(db, cursorKeyOf(directory, fileName)))
   return Number.isInteger(offset) && offset > 0 ? offset : 0
 }
 
-export function setCursor(db: MigrationDatabase, fileName: string, offset: number): void {
-  setMetaValue(db, `${CURSOR_PREFIX}${fileName}`, String(offset))
+/**
+ * Moves a file's cursor, only while `owner` still holds the lease: a run that was suspended past its time and then
+ * found another one importing must not write an older position over the successor's. False means it no longer does.
+ */
+export function setCursor(
+  db: MigrationDatabase,
+  owner: string,
+  directory: string,
+  fileName: string,
+  offset: number
+): boolean {
+  return withImmediateTransaction(db, () => {
+    if (readLease(db)?.owner !== owner) return false
+    setMetaValue(db, cursorKeyOf(directory, fileName), String(offset))
+    return true
+  })
 }
 
-export function deleteCursor(db: MigrationDatabase, fileName: string): void {
-  deleteMetaValue(db, `${CURSOR_PREFIX}${fileName}`)
+export function deleteCursor(db: MigrationDatabase, directory: string, fileName: string): void {
+  deleteMetaValue(db, cursorKeyOf(directory, fileName))
 }
 
-/** Forgets the cursors of files that are gone, so `meta` doesn't keep a line for every file there ever was. */
-export function pruneCursors(db: MigrationDatabase, existingFiles: string[]): void {
+/**
+ * Forgets a folder's cursors for files that are gone from it, so `meta` doesn't keep a line for every file there ever
+ * was. `existingFiles` is what the folder lists, not what was claimed or read: a file that couldn't be looked at once
+ * is still there, and keeps its cursor. Other folders' cursors are never touched.
+ */
+export function pruneCursors(db: MigrationDatabase, directory: string, existingFiles: string[]): void {
+  const prefix = `${directoryKeyOf(directory)}:`
   const existing = new Set(existingFiles)
-  for (const fileName of getMetaValuesWithPrefix(db, CURSOR_PREFIX).keys()) {
-    if (!existing.has(fileName)) deleteCursor(db, fileName)
+  for (const [keyRest] of getMetaValuesWithPrefix(db, `${CURSOR_PREFIX}${prefix}`)) {
+    if (!existing.has(keyRest)) deleteMetaValue(db, `${CURSOR_PREFIX}${prefix}${keyRest}`)
   }
 }
 

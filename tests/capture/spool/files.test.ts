@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { claimSpoolFiles, hasSpoolFiles, readUnreadLines } from '../../../src/capture/spool/files'
+import path from 'path'
+import { claimedFileNames, claimSpoolFiles, hasSpoolFiles, readUnreadLines } from '../../../src/capture/spool/files'
 import { SPOOL_FILE_CAP_BYTES } from '../../../src/capture/spool/record'
 import { MemorySpool, NOW, SPOOL } from './helpers'
 
@@ -67,7 +68,7 @@ describe('claimSpoolFiles', () => {
 })
 
 describe('readUnreadLines', () => {
-  const claimedFilePath = `${SPOOL}/f.ingesting`
+  const claimedFilePath = path.join(SPOOL, 'f.ingesting')
 
   it('reads the complete lines from the cursor, with where each ends', () => {
     const spool = new MemorySpool()
@@ -96,10 +97,10 @@ describe('readUnreadLines', () => {
     expect(readUnreadLines(spool, claimedFilePath, 0).lines.map((line) => line.endOffset)).toEqual([3, 5])
   })
 
-  it('reads nothing from a file that is gone or finished', () => {
+  it('reads nothing from a file that is gone (not the end of it) or finished', () => {
     const spool = new MemorySpool()
     spool.add('f.ingesting', 'one\n')
-    expect(readUnreadLines(spool, `${SPOOL}/gone`, 0)).toEqual({ lines: [], reachedEnd: true })
+    expect(readUnreadLines(spool, path.join(SPOOL, 'gone'), 0)).toEqual({ lines: [], reachedEnd: false })
     expect(readUnreadLines(spool, claimedFilePath, 4)).toEqual({ lines: [], reachedEnd: true })
   })
 
@@ -141,7 +142,7 @@ describe('claimSpoolFiles and what it never touches', () => {
 })
 
 describe('readUnreadLines limits', () => {
-  const claimedFilePath = `${SPOOL}/f.ingesting`
+  const claimedFilePath = path.join(SPOOL, 'f.ingesting')
 
   it('reads at most the limit it is given, and says there is more', () => {
     const spool = new MemorySpool()
@@ -169,5 +170,53 @@ describe('readUnreadLines limits', () => {
     spool.readFailures.add('f.ingesting')
 
     expect(readUnreadLines(spool, claimedFilePath, 0)).toEqual({ lines: [], reachedEnd: false })
+  })
+})
+
+describe('a claim never replaces a claimed file', () => {
+  it('takes the next free name when the time of its claim is already used', () => {
+    const spool = new MemorySpool()
+    spool.add(`20261205-a.${NOW}.ingesting`, 'left\n')
+    spool.add('20261205-a.jsonl', 'new\n')
+
+    const { claimed } = claimSpoolFiles(spool, SPOOL, NOW)
+
+    expect(spool.textOf(`20261205-a.${NOW}.ingesting`)).toBe('left\n')
+    expect(spool.textOf(`20261205-a.${NOW + 1}.ingesting`)).toBe('new\n')
+    expect(claimed).toHaveLength(2)
+  })
+})
+
+describe('claimedFileNames', () => {
+  it('lists the claimed files in the folder, whatever a look at them says', () => {
+    const spool = new MemorySpool()
+    spool.add('20261205-a.100.ingesting', 'x\n')
+    spool.add('20261205-b.jsonl', 'x\n')
+    spool.statFailures.add('20261205-a.100.ingesting')
+
+    expect(claimedFileNames(spool, SPOOL)).toEqual(['20261205-a.100.ingesting'])
+  })
+})
+
+describe('readUnreadLines and the end of a file', () => {
+  const claimedFilePath = path.join(SPOOL, 'f.ingesting')
+
+  it('is not the end for a file that could not be looked at', () => {
+    const spool = new MemorySpool()
+    spool.add('f.ingesting', 'one\n')
+    spool.statFailures.add('f.ingesting')
+
+    expect(readUnreadLines(spool, claimedFilePath, 0)).toEqual({ lines: [], reachedEnd: false })
+  })
+
+  it('is not the end when a read stopped short of what was asked for', () => {
+    const spool = new MemorySpool()
+    spool.add('f.ingesting', 'one\ntwo\nthree\n')
+    spool.shortReadBytes = 6
+
+    const { lines, reachedEnd } = readUnreadLines(spool, claimedFilePath, 0)
+
+    expect(lines.map((spooled) => spooled.text)).toEqual(['one'])
+    expect(reachedEnd).toBe(false)
   })
 })
