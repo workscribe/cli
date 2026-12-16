@@ -23,11 +23,13 @@ import { registerAlerts } from './alerts'
 import { registerContext } from './context'
 import { registerHistory } from './history'
 import { registerSkill } from './skill'
+import { registerIngest } from './spool-ingest'
 
 /** Registers every command, in the order the CLI lists them (`registerCompletions` reads the ones before it). */
 export function registerAllCommands(program: Command): void {
   registerCapture(program)
   registerHook(program)
+  registerIngest(program)
   registerInit(program)
   registerStatus(program)
   registerRetention(program)

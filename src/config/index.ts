@@ -42,6 +42,8 @@ export interface WorkscribeConfig {
     agentMessages: boolean
     // Directories never recorded: an event run in, or editing a file under, one is dropped before it is stored
     excludePaths: string[]
+    // Whether commands a shell spooled to the state folder are imported: a kill switch for the Windows hooks (WOR-234)
+    spool: boolean
   }
   skill: {
     // Whether `sessions --json` gives the agent skill the agents' recaps, which are free text. Off by default; it
@@ -94,6 +96,7 @@ const DEFAULTS: WorkscribeConfig = {
     agentEdits: true,
     agentMessages: false,
     excludePaths: [],
+    spool: true,
   },
   skill: {
     includeAgentMessages: false,

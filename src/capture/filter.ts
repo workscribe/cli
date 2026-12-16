@@ -54,6 +54,6 @@ export function isDuplicate(
   return (
     normalizeForFilter(lastEvent.command) === normalizeForFilter(command) &&
     lastEvent.cwd === cwd &&
-    now - lastTime < dedupWindowMs
+    Math.abs(now - lastTime) < dedupWindowMs
   )
 }

@@ -100,6 +100,18 @@ export function getLastEvent(): EventRow | undefined {
   return stmt.get() as EventRow | undefined
 }
 
+/**
+ * Whether the journal already holds a shell event that ended at exactly this time in this folder: how a spool record
+ * a crash replayed is told from new work, whatever was stored in between (`idx_events_captured_at`). Milliseconds
+ * apart, so two commands only collide if they ended in the same one.
+ */
+export function hasShellEventAt(capturedAt: string, cwd: string): boolean {
+  const row = getDb()
+    .prepare('SELECT 1 AS found FROM events WHERE captured_at = $capturedAt AND cwd = $cwd AND source IS NULL LIMIT 1')
+    .get({ capturedAt, cwd })
+  return row !== undefined
+}
+
 export function getLastEventForCwd(cwd: string): EventRow | undefined {
   const db = getDb()
   return db.prepare('SELECT * FROM events WHERE cwd = $cwd ORDER BY id DESC LIMIT 1').get({ cwd }) as
