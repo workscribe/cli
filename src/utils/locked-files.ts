@@ -27,7 +27,7 @@ export function removeFolder(directory: string): void {
 }
 
 /** Waits without a timer so the caller can stay synchronous; a short-lived command has nothing else to run. */
-function sleepSync(milliseconds: number): void {
+export function sleepSync(milliseconds: number): void {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(WAIT_BUFFER_BYTES)), WAIT_INDEX, NEVER_NOTIFIED_VALUE, milliseconds)
 }
 
