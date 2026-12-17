@@ -7,6 +7,7 @@ import { getRepoContext, type RepoContext } from '../capture/git'
 import { dialectOfShell, durationOf, exitCodeOf, type SpoolRecord } from '../capture/spool/record'
 import { hasSpoolFiles, nodeSpoolFileSystem } from '../capture/spool/files'
 import { ingestSpool, type IngestResult } from '../capture/spool/ingest'
+import { BACKGROUND_DECRYPT_TIMEOUT_MS, READ_COMMAND_DECRYPT_TIMEOUT_MS } from '../capture/spool/dpapi'
 import { readConfig } from '../config'
 import { getDb, hasShellEventAt } from '../db'
 import { debugLog } from '../utils/logger'
@@ -25,6 +26,8 @@ interface SpoolIngestOptions {
   budgetMs: number
   lockWaitMs?: number
   readLimitBytes?: number
+  /** How long decrypting may take: one `powershell.exe` start, outside `budgetMs` */
+  decryptTimeoutMs: number
 }
 
 /** When a record is stored as ending: a clock that ran ahead of this one is read as now, as nothing happened in the future. */
@@ -50,6 +53,7 @@ export function runSpoolIngest({
   budgetMs,
   lockWaitMs,
   readLimitBytes,
+  decryptTimeoutMs,
 }: SpoolIngestOptions): IngestResult | null {
   // A look at the folder before the configuration is read: an empty one, nearly always, costs nothing
   if (!hasSpoolFiles(nodeSpoolFileSystem, spoolDirectory)) return null
@@ -70,6 +74,7 @@ export function runSpoolIngest({
     budgetMs,
     lockWaitMs,
     readLimitBytes,
+    decryptTimeoutMs,
     getDatabase: getDb,
     capture: (record) => captureRecord(record, repoContext),
     isAlreadyStored: (record) => hasShellEventAt(endedAtOf(record).toISOString(), record.cwd),
@@ -83,6 +88,7 @@ export function runIngestBeforeCommand(): void {
       budgetMs: READ_COMMAND_BUDGET_MS,
       lockWaitMs: READ_COMMAND_LOCK_WAIT_MS,
       readLimitBytes: READ_COMMAND_READ_BYTES,
+      decryptTimeoutMs: READ_COMMAND_DECRYPT_TIMEOUT_MS,
     })
   } catch (error) {
     debugLog('ingest', error)
@@ -97,7 +103,11 @@ export function registerIngest(program: Command): void {
     .option('--dir <path>', 'the spool folder the hook was told at install')
     .action((options: { dir?: string }) => {
       try {
-        runSpoolIngest({ spoolDirectory: options.dir, budgetMs: BACKGROUND_BUDGET_MS })
+        runSpoolIngest({
+          spoolDirectory: options.dir,
+          budgetMs: BACKGROUND_BUDGET_MS,
+          decryptTimeoutMs: BACKGROUND_DECRYPT_TIMEOUT_MS,
+        })
       } catch (error) {
         debugLog('_ingest', error)
       }

@@ -85,10 +85,48 @@ export function durationOf(record: Pick<SpoolRecord, 'startedAt' | 'endedAt'>): 
   return Math.max(0, Date.parse(record.endedAt) - Date.parse(record.startedAt))
 }
 
+/** One line of a spool file once read: the JSON of a record, or why there is none. */
+export type DecodedLine =
+  | { kind: 'text'; text: string }
+  /** Not a record at all: neither JSON nor base64 */
+  | { kind: 'invalid' }
+  /** Encrypted, and this machine or user can't read it: skipped and counted, since waiting never helps */
+  | { kind: 'undecryptable' }
+  /** Encrypted, and the decryptor didn't run (no PowerShell, a timeout): left unread, it may work next time */
+  | { kind: 'unavailable' }
+
+/** What a decryptor says of each encrypted line it was given, in order. */
+export type Decryption = Exclude<DecodedLine, { kind: 'invalid' }>
+
+/** Decrypts a batch of encrypted lines in one go; one answer for each line. */
+export type SpoolDecryptor = (encryptedLines: string[]) => Decryption[]
+
+const BASE64_LINE = /^[A-Za-z0-9+/]+={0,2}$/
+
+/** A line a PowerShell hook wrote: base64 of the DPAPI-encrypted JSON (RFC §3.3 D2). */
+export function isEncryptedLine(line: string): boolean {
+  return BASE64_LINE.test(line)
+}
+
+/** A line a shell without encryption wrote (Git Bash): the JSON itself. */
+const isPlaintextLine = (line: string): boolean => line.startsWith('{')
+
 /**
- * The seam for encryption (ticket 13): the lines of one batch as the records' JSON, a null for a line that can't be
- * decoded, so a batch can go to DPAPI in one call. Nothing is encrypted yet, so a line is its own text.
+ * The lines of one batch as the records' JSON, in order. Plaintext lines pass through; the encrypted ones go to the
+ * decryptor together, once, and not at all when there are none, so a spool with nothing encrypted never starts a process.
  */
-export function decodeSpoolLines(lines: string[]): (string | null)[] {
-  return lines
+export function decodeSpoolLines(lines: string[], decrypt: SpoolDecryptor): DecodedLine[] {
+  const decoded: (DecodedLine | null)[] = lines.map((line) => {
+    if (isPlaintextLine(line)) return { kind: 'text', text: line }
+    return isEncryptedLine(line) ? null : { kind: 'invalid' }
+  })
+  const encryptedIndexes = decoded.flatMap((entry, index) => (entry === null ? [index] : []))
+  if (encryptedIndexes.length > 0) {
+    const answers = decrypt(encryptedIndexes.map((index) => lines[index]))
+    // An answer missing for a line is the decryptor not having run for it, never a verdict on the record
+    for (const [position, index] of encryptedIndexes.entries()) {
+      decoded[index] = answers.length === encryptedIndexes.length ? answers[position] : { kind: 'unavailable' }
+    }
+  }
+  return decoded as DecodedLine[]
 }
