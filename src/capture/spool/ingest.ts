@@ -13,8 +13,10 @@ import {
   nodeSpoolFileSystem,
   readUnreadLines,
   removeSpoolFile,
+  takeDroppedCount,
   type SpoolFileSystem,
 } from './files'
+import { addSpoolLosses } from './losses'
 import { decodeSpoolLines, parseSpoolLine, SPOOL_RECORD_MAX_AGE_MS, type SpoolRecord } from './record'
 import {
   acquireLease,
@@ -59,6 +61,8 @@ export interface IngestResult {
   /** A record older than 24 hours, and the files that were */
   expiredRecords: number
   expiredFiles: number
+  /** Records shells dropped at the file cap, from the counts they left */
+  droppedRecords: number
   /** Records left for the next run (at least one for each file not read): out of time, or the database was locked */
   remaining: number
   /** Another run holds the import */
@@ -75,6 +79,7 @@ const emptyResult = (): IngestResult => ({
   invalid: 0,
   expiredRecords: 0,
   expiredFiles: 0,
+  droppedRecords: 0,
   remaining: 0,
   busy: false,
 })
@@ -239,6 +244,7 @@ export function ingestSpool(options: IngestOptions): IngestResult {
     hasLease = true
     const { claimed, expired } = claimSpoolFiles(fileSystem, spoolDirectory, startedAt)
     result.expiredFiles = expired
+    result.droppedRecords = takeDroppedCount(fileSystem, spoolDirectory, startedAt)
     pruneCursors(db, spoolDirectory, claimedFileNames(fileSystem, spoolDirectory))
 
     const isOutOfTime = () => budgetMs !== undefined && now() - startedAt >= budgetMs
@@ -274,6 +280,12 @@ export function ingestSpool(options: IngestOptions): IngestResult {
   } catch (error) {
     if (!isDatabaseLocked(error)) throw error
   } finally {
+    try {
+      // Losses are told even when the run stopped early: the files are already deleted and the counts already taken
+      if (hasLease) addSpoolLosses(db, result, new Date(now()))
+    } catch {
+      // Not told this time; a lost count is not worth failing the import
+    }
     try {
       if (hasLease) releaseLease(db, owner)
     } catch {

@@ -22,6 +22,25 @@ describe('hasSpoolFiles', () => {
   })
 })
 
+describe('hasSpoolFiles and the drop counts', () => {
+  it('is true for a count a shell left, so a folder with nothing else is still looked at', () => {
+    const spool = new MemorySpool()
+    spool.add('20261205-a.dropped', '3')
+    expect(hasSpoolFiles(spool, SPOOL)).toBe(true)
+    const taken = new MemorySpool()
+    taken.add('20261205-a.dropped.1.counted', '3')
+    expect(hasSpoolFiles(taken, SPOOL)).toBe(true)
+  })
+
+  it('does not claim or expire a count as a record file', () => {
+    const spool = new MemorySpool()
+    spool.add('20261205-a.dropped', '3', NOW - 48 * 60 * 60 * 1000)
+
+    expect(claimSpoolFiles(spool, SPOOL, NOW)).toEqual({ claimed: [], expired: 0 })
+    expect(spool.names()).toEqual(['20261205-a.dropped'])
+  })
+})
+
 describe('claimSpoolFiles', () => {
   it("renames a spool file to a name of its own, so the shell's next append starts a new file", () => {
     const spool = new MemorySpool()
