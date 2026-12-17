@@ -27,6 +27,7 @@ numbers; the report is in the run's summary and the JSON in its artifact.
 | `capture-baseline.mjs` | `_hook` (Stop and an edit, plain and pinned `node --disable-warning`), `_capture` (a command and an AI-session command): wall-clock p50/p95 over 50 runs after 5 warm-up runs, in an empty home folder; git processes per capture from `GIT_TRACE2_EVENT` |
 | `ingest-throughput.mjs` | Records per second `captureCommand` writes in one process: a ceiling for a Node ingest, without decryption (a proxy until `_ingest` exists) |
 | `prompt-and-dpapi.ps1` | A prototype in-process hook's time per prompt, DPAPI per record (`ConvertFrom-SecureString` against `ProtectedData.Protect`, encrypt and decrypt) and what each adds to shell start in a fresh process |
+| `decrypt-from-node.mjs` | What the import pays to decrypt (WOR-236): Node starting Windows PowerShell with a batch of 1, 50 and 500 DPAPI-encrypted records, p50 and p95 over a cold start each. Windows only. Sets how long a command that reads may wait for the decrypt (`READ_COMMAND_DECRYPT_TIMEOUT_MS`, 1.5 s until measured); the JSON is in the results folder, not yet in `report.md` |
 | `summarize.mjs` | The table: value, goal and result per RFC §10 row |
 
 You can run the Node parts alone on any OS: `node scripts/measure/capture-baseline.mjs --root . --runs 20` (after

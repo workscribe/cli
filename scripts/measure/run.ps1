@@ -56,6 +56,10 @@ foreach ($edition in $editions) {
   if ($LASTEXITCODE -ne 0) { throw ($edition[0] + ' measurement failed') }
 }
 
+# What the import pays to decrypt, from Node (WOR-236); this repo's own source and shell/spool-crypto.ps1
+Write-Host '== decrypt from Node'
+Invoke-Node (Join-Path $measure 'decrypt-from-node.mjs') --out (Join-Path $OutDir 'decrypt-from-node.json')
+
 $report = (& node (Join-Path $measure 'summarize.mjs') --dir $OutDir) -join "`n"
 [IO.File]::WriteAllText((Join-Path $OutDir 'report.md'), $report)
 Write-Host $report
