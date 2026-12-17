@@ -25,7 +25,8 @@ const percentile = (values, fraction) => {
 
 /** Encrypts `count` records with the hook's own function, in Windows PowerShell, and returns the base64 lines. */
 function encryptRecords(root, count) {
-  const cryptoScript = path.join(root, 'shell', 'spool-crypto.ps1')
+  // Inside a single-quoted PowerShell string, only a quote needs escaping, and it is doubled
+  const cryptoScript = path.join(root, 'shell', 'spool-crypto.ps1').replaceAll("'", "''")
   const command =
     `. '${cryptoScript}'; 1..${count} | ForEach-Object { ` +
     `Protect-SpoolRecord -Json ('{"v":1,"id":"measure:' + $_ + '","shell":"pwsh","cmd":"npm run build -- --record-' + $_ + '","cwd":"C:\\\\work","ok":true,"exit":0,` +
@@ -36,12 +37,14 @@ function encryptRecords(root, count) {
     { encoding: 'utf-8', maxBuffer: 256 * 1024 * 1024 }
   )
   if (child.status !== 0) throw new Error(`Could not encrypt records: ${child.stderr}`)
-  return child.stdout.split(/\r?\n/).filter((line) => line !== '')
+  const lines = child.stdout.split(/\r?\n/).filter((line) => line !== '')
+  if (lines.length !== count) throw new Error(`Expected ${count} encrypted records, got ${lines.length}`)
+  return lines
 }
 
 /** The measuring half: runs under tsx in the checkout, so it can load the TypeScript source. */
 async function measureInProcess(options) {
-  const root = options.get('--root', REPO_ROOT)
+  const root = path.resolve(options.get('--root', REPO_ROOT))
   const runs = options.getNumber('--runs', DEFAULT_RUNS)
   const { createDpapiDecryptor } = await import(
     pathToFileURL(path.join(root, 'src', 'capture', 'spool', 'dpapi.ts')).href
@@ -51,19 +54,23 @@ async function measureInProcess(options) {
   for (const records of BATCH_SIZES) {
     const lines = encryptRecords(root, records)
     const milliseconds = []
-    let undecrypted = 0
     for (let run = 0; run < runs; run++) {
       const started = performance.now()
       const answers = decrypt(lines)
-      milliseconds.push(performance.now() - started)
-      undecrypted += answers.filter((answer) => answer.kind !== 'text').length
+      const elapsed = performance.now() - started
+      // A sample that failed measured a failure, not a decrypt: it must not become a number in the table
+      if (answers.length !== lines.length || answers.some((answer) => answer.kind !== 'text')) {
+        throw new Error(
+          `A batch of ${records} records was not decrypted (run ${run + 1}): the timings would be of a failure`
+        )
+      }
+      milliseconds.push(elapsed)
     }
     batches.push({
       records,
       runs,
       p50: percentile(milliseconds, 0.5),
       p95: percentile(milliseconds, 0.95),
-      undecrypted,
     })
   }
   process.stdout.write(JSON.stringify({ batches }))
@@ -71,7 +78,8 @@ async function measureInProcess(options) {
 
 function main(options) {
   if (process.platform !== 'win32') return writeResult({ skipped: true }, options.get('--out'))
-  const root = options.get('--root', REPO_ROOT)
+  // Absolute before it is forwarded: the child runs with the checkout as its working directory
+  const root = path.resolve(options.get('--root', REPO_ROOT))
   const child = spawnSync(
     process.execPath,
     [

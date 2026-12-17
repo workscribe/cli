@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { ingestSpool } from '../../../src/capture/spool/ingest'
 import { readSpoolLosses } from '../../../src/capture/spool/losses'
-import { getCursor } from '../../../src/capture/spool/state'
+import { acquireLease, getCursor } from '../../../src/capture/spool/state'
 import type { Decryption, SpoolDecryptor, SpoolRecord } from '../../../src/capture/spool/record'
 import { line, MemorySpool, metaDatabase, NOW, SPOOL } from './helpers'
 
@@ -19,7 +19,13 @@ const standIn: SpoolDecryptor = (lines) =>
   })
 const notRunning: SpoolDecryptor = (lines) => lines.map((): Decryption => ({ kind: 'unavailable' }))
 
-function run(spool: MemorySpool, decrypt: SpoolDecryptor, db = metaDatabase(), now: () => number = () => NOW) {
+function run(
+  spool: MemorySpool,
+  decrypt: SpoolDecryptor,
+  db = metaDatabase(),
+  now: () => number = () => NOW,
+  outcome: 'stored' | 'paused' = 'stored'
+) {
   const imported: string[] = []
   const result = ingestSpool({
     spoolDirectory: SPOOL,
@@ -28,7 +34,7 @@ function run(spool: MemorySpool, decrypt: SpoolDecryptor, db = metaDatabase(), n
     now,
     owner: 'test',
     decrypt,
-    capture: (record) => (imported.push(record.cmd), 'stored'),
+    capture: (record) => (imported.push(record.cmd), outcome),
   })
   return { db, result, imported }
 }
@@ -76,17 +82,38 @@ describe('ingestSpool with encrypted records', () => {
 
   it('counts an unreadable record once, however often the file is read again', () => {
     const spool = new MemorySpool()
-    // The first run stops after the unreadable record, so the claimed file is read again from its cursor
     spool.add('20261205-ps.jsonl', UNREADABLE + encrypted({ cmd: 'next', endedAt: at(2) }))
     const db = metaDatabase()
-    const first = run(spool, standIn, db, () => NOW)
-    expect(first.result.undecryptable).toBe(1)
 
-    const again = new MemorySpool()
-    again.add('20261205-ps.jsonl', UNREADABLE)
-    const second = run(again, standIn, db)
-    expect(second.result.undecryptable).toBe(1)
-    expect(readSpoolLosses(db).undecryptableRecords).toBe(2)
+    // Capture is paused at the record after it, so the file stays claimed with its cursor just past the unreadable one
+    const first = run(spool, standIn, db, () => NOW, 'paused')
+    expect(first.result).toMatchObject({ undecryptable: 1, stored: 0, remaining: 1 })
+    expect(getCursor(db, SPOOL, `20261205-ps.${NOW}.ingesting`)).toBeGreaterThan(0)
+    expect(readSpoolLosses(db).undecryptableRecords).toBe(1)
+
+    const second = run(spool, standIn, db)
+    expect(second.imported).toEqual(['next'])
+    expect(second.result.undecryptable).toBe(0)
+    expect(readSpoolLosses(db).undecryptableRecords).toBe(1)
+    expect(spool.names()).toEqual([])
+  })
+
+  it('imports nothing when the import was taken over while it decrypted', () => {
+    const spool = new MemorySpool()
+    spool.add('20261205-ps.jsonl', encrypted({ cmd: 'mine', endedAt: at(1) }))
+    const db = metaDatabase()
+    let clock = NOW
+    const stalled: SpoolDecryptor = (lines) => {
+      clock += 120_000 // the lease runs out, and another run takes the import
+      acquireLease(db, 'other', clock)
+      return standIn(lines)
+    }
+
+    const { imported, result } = run(spool, stalled, db, () => clock)
+
+    expect(imported).toEqual([])
+    expect(result.remaining).toBe(1)
+    expect(spool.names()).toHaveLength(1)
   })
 
   it('leaves a file alone, with its cursor where it was, when the decryptor did not run', () => {

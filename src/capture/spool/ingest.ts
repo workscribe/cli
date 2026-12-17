@@ -296,15 +296,29 @@ function importQueue(queue: PendingLine[], context: ImportContext): QueueResult 
   return { remaining: 0, processed, lostLease: false }
 }
 
-/** Reads the claimed files, stopping when the budget is spent; the files left unread stay claimed for the next run. */
+/**
+ * What one decryptor run is given, at most (plus the one file that crosses it). The decryptor answers each line with its
+ * decrypted text in base64, about 4/3 of the line, and its whole reply is refused past 64 MiB, which would fail healthy
+ * files with it. Files past the bound wait for the next run, so a backlog makes progress in batches that can succeed.
+ */
+export const MAX_DECRYPT_BATCH_BYTES = 32 * 1024 * 1024
+
+const bytesOf = (file: RawFile): number => file.lines.reduce((total, line) => total + line.text.length, 0)
+
+/** Reads the claimed files, stopping when the budget or the decrypt batch is spent; the files left unread stay claimed for the next run. */
 function readClaimedFiles(
   names: string[],
   context: ReadContext & { isOutOfTime: () => boolean }
 ): { files: RawFile[]; unread: number } {
   const files: RawFile[] = []
+  let batchBytes = 0
   for (const name of names) {
-    if (files.length > 0 && context.isOutOfTime()) return { files, unread: names.length - files.length }
-    files.push(readClaimedFile(name, context))
+    if (files.length > 0 && (context.isOutOfTime() || batchBytes >= MAX_DECRYPT_BATCH_BYTES)) {
+      return { files, unread: names.length - files.length }
+    }
+    const file = readClaimedFile(name, context)
+    batchBytes += bytesOf(file)
+    files.push(file)
   }
   return { files, unread: 0 }
 }
@@ -348,17 +362,21 @@ export function ingestSpool(options: IngestOptions): IngestResult {
     // The decryptor took what time it took; the budget is for importing, so it starts now
     const importStartedAt = now()
     const queue = files.flatMap((file) => file.lines).sort(inOrder)
-    const queued = importQueue(queue, {
-      db,
-      owner,
-      directory: spoolDirectory,
-      capture,
-      isAlreadyStored,
-      now,
-      startedAt: importStartedAt,
-      budgetMs,
-      result,
-    })
+    // Reading and decrypting can outlast the lease: before the first record reaches the journal, which the lease does
+    // not guard, make sure this run still holds the import
+    const queued = renewLease(db, owner, importStartedAt)
+      ? importQueue(queue, {
+          db,
+          owner,
+          directory: spoolDirectory,
+          capture,
+          isAlreadyStored,
+          now,
+          startedAt: importStartedAt,
+          budgetMs,
+          result,
+        })
+      : { remaining: queue.length, processed: new Map<string, number>(), lostLease: true }
     result.remaining = queued.remaining + unread + files.reduce((total, file) => total + file.deferred, 0)
 
     // A run that lost the import leaves every file alone: its successor owns them now

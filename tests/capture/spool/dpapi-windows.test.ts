@@ -11,13 +11,20 @@ const CRYPTO_SCRIPT = path.resolve(__dirname, '../../../shell/spool-crypto.ps1')
 const isWindows = process.platform === 'win32'
 const WINDOWS_POWERSHELL = windowsPowerShellPath(process.env.SystemRoot ?? 'C:\\Windows')
 
-/** Encrypts the JSON the way the hook does: its function, dot-sourced, in the given PowerShell. */
+/**
+ * Encrypts the JSON the way the hook does: its function, dot-sourced, in the given PowerShell. The JSON goes in as base64
+ * on the command line, not on standard input, whose characters follow the host's input code page.
+ */
 function encryptWith(executable: string, json: string): string {
-  const command = `. '${CRYPTO_SCRIPT}'; Protect-SpoolRecord -Json ([Console]::In.ReadToEnd())`
+  const script = CRYPTO_SCRIPT.replaceAll("'", "''")
+  const jsonBase64 = Buffer.from(json, 'utf-8').toString('base64')
+  const command =
+    `. '${script}'; Protect-SpoolRecord -Json ` +
+    `([System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${jsonBase64}')))`
   const child = spawnSync(
     executable,
     ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', command],
-    { input: json, encoding: 'utf-8' }
+    { encoding: 'utf-8' }
   )
   if (child.status !== 0) throw new Error(`${executable} failed: ${child.stderr}`)
   return child.stdout.trim()
