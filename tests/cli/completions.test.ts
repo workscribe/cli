@@ -1,5 +1,7 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi, afterEach } from 'vitest'
+import { Command } from 'commander'
 import {
+  registerCompletions,
   shouldIngestBeforeCommand,
   shouldRunStartupChecks,
   shouldRunDataJobs,
@@ -115,5 +117,39 @@ describe('shouldIngestBeforeCommand', () => {
 
   it('leaves the spool import out of the startup checks', () => {
     expect(shouldRunStartupChecks('_ingest')).toBe(false)
+  })
+})
+
+describe('the completions command and the shell it reads', () => {
+  const originalShell = process.env.SHELL
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+    if (originalShell === undefined) delete process.env.SHELL
+    else process.env.SHELL = originalShell
+  })
+
+  async function printedFor(args: string[], shellVariable?: string): Promise<string> {
+    if (shellVariable === undefined) delete process.env.SHELL
+    else process.env.SHELL = shellVariable
+    const written: string[] = []
+    vi.spyOn(process.stdout, 'write').mockImplementation((chunk) => (written.push(String(chunk)), true))
+    const program = new Command()
+    program.exitOverride()
+    registerCompletions(program)
+    await program.parseAsync(['completions', ...args], { from: 'user' })
+    return written.join('')
+  }
+
+  it.each([
+    ['C:\\Program Files\\Git\\usr\\bin\\bash.exe', 'complete'],
+    ['/usr/bin/bash', 'complete'],
+    ['/bin/zsh', 'compdef'],
+  ])('reads $SHELL %s the way init does, with a Windows path and .exe too', async (shellVariable, word) => {
+    expect(await printedFor([], shellVariable)).toContain(word)
+  })
+
+  it('takes bash.exe as an argument', async () => {
+    expect(await printedFor(['bash.exe'])).toContain('complete')
   })
 })

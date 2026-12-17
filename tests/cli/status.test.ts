@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 vi.mock('../../src/db', () => ({
   getEventCount: vi.fn(),
@@ -27,7 +27,8 @@ vi.mock('fs', () => ({
   },
 }))
 
-vi.mock('../../src/utils/paths')
+// The real paths: fs is mocked below, so nothing is read from them
+vi.mock('../../src/utils/paths', async (importOriginal) => await importOriginal())
 
 vi.mock('../../src/cli/retention', () => ({
   currentRetentionStatus: vi.fn(() => ({ mode: 'removing' })),
@@ -61,7 +62,12 @@ vi.mock('../../src/capture/hooks', () => ({
 vi.mock('../../src/capture/shell-hook', () => ({
   detectShell: vi.fn(() => ({ name: 'zsh', rcFile: '/home/dev/.zshrc' })),
   shellHookHealth: vi.fn(() => ({ isOutdated: false, hasChronicleHook: false, missingPaths: [] })),
+  SHELL_HOOK_VERSIONS: { pwsh: 1, powershell: 1 },
 }))
+vi.mock('../../src/capture/powershell-profile', () => ({
+  findPowerShellTargets: vi.fn(() => ({ targets: [], unanswered: [] })),
+}))
+vi.mock('../../src/capture/profile-file', () => ({ readProfile: vi.fn(() => null) }))
 vi.mock('../../src/skills/detect', () => ({ detectAgents: vi.fn().mockReturnValue([]) }))
 vi.mock('../../src/skills/installer', () => ({
   readInstallState: vi.fn(),
@@ -83,6 +89,8 @@ import { detectShell, shellHookHealth } from '../../src/capture/shell-hook'
 import { getDataStatus } from '../../src/cli/data-jobs'
 import { readSpoolLosses } from '../../src/capture/spool/losses'
 import { captureFiltersState } from '../../src/capture/capture-filters'
+import { findPowerShellTargets } from '../../src/capture/powershell-profile'
+import { readProfile } from '../../src/capture/profile-file'
 
 const mockFs = fs as unknown as Record<string, ReturnType<typeof vi.fn>>
 const mockGetEventCount = getEventCount as ReturnType<typeof vi.fn>
@@ -124,6 +132,15 @@ beforeEach(() => {
   vi.mocked(captureFiltersState).mockReturnValue('missing')
   mockCheckHookHealth.mockReturnValue({ installed: false, pinned: true, confirmedBroken: null })
   mockOtherHealth.mockReturnValue({ installed: false, pinned: true, confirmedBroken: null })
+})
+
+const realPlatform = Object.getOwnPropertyDescriptor(process, 'platform')!
+beforeEach(() => {
+  // These tests are about the POSIX shells; a Windows runner would take the PowerShell path
+  Object.defineProperty(process, 'platform', { value: 'linux' })
+})
+afterEach(() => {
+  Object.defineProperty(process, 'platform', realPlatform)
 })
 
 describe('workscribe status', () => {
@@ -521,6 +538,72 @@ describe('workscribe status — data', () => {
         "Your zsh hook runs /usr/local/bin/workscribe, which no longer exists — commands aren't being captured."
       )
       expect(printed()).toContain('Run workscribe init to repair it')
+    })
+
+    describe('PowerShell', () => {
+      const originalPlatform = Object.getOwnPropertyDescriptor(process, 'platform')!
+      const originalShell = process.env.SHELL
+      const edition = {
+        name: 'pwsh',
+        rcFile: 'C:\\Users\\dev\\Documents\\PowerShell\\profile.ps1',
+        executable: 'pwsh',
+        executionPolicy: 'RemoteSigned',
+      }
+
+      beforeEach(() => {
+        Object.defineProperty(process, 'platform', { value: 'win32' })
+        delete process.env.SHELL
+        vi.mocked(findPowerShellTargets).mockReturnValue({ targets: [edition], unanswered: [] })
+      })
+      afterEach(() => {
+        Object.defineProperty(process, 'platform', originalPlatform)
+        if (originalShell !== undefined) process.env.SHELL = originalShell
+      })
+
+      it('checks each PowerShell edition on Windows when there is no $SHELL, and says to run init when the profile has no hook', async () => {
+        vi.mocked(readProfile).mockReturnValue({ text: '# mine\n', encoding: 'utf8', eol: '\n' })
+
+        await makeProgram().parseAsync(['status'], { from: 'user' })
+
+        expect(findPowerShellTargets).toHaveBeenCalled()
+        expect(printed()).toContain("The PowerShell hook isn't installed in your profile")
+        expect(printed()).toContain('Run workscribe init, then open a new terminal')
+        expect(shellHookHealth).not.toHaveBeenCalled()
+      })
+
+      it('says nothing when there is no PowerShell, or the profile cannot be read', async () => {
+        vi.mocked(findPowerShellTargets).mockReturnValue({ targets: [], unanswered: [] })
+        await makeProgram().parseAsync(['status'], { from: 'user' })
+        vi.mocked(findPowerShellTargets).mockReturnValue({ targets: [edition], unanswered: [] })
+        vi.mocked(readProfile).mockImplementation(() => {
+          throw new Error('EBUSY')
+        })
+        await makeProgram().parseAsync(['status'], { from: 'user' })
+
+        expect(printed()).not.toContain('PowerShell hook')
+      })
+
+      it('says to run init when the profile does not exist yet', async () => {
+        vi.mocked(readProfile).mockReturnValue(null)
+
+        await makeProgram().parseAsync(['status'], { from: 'user' })
+
+        expect(printed()).toContain("The PowerShell hook isn't installed in your profile")
+        expect(printed()).toContain('Run workscribe init, then open a new terminal')
+      })
+    })
+
+    it('refuses --shell pwsh off Windows with a plain message', async () => {
+      Object.defineProperty(process, 'platform', { value: 'linux' })
+      await makeProgram().parseAsync(['status', '--shell', 'pwsh'], { from: 'user' })
+
+      expect(printed()).toContain('PowerShell capture is only available on Windows')
+    })
+
+    it('checks the shell --shell names instead of the one $SHELL names', async () => {
+      await makeProgram().parseAsync(['status', '--shell', 'bash'], { from: 'user' })
+
+      expect(shellHookHealth).toHaveBeenCalledWith({ name: 'bash', rcFile: expect.stringContaining('.bashrc') })
     })
 
     it('says nothing about the shell hook when it is current, or the shell is unknown', async () => {

@@ -12,6 +12,8 @@ import {
   removeFishCompletions,
   removeHook,
 } from '../capture/shell-hook'
+import { findPowerShellTargets } from '../capture/powershell-profile'
+import { powerShellHookFileIn, removeFromProfile, removeHookFile } from '../capture/powershell-install'
 import { AI_HOOK_INTEGRATIONS } from '../capture/hooks'
 import { log } from '../utils/logger'
 import { removalCommand, removeFolder } from '../utils/locked-files'
@@ -60,6 +62,34 @@ function detectShellRcFiles(): { name: string; rcFile: string }[] {
     { name: 'fish', rcFile: path.join(os.homedir(), '.config', 'fish', 'conf.d', 'workscribe.fish') },
   ]
   return candidates.filter((candidate) => fs.existsSync(candidate.rcFile) && isHookInstalled(candidate.rcFile))
+}
+
+/**
+ * Takes the Workscribe block out of each PowerShell edition's profile and deletes the hook file it sourced. Editions
+ * that are gone have nothing to remove: the block checks the file is there, so a leftover one is silent.
+ */
+function removePowerShellHooks(): boolean {
+  if (process.platform !== 'win32') return false
+  let removedAny = false
+  for (const target of findPowerShellTargets().targets) {
+    const outcome = removeFromProfile(target)
+    if (outcome.kind === 'removed') {
+      removedAny = true
+      log.success(`PowerShell hook removed from ${target.rcFile}`)
+    } else if (outcome.kind === 'failed') {
+      log.warn(`Couldn't remove the PowerShell hook from ${target.rcFile}: ${outcome.reason}`)
+    }
+  }
+  const hookFile = powerShellHookFileIn(WORKSCRIBE_DIR)
+  try {
+    if (removeHookFile(hookFile)) removedAny = true
+  } catch (error) {
+    log.warn(`Couldn't delete ${hookFile}: ${errorMessage(error)}`)
+  }
+  if (removedAny) {
+    log.plain(`  ${chalk.dim('PowerShell windows that are already open keep capturing until you close them')}`)
+  }
+  return removedAny
 }
 
 /** Deletes one data folder; one that stays locked is reported with how to remove it, and the rest still go. */
@@ -130,6 +160,7 @@ export function registerUninstall(program: Command): void {
         }
       }
 
+      removePowerShellHooks()
       removeCompletionsAndToolHooks()
 
       // Agent skills are only removed on a full uninstall: `--hooks-only` is for clearing what runs in your

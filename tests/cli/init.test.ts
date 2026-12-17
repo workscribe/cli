@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 vi.mock('fs', () => ({
   default: {
@@ -185,6 +185,15 @@ beforeEach(() => {
   aiderIntegration.isInstalled.mockReturnValue(false)
   aiderIntegration.isHookInstalled.mockReturnValue(false)
   aiderIntegration.install.mockReset()
+})
+
+const realPlatform = Object.getOwnPropertyDescriptor(process, 'platform')!
+beforeEach(() => {
+  // These tests are about the POSIX shells; a Windows runner would take the PowerShell path
+  Object.defineProperty(process, 'platform', { value: 'linux' })
+})
+afterEach(() => {
+  Object.defineProperty(process, 'platform', realPlatform)
 })
 
 describe('workscribe init — AI tool hook integration', () => {

@@ -120,8 +120,35 @@ describe('powerShellHookProblems', () => {
     expect(gone[0].message).toContain('C:\\node\\node.exe')
   })
 
-  it('says nothing about the hook file when there is none yet', () => {
-    expect(powerShellHookProblems(facts({ hookText: null }))).toEqual([])
+  it('tells when the profile sources a hook file that is gone', () => {
+    const [problem] = powerShellHookProblems(facts({ hookText: null }))
+
+    expect(problem.message).toContain('hook file that is gone')
+    expect(problem.fix).toContain('workscribe init')
+  })
+
+  it('tells when the profile has no block, and says nothing for a profile that could not be read', () => {
+    const [problem] = powerShellHookProblems(facts({ profileText: '# my profile\n', hookText: null }))
+
+    expect(problem.message).toContain("isn't installed")
+    expect(powerShellHookProblems(facts({ profileText: null, hookText: null }))).toEqual([])
+  })
+
+  it('tells when the block or the hook file is older than this version', () => {
+    const olderBlock = `# workscribe:hook:start\n# workscribe:hook-version 1\n# workscribe:hook:end\n`
+    const current = powerShellHookProblems(facts({ profileText: olderBlock, expectedVersion: 1 }))
+    const older = powerShellHookProblems(facts({ profileText: olderBlock, expectedVersion: 2 }))
+    const olderFile = powerShellHookProblems(
+      facts({
+        profileText: olderBlock.replace('version 1', 'version 2'),
+        hookText: `${PINNED_HOOK}# workscribe:hook-version 1\n`,
+        expectedVersion: 2,
+      })
+    )
+
+    expect(current).toEqual([])
+    expect(older.map((problem) => problem.message)).toEqual(['Your PowerShell hook is from an older version.'])
+    expect(olderFile.map((problem) => problem.message)).toEqual(['Your PowerShell hook is from an older version.'])
   })
 
   it('lists every problem it finds', () => {
