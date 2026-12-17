@@ -666,6 +666,7 @@ workscribe status
 - Pending security alerts count (if any)
 - A warning when your zsh, bash or fish hook is from an older version, or a leftover Chronicle hook is in your rc file, with `workscribe init` to fix it
 - A "Spool" line, only when something was lost: records a PowerShell or Git Bash hook dropped because its spool file was full, and records or files that weren't imported within 24 hours and were deleted
+- A warning when the PowerShell hook is off or can't capture: your PowerShell is in Constrained Language Mode, a prompt tool (`oh-my-posh`, `starship`) starts after the Workscribe block in your profile and replaces the prompt the hook wraps, your execution policy is `AllSigned` or `Restricted`, the hook has no Node pinned to import with (so commands are imported only when you run one that reads), or the Node or Workscribe file it runs is gone
 - A warning when the list of excluded folders that the PowerShell and Git Bash hooks read (`capture-filters.json`) no longer matches your configuration (after editing `config.json` by hand), with `workscribe init` to update it
 - A warning, with the path, when the Node.js or Workscribe file a hook runs no longer exists (the hook is pinned to it, so capture is off until `workscribe init` pins it again). This covers the shell hook and each coding agent's hook
 

@@ -75,6 +75,15 @@ workscribe _capture --cmd "your command" --cwd "$PWD" --exit 0
 
 ---
 
+## Commands aren't captured in PowerShell (Windows)
+
+Run `workscribe status`: it names what it finds. The usual causes:
+
+- **Constrained Language Mode.** An administrator's policy (AppLocker or WDAC) limits what PowerShell may run, and the hook turns itself off rather than fail at every prompt. `status` says so. Workscribe can't work around the policy; capture in a shell outside it, such as Git Bash.
+- **A prompt tool starts after Workscribe.** `oh-my-posh` and `starship` replace PowerShell's prompt, and the hook works by wrapping it. Put their line above the Workscribe block in your profile (`$PROFILE.CurrentUserAllHosts`) and open a new terminal.
+- **The execution policy.** With `AllSigned` or `Restricted`, PowerShell won't run your profile's unsigned scripts, the hook among them. `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` lets it run; on a machine where an administrator sets `AllSigned`, the hook file has to be signed.
+- **The commands are captured but late.** A command is imported within a minute of running, by a background process, and by any command that reads (`summary`, `status`, `context`). If `status` says the hook has no Node pinned, only the second happens: run `workscribe init` from a normal install to pin it.
+
 ## Tab completion isn't working
 
 Completions are a script file that `workscribe init` writes, so upgrading the npm package doesn't update it on its own. If completions stop working or are missing commands after an upgrade, re-run `init`: it rewrites the script every time and never duplicates lines in your rc file.

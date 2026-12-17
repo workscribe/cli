@@ -6,7 +6,7 @@ import { readConfig } from '../config'
 import { log } from '../utils/logger'
 import { formatDate, todayDate } from '../utils/format'
 import { getEventsForDate } from '../db'
-import { PAUSE_FLAG_PATH } from '../utils/paths'
+import { CAPTURE_FILTERS_PATH, PAUSE_FLAG_PATH, WORKSCRIBE_DIR } from '../utils/paths'
 import { captureFiltersState } from '../capture/capture-filters'
 import { describeSpoolLosses, readSpoolLosses } from '../capture/spool/losses'
 import { debugLog } from '../utils/logger'
@@ -14,7 +14,15 @@ import type { WorkscribeConfig } from '../config'
 import { getPendingAlerts } from '../db/alerts'
 import { AI_HOOK_INTEGRATIONS } from '../capture/hooks'
 import type { AIHookIntegration } from '../capture/hooks/types'
-import { detectShell, shellHookHealth } from '../capture/shell-hook'
+import { detectShell, shellHookHealth, type ShellTarget } from '../capture/shell-hook'
+import {
+  disabledNotePath,
+  parseDisabledNote,
+  powerShellHookProblems,
+  readTextOrNull,
+} from '../capture/powershell-hook-status'
+import { spawnSync } from 'child_process'
+import path from 'path'
 import { detectAgents } from '../skills/detect'
 import { formatAgentSkillLine } from '../skills/actions'
 import { printLegacyAiNotice } from './notices'
@@ -50,10 +58,40 @@ export function formatDataLines(status: DataStatus): string[] {
   return lines
 }
 
+/** What `Get-ExecutionPolicy` says in the shell's own edition; null when PowerShell can't be asked. */
+function executionPolicyOf(shellName: string): string | null {
+  const executable = shellName === 'powershell' ? 'powershell.exe' : 'pwsh'
+  const asked = spawnSync(executable, ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', 'Get-ExecutionPolicy'], {
+    encoding: 'utf-8',
+    timeout: 5000,
+  })
+  return asked.status === 0 ? asked.stdout.trim() : null
+}
+
+/** What is wrong with the PowerShell hook: turned off, replaced by a prompt tool, blocked, or with nothing to import with. */
+function printPowerShellHookWarnings(shell: ShellTarget): void {
+  const problems = powerShellHookProblems({
+    profileText: readTextOrNull(shell.rcFile),
+    hookText: readTextOrNull(path.join(WORKSCRIBE_DIR, 'shell', 'hook.ps1')),
+    disabledNote: parseDisabledNote(readTextOrNull(disabledNotePath(path.dirname(CAPTURE_FILTERS_PATH))) ?? ''),
+    executionPolicy: executionPolicyOf(shell.name),
+    exists: fs.existsSync,
+  })
+  for (const problem of problems) {
+    log.plain('')
+    log.plain(`  ${chalk.yellow('⚠')}  ${problem.message}`)
+    log.plain(chalk.dim(`     ${problem.fix}`))
+  }
+}
+
 /** An old shell hook (one that can drop terminal commands), or a leftover 0.2.1 Chronicle hook in the rc file. */
 function printShellHookWarnings(): void {
   const shell = detectShell()
   if (!shell) return
+  if (shell.name === 'pwsh' || shell.name === 'powershell') {
+    printPowerShellHookWarnings(shell)
+    return
+  }
   const health = shellHookHealth(shell)
   if (health.isOutdated) {
     log.plain('')
