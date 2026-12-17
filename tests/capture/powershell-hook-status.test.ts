@@ -50,6 +50,12 @@ describe('pinnedPathsOfPowerShellHook', () => {
     })
   })
 
+  it('undoes a doubled typographic quote too, as powerShellLiteral writes it', () => {
+    expect(pinnedPathsOfPowerShellHook("Node = 'C:\\O’’Neil\\node.exe'\nScript = 'C:\\w.js'").node).toBe(
+      'C:\\O’Neil\\node.exe'
+    )
+  })
+
   it('says none for an empty pin', () => {
     expect(pinnedPathsOfPowerShellHook("Node          = ''\nScript        = ''")).toEqual({ node: null, script: null })
   })

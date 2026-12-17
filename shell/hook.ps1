@@ -46,7 +46,6 @@ $global:WorkscribeHook = @{
   Primed          = $false
   SpoolDay        = ''
   SpoolFile       = ''
-  SpoolBytes      = 0
   FiltersStamp    = [System.DateTime]::MinValue
   Prefixes        = @()
   LastIngestAt    = [System.DateTime]::MinValue
@@ -131,13 +130,14 @@ function global:Test-WorkscribeExcluded([string]$Directory) {
   return $false
 }
 
-# Removes the spool files of this folder older than a day, unread: a record nobody imported is not kept (RFC §3.3, D4).
-# The import deletes them too, and counts them; this is for a machine where it can't run.
+# Removes the record files of this folder older than a day, unread: a record nobody imported is not kept (RFC §3.3, D4).
+# The import deletes them too, and counts them; this is for a machine where it can't run. A `.dropped` count is left
+# alone: the import collects it whatever its age.
 function global:Remove-WorkscribeOldSpoolFiles([string]$Directory) {
   $limit = [System.DateTime]::UtcNow.AddHours(-$global:WorkscribeHook.RecordMaxAgeHours)
   foreach ($file in [System.IO.Directory]::GetFiles($Directory)) {
     $name = [System.IO.Path]::GetFileName($file)
-    if ($name -match '^\d{8}-[\w.-]+\.(jsonl|dropped)$' -and [System.IO.File]::GetLastWriteTimeUtc($file) -lt $limit) {
+    if ($name -match '^\d{8}-[\w.-]+\.jsonl$' -and [System.IO.File]::GetLastWriteTimeUtc($file) -lt $limit) {
       try { [System.IO.File]::Delete($file) } catch { }
     }
   }
@@ -164,18 +164,19 @@ function global:Add-WorkscribeSpoolLine([string]$Line) {
     [void][System.IO.Directory]::CreateDirectory($directory)
     $state.SpoolDay = $day
     $state.SpoolFile = [System.IO.Path]::Combine($directory, $day + '-' + $state.Session + '.jsonl')
-    $state.SpoolBytes = 0
-    if ([System.IO.File]::Exists($state.SpoolFile)) { $state.SpoolBytes = (New-Object System.IO.FileInfo $state.SpoolFile).Length }
     Remove-WorkscribeOldSpoolFiles $directory
   }
+  # The cap is on the file as it is now: the import renames a file it claims, and the next append starts a new one, which
+  # must not be charged for the bytes of the file before it
+  $currentBytes = 0
+  if ([System.IO.File]::Exists($state.SpoolFile)) { $currentBytes = (New-Object System.IO.FileInfo $state.SpoolFile).Length }
   # Base64 is ASCII, so a character is a byte, and the newline is one more
   $size = $Line.Length + 1
-  if ($state.SpoolBytes + $size -gt $state.FileCapBytes) {
+  if ($currentBytes + $size -gt $state.FileCapBytes) {
     Add-WorkscribeDroppedRecord
     return $false
   }
   [System.IO.File]::AppendAllText($state.SpoolFile, $Line + "`n", (New-Object System.Text.UTF8Encoding $false))
-  $state.SpoolBytes += $size
   return $true
 }
 

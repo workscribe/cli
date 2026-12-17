@@ -72,10 +72,11 @@ export function withFileLock<Result>(lockPath: string, work: () => Result, optio
       if (isStale(lockPath, staleMs, now)) {
         try {
           fs.unlinkSync(lockPath)
+          continue
         } catch {
-          // Someone else took it over first
+          // Someone else took it over first, or it can't be deleted: wait like for any held lock, so a lock that can't be
+          // removed ends at the deadline instead of spinning
         }
-        continue
       }
       if (now() >= deadline) break
       sleep(RETRY_EVERY_MS)

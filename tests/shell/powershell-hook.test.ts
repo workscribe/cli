@@ -62,7 +62,8 @@ interface Session {
 }
 
 function makeSandbox(): Sandbox {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'workscribe-ps-hook-')))
+  // `.native` expands a Windows 8.3 name (RUNNER~1), which is the spelling PowerShell's $PWD reports
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'workscribe-ps-hook-')))
   const repo = path.join(root, 'repo')
   fs.mkdirSync(repo)
   const git = (...args: string[]) => runGit('-C', repo, ...args)
@@ -81,6 +82,9 @@ function makeSandbox(): Sandbox {
   }
 }
 
+/** Windows PowerShell 5.1 reads a file with no byte order mark as the ANSI code page, which would garble text outside it. */
+const BYTE_ORDER_MARK = '\uFEFF'
+
 const quoted = (text: string): string => `'${text.replaceAll("'", "''")}'`
 
 function composeHook(sandbox: Sandbox, node: { node: string; script: string } | null = null): string {
@@ -96,7 +100,7 @@ function composeHook(sandbox: Sandbox, node: { node: string; script: string } | 
     stateDirectory: sandbox.stateDirectory,
   })
   const hookFile = path.join(sandbox.root, 'hook.ps1')
-  fs.writeFileSync(hookFile, composed)
+  fs.writeFileSync(hookFile, BYTE_ORDER_MARK + composed)
   return hookFile
 }
 
@@ -133,7 +137,7 @@ ${body}
 Write-Output ('@@PROMPTS@@' + (ConvertTo-Json -InputObject @($prompts) -Compress))
 `
   const scriptFile = path.join(sandbox.root, 'session.ps1')
-  fs.writeFileSync(scriptFile, script)
+  fs.writeFileSync(scriptFile, BYTE_ORDER_MARK + script)
   const policy = IS_WINDOWS ? ['-ExecutionPolicy', 'Bypass'] : []
   const child = spawnSync(executable, ['-NoLogo', '-NoProfile', '-NonInteractive', ...policy, '-File', scriptFile], {
     encoding: 'utf-8',
@@ -343,17 +347,36 @@ describe.skipIf(EDITIONS.length === 0)('the PowerShell hook', () => {
     })
 
     it('stops a file at its cap and counts what it could not keep', () => {
+      // One record's size depends on the folder and on the encryption, so the cap is set from a measured record
+      runSession(executable, sandbox, [{ command: 'one' }])
+      const oneRecordBytes = fs.statSync(spoolFiles(sandbox)[0]).size
+      fs.rmSync(sandbox.spoolDirectory, { recursive: true, force: true })
+
       runSession(executable, sandbox, [{ command: 'one' }, { command: 'two' }, { command: 'three' }], {
-        before: '',
-        after: '$global:WorkscribeHook.FileCapBytes = 600',
+        after: `$global:WorkscribeHook.FileCapBytes = ${Math.floor(oneRecordBytes * 1.5)}`,
       })
 
-      const lengths = spooledRecords(sandbox).length
       const [dropped] = spoolFiles(sandbox, '.dropped')
-      expect(lengths).toBeGreaterThan(0)
-      expect(lengths).toBeLessThan(3)
-      expect(Number(fs.readFileSync(dropped, 'utf-8').trim())).toBe(3 - lengths)
+      expect(spooledRecords(sandbox)).toHaveLength(1)
+      expect(Number(fs.readFileSync(dropped, 'utf-8').trim())).toBe(2)
       expect(path.basename(dropped)).toMatch(/^\d{8}-[0-9a-f]{32}\.dropped$/)
+    })
+
+    it('charges the cap to the file as it is, so a file the import claimed leaves room in the next', () => {
+      runSession(executable, sandbox, [{ command: 'one' }])
+      const oneRecordBytes = fs.statSync(spoolFiles(sandbox)[0]).size
+      fs.rmSync(sandbox.spoolDirectory, { recursive: true, force: true })
+
+      // The import claims the file after each command by renaming it, so every record starts a file of its own
+      runSession(executable, sandbox, [{ command: 'one' }, { command: 'two' }, { command: 'three' }], {
+        after: `$global:WorkscribeHook.FileCapBytes = ${Math.floor(oneRecordBytes * 1.5)}
+$global:WorkscribeHook.OriginalPrompt = { Get-ChildItem -LiteralPath $global:WorkscribeHook.Settings.SpoolDir -Filter '*.jsonl' | ForEach-Object { Rename-Item -LiteralPath $_.FullName -NewName ($_.Name + '.ingesting' + [guid]::NewGuid().ToString('N')) }; 'PS> ' }`,
+      })
+
+      expect(spoolFiles(sandbox, '')).not.toEqual([])
+      expect(spoolFiles(sandbox, '.dropped')).toEqual([])
+      const claimed = fs.readdirSync(sandbox.spoolDirectory).filter((name) => name.includes('.ingesting'))
+      expect(claimed).toHaveLength(3)
     })
 
     it('deletes spool files older than a day when it loads, and no others', () => {
@@ -416,7 +439,7 @@ describe.skipIf(EDITIONS.length === 0)('the PowerShell hook', () => {
       const scriptFile = path.join(sandbox.root, 'constrained.ps1')
       fs.writeFileSync(
         scriptFile,
-        `$ExecutionContext.SessionState.LanguageMode = 'ConstrainedLanguage'\n. ${quoted(hookFile)}\nWrite-Output ('loaded=' + [bool]$global:WorkscribeHookLoaded)\n`
+        `${BYTE_ORDER_MARK}$ExecutionContext.SessionState.LanguageMode = 'ConstrainedLanguage'\n. ${quoted(hookFile)}\nWrite-Output ('loaded=' + [bool]$global:WorkscribeHookLoaded)\n`
       )
       const policy = IS_WINDOWS ? ['-ExecutionPolicy', 'Bypass'] : []
 

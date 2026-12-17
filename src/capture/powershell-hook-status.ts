@@ -26,7 +26,8 @@ export function promptToolAfterHook(profileText: string): string | null {
 /** The Node and Workscribe script a hook file runs for the background import; null for either when none was pinned. */
 export function pinnedPathsOfPowerShellHook(hookText: string): { node: string | null; script: string | null } {
   const read = (pattern: RegExp): string | null => {
-    const value = pattern.exec(hookText)?.[1]?.replaceAll("''", "'")
+    // `powerShellLiteral` doubles every quote character, the typographic ones too, which PowerShell reads as a single one
+    const value = pattern.exec(hookText)?.[1]?.replace(/(['‘’‚‛])\1/g, '$1')
     return value ? value : null
   }
   return { node: read(PINNED_NODE), script: read(PINNED_SCRIPT) }
@@ -91,8 +92,11 @@ export function powerShellHookProblems(facts: PowerShellHookFacts): PowerShellHo
     })
   }
   if (isBlockingExecutionPolicy(facts.executionPolicy)) {
+    const restricted = facts.executionPolicy?.trim().toLowerCase() === 'restricted'
     problems.push({
-      message: `Your PowerShell execution policy is ${facts.executionPolicy}, which stops the hook from running — commands aren't being captured.`,
+      message: restricted
+        ? `Your PowerShell execution policy is Restricted, which stops the hook from running — commands aren't being captured.`
+        : `Your PowerShell execution policy is AllSigned: the hook runs only if its file and your profile are signed, otherwise commands aren't being captured.`,
       fix: 'Run Set-ExecutionPolicy -Scope CurrentUser RemoteSigned in PowerShell, or have an administrator sign the hook file',
     })
   }
