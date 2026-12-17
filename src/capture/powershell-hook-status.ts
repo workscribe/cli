@@ -3,7 +3,9 @@
 import fs from 'fs'
 import path from 'path'
 
+const PROFILE_BLOCK_START = '# workscribe:hook:start'
 const PROFILE_BLOCK_END = '# workscribe:hook:end'
+const VERSION_LINE = /^# workscribe:hook-version (\d+)$/m
 // What a prompt tool writes into a profile to take `prompt` over: each replaces the function our hook wrapped
 const PROMPT_TOOLS: { name: string; pattern: RegExp }[] = [
   { name: 'oh-my-posh', pattern: /^[^#\n]*\boh-my-posh(?:\.exe)?\b[^\n]*\binit\b/im },
@@ -14,6 +16,13 @@ const PINNED_NODE = /^\s*Node\s*=\s*'((?:[^']|'')*)'/m
 const PINNED_SCRIPT = /^\s*Script\s*=\s*'((?:[^']|'')*)'/m
 /** These stop a profile's unsigned script from running at all */
 const BLOCKING_POLICIES = new Set(['allsigned', 'restricted'])
+
+/** The version a block or hook file declares; a block from before versions were declared is 1. */
+function versionOf(text: string | null): number | null {
+  if (text === null) return null
+  const match = VERSION_LINE.exec(text)
+  return match ? Number(match[1]) : 1
+}
 
 /** The prompt tool a profile starts after the Workscribe block, which then replaces the prompt the hook wrapped. */
 export function promptToolAfterHook(profileText: string): string | null {
@@ -62,6 +71,8 @@ export interface PowerShellHookFacts {
   executionPolicy: string | null
   /** Whether a path is a file that exists */
   exists: (file: string) => boolean
+  /** The hook version this CLI installs; when given, an older block or hook file is reported */
+  expectedVersion?: number
 }
 
 export interface PowerShellHookProblem {
@@ -83,6 +94,28 @@ export function powerShellHookProblems(facts: PowerShellHookFacts): PowerShellHo
       message: `The PowerShell hook turned itself off (${facts.disabledNote.reason}) — commands aren't being captured.`,
       fix: 'Run workscribe init to repair it, then open a new terminal',
     })
+  }
+  const hasBlock = facts.profileText !== null && facts.profileText.includes(PROFILE_BLOCK_START)
+  if (facts.profileText !== null && !hasBlock) {
+    problems.push({
+      message: "The PowerShell hook isn't installed in your profile — commands aren't being captured.",
+      fix: 'Run workscribe init, then open a new terminal',
+    })
+  }
+  if (hasBlock && facts.hookText === null) {
+    problems.push({
+      message: "Your PowerShell profile sources a Workscribe hook file that is gone — commands aren't being captured.",
+      fix: 'Run workscribe init to repair it, then open a new terminal',
+    })
+  }
+  if (facts.expectedVersion !== undefined && hasBlock) {
+    const installed = [versionOf(facts.profileText), facts.hookText === null ? null : versionOf(facts.hookText)]
+    if (installed.some((version) => version !== null && version < facts.expectedVersion!)) {
+      problems.push({
+        message: 'Your PowerShell hook is from an older version.',
+        fix: 'Run workscribe init to update it, then open a new terminal',
+      })
+    }
   }
   const tool = facts.profileText === null ? null : promptToolAfterHook(facts.profileText)
   if (tool) {
@@ -129,6 +162,11 @@ export function readTextOrNull(file: string): string | null {
   } catch {
     return null
   }
+}
+
+/** Where `init` puts the composed hook, in the data folder. */
+export function powerShellHookFileIn(dataDirectory: string): string {
+  return path.join(dataDirectory, 'shell', 'hook.ps1')
 }
 
 /** Where the hook leaves its note when it turns itself off, beside the capture-filters file. */

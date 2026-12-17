@@ -3,7 +3,16 @@ import fs from 'fs'
 import path from 'path'
 import prompts from 'prompts'
 import chalk from 'chalk'
-import { CONFIG_PATH, REQUIRED_DIRS, STORE_DIRS } from '../utils/paths'
+import {
+  ALERTS_PENDING_PATH,
+  CAPTURE_FILTERS_PATH,
+  CONFIG_PATH,
+  PAUSE_FLAG_PATH,
+  REQUIRED_DIRS,
+  SPOOL_DIR,
+  STORE_DIRS,
+  WORKSCRIBE_DIR,
+} from '../utils/paths'
 import { isInOneDrive, isNamedLikeOneDrive, ONEDRIVE_ROOT_VARIABLES } from '../utils/onedrive'
 import { canonicalPath } from '../capture/excluded-paths'
 import { fail } from './fail'
@@ -30,6 +39,9 @@ import {
   resolveWorkscribeBinary,
   injectBinaryPath,
 } from '../capture/shell-hook'
+import { chooseShell, isPowerShellName } from '../capture/shell-targets'
+import { findPowerShellTargets } from '../capture/powershell-profile'
+import { installPowerShell, printHookIntro } from './init-powershell'
 import { AI_HOOK_INTEGRATIONS } from '../capture/hooks'
 import type { AIHookIntegration } from '../capture/hooks/types'
 import { getPublicCommands } from './completions'
@@ -126,22 +138,55 @@ async function offerChronicleCleanup(shell: Shell): Promise<void> {
 }
 
 // ── Step 3: Shell hook + completions ──────────────────────────────────────
-async function runShellHookStep(program: Command): Promise<Shell | null> {
+async function runPowerShellStep(edition: string | null): Promise<Shell[]> {
+  return installPowerShell(edition, {
+    find: (only) => findPowerShellTargets({ only }),
+    confirmUpdate: async (target) =>
+      (
+        await prompts({
+          type: 'confirm',
+          name: 'update',
+          message: `PowerShell hook in ${target.rcFile} is outdated. Update?`,
+          initial: true,
+        })
+      ).update === true,
+    templateDirectory: path.join(__dirname, '..', 'shell'),
+    dataFolder: WORKSCRIBE_DIR,
+    binaryPath: resolveWorkscribeBinary(),
+    nodePath: process.execPath,
+    settings: {
+      spoolDirectory: SPOOL_DIR,
+      filtersFile: CAPTURE_FILTERS_PATH,
+      pauseFlag: PAUSE_FLAG_PATH,
+      alertsFile: ALERTS_PENDING_PATH,
+      stateDirectory: path.dirname(CAPTURE_FILTERS_PATH),
+    },
+  })
+}
+
+async function runShellHookStep(program: Command, requested: string | null): Promise<Shell[]> {
   step(3, TOTAL_STEPS, 'Installing shell hook')
 
-  const shell = detectShell()
+  const choice = chooseShell({ platform: process.platform, env: process.env, requested })
+  if (choice.error) fail(choice.error)
+  if (choice.powerShell) return runPowerShellStep(choice.edition)
+
+  const shell = requested ? choice.posix : detectShell()
   if (!shell) {
     log.warn('Could not detect shell. Supported: zsh, bash, fish')
     log.plain(
       `  Manually add the hook from: ${chalk.cyan('shell/hook.zsh')}, ${chalk.cyan('shell/hook.bash')}, or ${chalk.cyan('shell/hook.fish')}`
     )
-    return null
+    return []
   }
+  return (await installPosixHook(shell, program)) ? [shell] : []
+}
 
+async function installPosixHook(shell: Shell, program: Command): Promise<boolean> {
   const hookFile = path.join(__dirname, '..', 'shell', `hook.${shell.name}`)
   if (!fs.existsSync(hookFile)) {
     log.warn(`Hook template not found at ${hookFile}`)
-    return shell
+    return true
   }
 
   const hookContent = fs.readFileSync(hookFile, 'utf-8')
@@ -157,12 +202,7 @@ async function runShellHookStep(program: Command): Promise<Shell | null> {
   if (!fs.existsSync(shell.rcFile)) fs.writeFileSync(shell.rcFile, '')
 
   if (!isHookInstalled(shell.rcFile)) {
-    log.plain('')
-    log.plain(chalk.dim('  Workscribe adds a lightweight hook to your shell that captures each'))
-    log.plain(chalk.dim('  command you run — the text, exit code, duration, and working directory.'))
-    log.plain(chalk.dim('  It runs in the background and adds no latency to your terminal.'))
-    log.plain(chalk.dim('  Credentials and secrets are redacted before anything is stored.'))
-    log.plain('')
+    printHookIntro()
     installHook(shell.rcFile, hookWithPath)
     log.success(`Shell hook installed in ${shell.rcFile}`)
   } else if (isHookOutdated(shell.rcFile, hookWithPath)) {
@@ -204,7 +244,7 @@ async function runShellHookStep(program: Command): Promise<Shell | null> {
     }
   }
 
-  return shell
+  return true
 }
 
 async function refreshCompletions(shell: Shell, program: Command): Promise<void> {
@@ -334,11 +374,18 @@ async function runAgentSkillStep(): Promise<void> {
 }
 
 // ── What to do next ───────────────────────────────────────────────────────
-function printNextSteps(shell: Shell | null): void {
+function printNextSteps(shells: Shell[]): void {
+  const shell = shells.find((candidate) => !isPowerShellName(candidate.name)) ?? null
+  const hasPowerShell = shells.some((candidate) => isPowerShellName(candidate.name))
   log.plain('')
   log.plain(chalk.bold('  Setup complete!'))
   log.plain('')
 
+  if (hasPowerShell) {
+    log.plain(`  Activate capture now:`)
+    log.plain(`    Open a new PowerShell window`)
+    log.plain('')
+  }
   if (shell) {
     log.plain(`  Activate capture now:`)
     if (shell.name === 'fish') {
@@ -377,12 +424,24 @@ export function registerInit(program: Command): void {
   program
     .command('init')
     .description('Set up Workscribe and install or update shell hooks')
-    .action(async () => {
+    .option(
+      '--shell <name>',
+      'install into this shell: zsh, bash, fish, pwsh or powershell (default: the one you are in)'
+    )
+    .action(async (options: { shell?: string }) => {
       log.plain(chalk.bold('\n  Workscribe — Developer Work Journal\n'))
+
+      // A shell that can't be used is said before anything is created
+      const requestedShell = chooseShell({
+        platform: process.platform,
+        env: process.env,
+        requested: options.shell ?? null,
+      })
+      if (requestedShell.error) fail(requestedShell.error)
 
       runDataDirectoriesStep()
       const config = await initDatabaseAndConfig()
-      const shell = await runShellHookStep(program)
+      const shells = await runShellHookStep(program, options.shell ?? null)
       await runAIToolsStep()
       await runAgentSkillStep()
 
@@ -393,6 +452,6 @@ export function registerInit(program: Command): void {
       // Read again: the prompts above took time, and `config` is what was there before them
       syncCaptureFilters(readConfig().capture.excludePaths)
 
-      printNextSteps(shell)
+      printNextSteps(shells)
     })
 }

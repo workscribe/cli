@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, onTestFinished } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach, onTestFinished } from 'vitest'
 
 vi.mock('fs', () => ({
   default: {
@@ -26,6 +26,15 @@ vi.mock('../../src/capture/shell-hook', () => ({
   removeCompletions: vi.fn(() => false),
   removeFishCompletions: vi.fn(() => false),
   removeChronicleHook: vi.fn(() => false),
+}))
+
+vi.mock('../../src/capture/powershell-profile', () => ({
+  findPowerShellTargets: vi.fn(() => ({ targets: [], unanswered: [] })),
+}))
+vi.mock('../../src/capture/powershell-install', () => ({
+  powerShellHookFileIn: vi.fn((folder: string) => `${folder}/shell/hook.ps1`),
+  removeFromProfile: vi.fn(),
+  removeHookFile: vi.fn(() => false),
 }))
 
 // Mocked whole: the real integrations import child_process and read agents' settings files. Two agents, so
@@ -69,6 +78,8 @@ import {
 import { AI_HOOK_INTEGRATIONS } from '../../src/capture/hooks'
 import { Command } from 'commander'
 import { registerUninstall } from '../../src/cli/uninstall'
+import { findPowerShellTargets } from '../../src/capture/powershell-profile'
+import { removeFromProfile, removeHookFile } from '../../src/capture/powershell-install'
 
 const mockFs = fs as unknown as Record<string, ReturnType<typeof vi.fn>>
 const mockPrompts = prompts as ReturnType<typeof vi.fn>
@@ -340,5 +351,56 @@ describe('workscribe uninstall — completions and the Claude Code hook (WOR-120
 
     expect(removeCompletions).toHaveBeenCalledTimes(3)
     expect(claudeCodeIntegration.uninstall).toHaveBeenCalled()
+  })
+})
+
+describe('workscribe uninstall — the PowerShell hook', () => {
+  const originalPlatform = Object.getOwnPropertyDescriptor(process, 'platform')!
+  const edition = {
+    name: 'pwsh',
+    rcFile: 'C:\\Users\\dev\\Documents\\PowerShell\\profile.ps1',
+    executable: 'pwsh',
+    executionPolicy: 'RemoteSigned',
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mockFs.existsSync.mockReturnValue(false)
+    mockPrompts.mockResolvedValue({ deleteData: false })
+  })
+  afterEach(() => {
+    Object.defineProperty(process, 'platform', originalPlatform)
+  })
+
+  it('takes the block out of each edition and deletes the hook file on Windows', async () => {
+    Object.defineProperty(process, 'platform', { value: 'win32' })
+    vi.mocked(findPowerShellTargets).mockReturnValue({ targets: [edition], unanswered: [] })
+    vi.mocked(removeFromProfile).mockReturnValue({ kind: 'removed', target: edition, backup: 'profile.ps1.backup' })
+    vi.mocked(removeHookFile).mockReturnValue(true)
+
+    await makeProgram().parseAsync(['uninstall'], { from: 'user' })
+
+    expect(removeFromProfile).toHaveBeenCalledWith(edition)
+    expect(removeHookFile).toHaveBeenCalledWith('/home/user/.local/share/workscribe/shell/hook.ps1')
+    expect(vi.mocked(log.success)).toHaveBeenCalledWith(`PowerShell hook removed from ${edition.rcFile}`)
+    expect(vi.mocked(log.plain)).toHaveBeenCalledWith(expect.stringContaining('already open keep capturing'))
+  })
+
+  it('reports a profile it could not change and still deletes the hook file', async () => {
+    Object.defineProperty(process, 'platform', { value: 'win32' })
+    vi.mocked(findPowerShellTargets).mockReturnValue({ targets: [edition], unanswered: [] })
+    vi.mocked(removeFromProfile).mockReturnValue({ kind: 'failed', target: edition, reason: 'EBUSY' })
+
+    await makeProgram().parseAsync(['uninstall'], { from: 'user' })
+
+    expect(vi.mocked(log.warn)).toHaveBeenCalledWith(expect.stringContaining('EBUSY'))
+    expect(removeHookFile).toHaveBeenCalled()
+  })
+
+  it('does not look for PowerShell off Windows', async () => {
+    await makeProgram().parseAsync(['uninstall'], { from: 'user' })
+
+    expect(findPowerShellTargets).not.toHaveBeenCalled()
+    expect(removeHookFile).not.toHaveBeenCalled()
   })
 })

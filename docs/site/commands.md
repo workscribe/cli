@@ -11,7 +11,12 @@ Set up Workscribe and install or update shell hooks.
 
 ```bash
 workscribe init
+workscribe init --shell pwsh
 ```
+
+| Option | Description |
+|---|---|
+| `--shell <name>` | Install into this shell instead of the one you're in: `zsh`, `bash`, `fish`, `pwsh` (PowerShell 7) or `powershell` (Windows PowerShell 5.1). The PowerShell ones are Windows only |
 
 Safe to re-run at any time — installs missing hooks, updates outdated ones, and skips everything already up to date.
 
@@ -19,6 +24,7 @@ Safe to re-run at any time — installs missing hooks, updates outdated ones, an
 - Creates `~/.workscribe/` with owner-only permissions. On Windows it creates `%LOCALAPPDATA%\Workscribe\` and `%APPDATA%\Workscribe\` instead, and stops with "… is inside OneDrive" if either, or the folder it leads to, is inside your OneDrive folder (see [troubleshooting](/troubleshooting#-is-inside-onedrive-when-running-workscribe-init-windows)); a Windows install that already keeps its data in `~\.workscribe\` or `~\.local\share\workscribe\` keeps using it
 - Initialises the SQLite database
 - Installs or updates the shell hook in `~/.zshrc` or `~/.bashrc`. An update keeps one header above the hook, removing copies earlier updates stacked up
+- On Windows, when `$SHELL` isn't set (PowerShell or `cmd.exe`), installs the PowerShell hook into **each** edition that's installed, PowerShell 7 and Windows PowerShell 5.1. It writes the hook to `%LOCALAPPDATA%\Workscribe\shell\hook.ps1`, rewritten on every run, and adds one block to the edition's all-hosts profile (`$PROFILE.CurrentUserAllHosts`, which Workscribe asks PowerShell for, so a Documents folder moved to OneDrive is found) that loads it only if the file is there. The profile is read and written in its own encoding and line endings (Windows PowerShell often saves UTF-16), backed up before every change, and the block goes last, so a prompt tool (`oh-my-posh`, `starship`) added after it is moved above it the next time you run `init`. An edition whose execution policy is `Restricted` or `AllSigned` is skipped, since its profile would print an error at every start; `init` tells you the command that fixes it. From Git Bash, `init` installs the bash hook as before
 - Offers to remove a leftover Chronicle hook (from Workscribe 0.2.1, before the rename), which errors at every prompt — defaults to yes. Your rc file is backed up first
 - Installs shell completions, and rewrites the completion script on every run, so deleting the data folder doesn't break them. If your rc file has completions from Workscribe 2.0.0 or earlier, which print an error once the script is gone, offers to update them — defaults to yes
 - Detects installed AI coding tools (Claude Code, Antigravity, Aider, etc.) and offers to install a session capture hook for each — opt-in, defaults to no. If a hook is already there but outdated (from an older version, or pinned to a Node.js version that's since been removed), offers to update it instead — defaults to yes, since you opted in before
@@ -652,7 +658,12 @@ Show capture status and event counts.
 
 ```bash
 workscribe status
+workscribe status --shell zsh
 ```
+
+| Option | Description |
+|---|---|
+| `--shell <name>` | Check this shell's hook instead of the one you're in: `zsh`, `bash`, `fish`, `pwsh` or `powershell` |
 
 **Output includes:**
 - Whether capture is active or paused
@@ -665,6 +676,7 @@ workscribe status
 - An "Agent skill" line for each detected coding agent: installed (with version), outdated, or not installed — with the command to fix it
 - Pending security alerts count (if any)
 - A warning when your zsh, bash or fish hook is from an older version, or a leftover Chronicle hook is in your rc file, with `workscribe init` to fix it
+- On Windows, a check of each PowerShell edition: a warning when its profile has no Workscribe block, sources a hook file that's gone, or holds an older version
 - A "Spool" line, only when something was lost: records a PowerShell or Git Bash hook dropped because its spool file was full, and records or files that weren't imported within 24 hours and were deleted
 - A warning when the PowerShell hook is off or can't capture: your PowerShell is in Constrained Language Mode, a prompt tool (`oh-my-posh`, `starship`) starts after the Workscribe block in your profile and replaces the prompt the hook wraps, your execution policy is `AllSigned` or `Restricted`, the hook has no Node pinned to import with (so commands are imported only when you run one that reads), or the Node or Workscribe file it runs is gone
 - A warning when the list of excluded folders that the PowerShell and Git Bash hooks read (`capture-filters.json`) no longer matches your configuration (after editing `config.json` by hand), with `workscribe init` to update it
@@ -721,6 +733,8 @@ workscribe completions zsh
 workscribe completions bash
 workscribe completions fish
 ```
+
+The shell can be a name or a path, so a Git Bash `$SHELL` of `C:\Program Files\Git\usr\bin\bash.exe` works. PowerShell completions aren't available yet.
 
 `workscribe init` already installs completions for you, so you only need this to set them up by hand — for example, `workscribe completions fish > ~/.config/fish/completions/workscribe.fish`. Command descriptions that contain quotes are escaped, so the script loads cleanly in all three shells.
 
@@ -809,6 +823,7 @@ workscribe uninstall --hooks-only
 
 **What it does:**
 - Detects and removes the Workscribe hook block from `~/.zshrc`, `~/.bashrc`, and `~/.bash_profile`
+- On Windows, removes the block from the profile of each PowerShell edition and deletes `hook.ps1`, leaving the rest of the profile as it was (in its own encoding and line endings; the profile is backed up first). PowerShell windows that are already open keep capturing until you close them
 - Removes the shell completions block from those files, and the fish completion file
 - Removes the session hook of each coding agent (`~/.claude/settings.json` for Claude Code, `~/.gemini/config/hooks.json` for Antigravity), leaving your other hooks and settings untouched (each edited file is backed up first)
 - Removes the agent skill Workscribe installed (never a `workscribe` skill you added yourself)

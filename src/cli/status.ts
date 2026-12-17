@@ -14,14 +14,17 @@ import type { WorkscribeConfig } from '../config'
 import { getPendingAlerts } from '../db/alerts'
 import { AI_HOOK_INTEGRATIONS } from '../capture/hooks'
 import type { AIHookIntegration } from '../capture/hooks/types'
-import { detectShell, shellHookHealth, type ShellTarget } from '../capture/shell-hook'
+import { detectShell, shellHookHealth, SHELL_HOOK_VERSIONS } from '../capture/shell-hook'
+import { chooseShell, type PowerShellTarget } from '../capture/shell-targets'
+import { findPowerShellTargets } from '../capture/powershell-profile'
+import { readProfile } from '../capture/profile-file'
 import {
   disabledNotePath,
   parseDisabledNote,
+  powerShellHookFileIn,
   powerShellHookProblems,
   readTextOrNull,
 } from '../capture/powershell-hook-status'
-import { spawnSync } from 'child_process'
 import path from 'path'
 import { detectAgents } from '../skills/detect'
 import { formatAgentSkillLine } from '../skills/actions'
@@ -58,24 +61,15 @@ export function formatDataLines(status: DataStatus): string[] {
   return lines
 }
 
-/** What `Get-ExecutionPolicy` says in the shell's own edition; null when PowerShell can't be asked. */
-function executionPolicyOf(shellName: string): string | null {
-  const executable = shellName === 'powershell' ? 'powershell.exe' : 'pwsh'
-  const asked = spawnSync(executable, ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', 'Get-ExecutionPolicy'], {
-    encoding: 'utf-8',
-    timeout: 5000,
-  })
-  return asked.status === 0 ? asked.stdout.trim() : null
-}
-
-/** What is wrong with the PowerShell hook: turned off, replaced by a prompt tool, blocked, or with nothing to import with. */
-function printPowerShellHookWarnings(shell: ShellTarget): void {
+/** What is wrong with the PowerShell hook: not installed, turned off, replaced by a prompt tool, blocked or out of date. */
+function printPowerShellHookWarnings(target: PowerShellTarget): void {
   const problems = powerShellHookProblems({
-    profileText: readTextOrNull(shell.rcFile),
-    hookText: readTextOrNull(path.join(WORKSCRIBE_DIR, 'shell', 'hook.ps1')),
+    profileText: readProfile(target.rcFile)?.text ?? null,
+    hookText: readTextOrNull(powerShellHookFileIn(WORKSCRIBE_DIR))?.replace(/^\uFEFF/, '') ?? null,
     disabledNote: parseDisabledNote(readTextOrNull(disabledNotePath(path.dirname(CAPTURE_FILTERS_PATH))) ?? ''),
-    executionPolicy: executionPolicyOf(shell.name),
+    executionPolicy: target.executionPolicy,
     exists: fs.existsSync,
+    expectedVersion: SHELL_HOOK_VERSIONS[target.name],
   })
   for (const problem of problems) {
     log.plain('')
@@ -85,13 +79,19 @@ function printPowerShellHookWarnings(shell: ShellTarget): void {
 }
 
 /** An old shell hook (one that can drop terminal commands), or a leftover 0.2.1 Chronicle hook in the rc file. */
-function printShellHookWarnings(): void {
-  const shell = detectShell()
-  if (!shell) return
-  if (shell.name === 'pwsh' || shell.name === 'powershell') {
-    printPowerShellHookWarnings(shell)
+function printShellHookWarnings(requested: string | null): void {
+  const choice = chooseShell({ platform: process.platform, env: process.env, requested })
+  if (choice.error) {
+    log.plain('')
+    log.plain(`  ${chalk.yellow('⚠')}  ${choice.error}`)
     return
   }
+  if (choice.powerShell) {
+    for (const target of findPowerShellTargets({ only: choice.edition }).targets) printPowerShellHookWarnings(target)
+    return
+  }
+  const shell = requested ? choice.posix : detectShell()
+  if (!shell) return
   const health = shellHookHealth(shell)
   if (health.isOutdated) {
     log.plain('')
@@ -174,7 +174,8 @@ export function registerStatus(program: Command): void {
   program
     .command('status')
     .description('Show capture status and event counts')
-    .action(() => {
+    .option('--shell <name>', 'check this shell: zsh, bash, fish, pwsh or powershell (default: the one you are in)')
+    .action((options: { shell?: string }) => {
       const config = readConfig()
       printLegacyAiNotice(config)
       const total = getEventCount()
@@ -230,7 +231,7 @@ export function registerStatus(program: Command): void {
         )
       }
 
-      printShellHookWarnings()
+      printShellHookWarnings(options.shell ?? null)
       printCaptureFiltersWarning(config)
 
       for (const integration of Object.values(AI_HOOK_INTEGRATIONS)) printAgentHookWarning(integration)

@@ -1,5 +1,6 @@
 import { Command } from 'commander'
 import { log } from '../utils/logger'
+import { shellNameOf } from '../capture/shell-targets'
 import { CompletionCommand, bashCompletion, zshCompletion, fishCompletion } from '../utils/completion-scripts'
 
 export type { CompletionCommand }
@@ -54,7 +55,7 @@ export function registerCompletions(program: Command): void {
     .command('completions [shell]')
     .description('Print shell completion script (bash, zsh, fish)')
     .action((shell?: string) => {
-      const detected = shell ?? (process.env.SHELL ?? '').split('/').at(-1)
+      const detected = shellNameOf(shell ?? process.env.SHELL ?? '')
 
       if (!detected || !['bash', 'zsh', 'fish'].includes(detected)) {
         log.error(`Unknown shell: "${detected ?? ''}". Supported: bash, zsh, fish`)

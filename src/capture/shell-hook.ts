@@ -7,6 +7,7 @@ import { WORKSCRIBE_DIR } from '../utils/paths'
 import { ensurePrivateDirectory } from '../utils/private-directory'
 import { backUpFile } from '../utils/backup'
 import { isExecutable } from './hooks/hook-health'
+import { POWERSHELL_HOOK_VERSION, posixTargetOfShellVariable, type ShellTarget } from './shell-targets'
 import {
   COMPLETIONS_MARKER,
   completionsBlock,
@@ -29,7 +30,13 @@ const HOOK_VERSION_LINE = /^# workscribe:hook-version (\d+)$/m
  * The version of each shell's hook template (`# workscribe:hook-version N` inside the block; none means 1). Bump it
  * whenever that template changes, so `status` can tell users whose rc file still holds the old one.
  */
-export const SHELL_HOOK_VERSIONS: Readonly<Record<string, number>> = Object.freeze({ zsh: 3, bash: 3, fish: 2 })
+export const SHELL_HOOK_VERSIONS: Readonly<Record<string, number>> = Object.freeze({
+  zsh: 3,
+  bash: 3,
+  fish: 2,
+  pwsh: POWERSHELL_HOOK_VERSION,
+  powershell: POWERSHELL_HOOK_VERSION,
+})
 
 // The block 0.2.1's `chronicle init` wrote — the app's name before 1.0. Nothing reads it any more, and it errors at
 // every prompt.
@@ -38,18 +45,11 @@ const CHRONICLE_END = '# chronicle:hook:end'
 const CHRONICLE_PREAMBLE_LINE =
   /^# (?:Chronicle — developer work journal|Do not edit this block manually\. Managed by `chronicle init`\.)$/
 
-/** A shell and the rc file `init` writes its hook (and completions) into. */
-export type ShellTarget = { name: string; rcFile: string }
+export type { ShellTarget }
 
 /** The shell `$SHELL` names, and its rc file — what `init` installs into and `status` checks. */
 export function detectShell(): ShellTarget | null {
-  const shell = process.env.SHELL ?? ''
-  if (shell.includes('zsh')) return { name: 'zsh', rcFile: path.join(os.homedir(), '.zshrc') }
-  if (shell.includes('bash')) return { name: 'bash', rcFile: path.join(os.homedir(), '.bashrc') }
-  if (shell.includes('fish')) {
-    return { name: 'fish', rcFile: path.join(os.homedir(), '.config', 'fish', 'conf.d', 'workscribe.fish') }
-  }
-  return null
+  return posixTargetOfShellVariable(process.env.SHELL ?? '', os.homedir())
 }
 
 /** Where a marked block sits in an rc file: from the first of the header lines right above it, to its end marker. */
@@ -126,6 +126,32 @@ export function isHookOutdated(rcFile: string, hookContent: string): boolean {
   const installed = getInstalledHookBlock(rcFile)
   if (!installed) return false
   return installed.trim() !== hookBlockOf(hookContent).trim()
+}
+
+/** The content with the hook added at the end, after a blank line. */
+export function withHookInstalled(content: string, hookContent: string): string {
+  return `${content}\n${hookContent}\n`
+}
+
+/** The content with its hook, and the header lines above it, replaced by the template's; unchanged when it has none. */
+export function withHookReplaced(content: string, hookContent: string): string {
+  const region = hookRegion(content)
+  if (!region) return content
+  return content.slice(0, region.start) + hookContent.trimEnd() + content.slice(region.end)
+}
+
+/** The content without its hook, leaving no extra blank lines where it was; unchanged when it has none. */
+export function withHookRemoved(content: string): string {
+  const region = hookRegion(content)
+  return region ? withoutRegion(content, region) : content
+}
+
+/** The hook block in some text, start marker to end marker, or null. */
+export function installedBlockIn(content: string): string | null {
+  const startIndex = content.indexOf(HOOK_START)
+  const endIndex = content.indexOf(HOOK_END)
+  if (startIndex === -1 || endIndex === -1) return null
+  return content.slice(startIndex, endIndex + HOOK_END.length)
 }
 
 export function installHook(rcFile: string, hookContent: string): void {
