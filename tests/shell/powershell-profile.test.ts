@@ -176,7 +176,7 @@ describe.skipIf(EDITIONS.length === 0)('the PowerShell profile block', () => {
       expect(afterRemoval.status).toBe(0)
       expect(afterRemoval.output).toContain('profile-marker=from-the-user')
       expect(spooledCommands(sandbox)).toEqual([])
-      expect(readProfile(sandbox.profile)).toEqual({
+      expect(readProfile(sandbox.profile)).toMatchObject({
         text: original.replaceAll('\r\n', '\n'),
         encoding: 'utf16le',
         eol: '\r\n',
@@ -222,8 +222,16 @@ describe.skipIf(EDITIONS.length === 0)('the PowerShell profile block', () => {
 
   it.runIf(IS_WINDOWS)('asks each edition for its real profile and policy', () => {
     for (const [, executable] of EDITIONS) {
-      const answer = askPowerShell(executable)
+      const seen: string[] = []
+      const answer = askPowerShell(executable, (file, args, timeoutMs) => {
+        const child = spawnSync(file, args, { encoding: 'utf-8', timeout: timeoutMs, windowsHide: true })
+        seen.push(
+          `${executable}: status ${child.status}, error ${child.error?.message}, out ${child.stdout}, err ${child.stderr}`
+        )
+        return { status: child.error ? null : child.status, stdout: child.stdout ?? '' }
+      })
 
+      expect(answer, seen.join('\n')).not.toBeNull()
       expect(answer?.profilePath).toMatch(/profile\.ps1$/)
       expect(path.win32.isAbsolute(answer!.profilePath)).toBe(true)
       expect(answer!.executionPolicy).toBeTruthy()

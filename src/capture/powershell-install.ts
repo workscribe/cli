@@ -13,7 +13,13 @@ import {
   writeProfile as writeProfileFile,
   type ProfileText,
 } from './profile-file'
-import { installedBlockIn, withHookInstalled, withHookRemoved, withHookReplaced } from './shell-hook'
+import {
+  installedBlockIn,
+  isHookBlockMalformed,
+  withHookInstalled,
+  withHookRemoved,
+  withHookReplaced,
+} from './shell-hook'
 import { POWERSHELL_HOOK_VERSION, type PowerShellTarget } from './shell-targets'
 
 const UTF8_BOM = '﻿'
@@ -22,6 +28,8 @@ const BLOCK_HEADER = [
   '# Do not edit this block manually. Managed by `workscribe init`.',
 ]
 const NON_ASCII = /[^\x00-\x7f]/
+const MALFORMED_BLOCK =
+  'it has a Workscribe start marker without its end marker, so it was left as it is — fix or delete those lines, then run workscribe init again'
 
 /** `text` as the inside of a single-quoted PowerShell string; PowerShell reads the typographic quotes as quotes too. */
 function singleQuoted(text: string): string {
@@ -107,6 +115,9 @@ export async function installIntoProfile(options: InstallIntoProfileOptions): Pr
     const block = powerShellProfileBlock(hookFile)
     const existing = files.read(target.rcFile)
     const profile = existing ?? newProfile()
+    if (isHookBlockMalformed(profile.text)) {
+      return { kind: 'failed', target, reason: MALFORMED_BLOCK }
+    }
     const installed = installedBlockIn(profile.text)
     const backUp = (): string | null => (existing ? files.backUp(target.rcFile) : null)
 
@@ -150,6 +161,7 @@ export type RemovalOutcome =
 export function removeFromProfile(target: PowerShellTarget, files: ProfileFiles = diskFiles()): RemovalOutcome {
   try {
     const profile = files.read(target.rcFile)
+    if (profile && isHookBlockMalformed(profile.text)) return { kind: 'failed', target, reason: MALFORMED_BLOCK }
     if (!profile || installedBlockIn(profile.text) === null) return { kind: 'absent', target }
     const backup = files.backUp(target.rcFile)
     files.write(target.rcFile, { ...profile, text: withHookRemoved(profile.text) })

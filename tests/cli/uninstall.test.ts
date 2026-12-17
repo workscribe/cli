@@ -398,6 +398,7 @@ describe('workscribe uninstall — the PowerShell hook', () => {
   })
 
   it('does not look for PowerShell off Windows', async () => {
+    Object.defineProperty(process, 'platform', { value: 'linux' })
     await makeProgram().parseAsync(['uninstall'], { from: 'user' })
 
     expect(findPowerShellTargets).not.toHaveBeenCalled()

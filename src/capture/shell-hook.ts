@@ -146,6 +146,14 @@ export function withHookRemoved(content: string): string {
   return region ? withoutRegion(content, region) : content
 }
 
+/** A start marker without its end (or the reverse, or the end first): not a block, and not safe to add another beside. */
+export function isHookBlockMalformed(content: string): boolean {
+  const startIndex = content.indexOf(HOOK_START)
+  const endIndex = content.indexOf(HOOK_END)
+  if (startIndex === -1 && endIndex === -1) return false
+  return startIndex === -1 || endIndex === -1 || endIndex < startIndex
+}
+
 /** The hook block in some text, start marker to end marker, or null. */
 export function installedBlockIn(content: string): string | null {
   const startIndex = content.indexOf(HOOK_START)

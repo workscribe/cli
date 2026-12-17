@@ -9,6 +9,8 @@ export type ProfileEncoding = 'utf8' | 'utf8-bom' | 'utf16le' | 'utf16be'
 export type LineEnding = '\n' | '\r\n'
 
 export interface ProfileText {
+  /** The bytes the file had when it was read; a write refuses when the file no longer holds them */
+  bytes?: Buffer
   /** The file's text with every line ending as `\n` */
   text: string
   encoding: ProfileEncoding
@@ -17,6 +19,16 @@ export interface ProfileText {
 }
 
 const UTF8_BOM = Buffer.from([0xef, 0xbb, 0xbf])
+const strictUtf8 = new TextDecoder('utf-8', { fatal: true })
+
+/** UTF-8 text, or an error: bytes that aren't UTF-8 (an ANSI file) would come back as replacement characters. */
+function utf8Of(buffer: Buffer): string {
+  try {
+    return strictUtf8.decode(buffer)
+  } catch {
+    throw new Error("it isn't valid UTF-8 or UTF-16 (an ANSI file?), so Workscribe left it alone")
+  }
+}
 
 function swapBytes(buffer: Buffer): Buffer {
   const swapped = Buffer.from(buffer)
@@ -30,7 +42,7 @@ export function decodeProfile(buffer: Buffer): ProfileText {
   let raw: string
   if (buffer.subarray(0, 3).equals(UTF8_BOM)) {
     encoding = 'utf8-bom'
-    raw = buffer.subarray(3).toString('utf-8')
+    raw = utf8Of(buffer.subarray(3))
   } else if (buffer[0] === 0xff && buffer[1] === 0xfe) {
     encoding = 'utf16le'
     raw = buffer.subarray(2).toString('utf16le')
@@ -39,7 +51,7 @@ export function decodeProfile(buffer: Buffer): ProfileText {
     const body = buffer.subarray(2)
     raw = swapBytes(body.length % 2 === 0 ? body : body.subarray(0, body.length - 1)).toString('utf16le')
   } else {
-    raw = buffer.toString('utf-8')
+    raw = utf8Of(buffer)
   }
   const crlf = (raw.match(/\r\n/g) ?? []).length
   const lf = (raw.match(/\n/g) ?? []).length - crlf
@@ -47,7 +59,7 @@ export function decodeProfile(buffer: Buffer): ProfileText {
 }
 
 /** The bytes of a profile in its own encoding and line ending. */
-export function encodeProfile({ text, encoding, eol }: ProfileText): Buffer {
+export function encodeProfile({ text, encoding, eol }: Pick<ProfileText, 'text' | 'encoding' | 'eol'>): Buffer {
   const withEol = eol === '\r\n' ? text.replace(/\n/g, '\r\n') : text
   if (encoding === 'utf16le') return Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(withEol, 'utf16le')])
   if (encoding === 'utf16be') {
@@ -62,13 +74,17 @@ export function newProfile(): ProfileText {
   return { text: '', encoding: 'utf8-bom', eol: '\r\n' }
 }
 
-/** A profile as it is on disk, or null when there is none (or it can't be read). */
+/** A profile as it is on disk; null only when there is none. A file that can't be read or understood throws. */
 export function readProfile(file: string): ProfileText | null {
+  let bytes: Buffer
   try {
-    return decodeProfile(fs.readFileSync(file))
-  } catch {
-    return null
+    bytes = fs.readFileSync(file)
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code
+    if (code === 'ENOENT' || code === 'ENOTDIR') return null
+    throw error
   }
+  return { ...decodeProfile(bytes), bytes }
 }
 
 /**
@@ -83,6 +99,18 @@ export function writeProfile(file: string, profile: ProfileText): void {
     // Not there yet
   }
   fs.mkdirSync(path.dirname(target), { recursive: true })
+  if (profile.bytes !== undefined) {
+    // An editor or sync client may have saved since this was read; its version is not ours to write over
+    let current: Buffer | null = null
+    try {
+      current = fs.readFileSync(target)
+    } catch {
+      // Gone since
+    }
+    if (current === null || !current.equals(profile.bytes)) {
+      throw new Error('it changed while Workscribe was editing it, so nothing was written — run workscribe init again')
+    }
+  }
   const temporary = `${target}.workscribe-tmp-${process.pid}`
   try {
     fs.writeFileSync(temporary, encodeProfile(profile))

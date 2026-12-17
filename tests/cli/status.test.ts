@@ -134,6 +134,15 @@ beforeEach(() => {
   mockOtherHealth.mockReturnValue({ installed: false, pinned: true, confirmedBroken: null })
 })
 
+const realPlatform = Object.getOwnPropertyDescriptor(process, 'platform')!
+beforeEach(() => {
+  // These tests are about the POSIX shells; a Windows runner would take the PowerShell path
+  Object.defineProperty(process, 'platform', { value: 'linux' })
+})
+afterEach(() => {
+  Object.defineProperty(process, 'platform', realPlatform)
+})
+
 describe('workscribe status', () => {
   describe('capture state', () => {
     it('shows "active" when pause flag does not exist', async () => {
@@ -566,14 +575,26 @@ describe('workscribe status — data', () => {
         vi.mocked(findPowerShellTargets).mockReturnValue({ targets: [], unanswered: [] })
         await makeProgram().parseAsync(['status'], { from: 'user' })
         vi.mocked(findPowerShellTargets).mockReturnValue({ targets: [edition], unanswered: [] })
-        vi.mocked(readProfile).mockReturnValue(null)
+        vi.mocked(readProfile).mockImplementation(() => {
+          throw new Error('EBUSY')
+        })
         await makeProgram().parseAsync(['status'], { from: 'user' })
 
         expect(printed()).not.toContain('PowerShell hook')
       })
+
+      it('says to run init when the profile does not exist yet', async () => {
+        vi.mocked(readProfile).mockReturnValue(null)
+
+        await makeProgram().parseAsync(['status'], { from: 'user' })
+
+        expect(printed()).toContain("The PowerShell hook isn't installed in your profile")
+        expect(printed()).toContain('Run workscribe init, then open a new terminal')
+      })
     })
 
     it('refuses --shell pwsh off Windows with a plain message', async () => {
+      Object.defineProperty(process, 'platform', { value: 'linux' })
       await makeProgram().parseAsync(['status', '--shell', 'pwsh'], { from: 'user' })
 
       expect(printed()).toContain('PowerShell capture is only available on Windows')

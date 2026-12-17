@@ -115,8 +115,13 @@ export async function installPowerShell(edition: string | null, deps: PowerShell
     return []
   }
 
-  const isNew = (target: PowerShellTarget): boolean =>
-    installedBlockIn((deps.files?.read ?? readProfile)(target.rcFile)?.text ?? '') === null
+  const isNew = (target: PowerShellTarget): boolean => {
+    try {
+      return installedBlockIn((deps.files?.read ?? readProfile)(target.rcFile)?.text ?? '') === null
+    } catch {
+      return true // installing says why it can't read it
+    }
+  }
   if (found.targets.some(isNew)) printHookIntro()
   for (const target of found.targets) {
     printProfileOutcome(

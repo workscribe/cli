@@ -244,6 +244,50 @@ describe('installIntoProfile', () => {
 
     expect(outcome).toMatchObject({ kind: 'failed', reason: 'EBUSY: resource busy or locked' })
   })
+
+  it('fails, before any backup or write, when the profile cannot be read, rather than treating it as missing', async () => {
+    const files = memoryFiles()
+    files.read = () => {
+      throw new Error('EBUSY: resource busy or locked')
+    }
+
+    const outcome = await installIntoProfile({ target: target(), hookFile: HOOK_FILE, files })
+
+    expect(outcome).toMatchObject({ kind: 'failed', reason: 'EBUSY: resource busy or locked' })
+    expect(files.backups).toEqual([])
+    expect(files.store).toEqual({})
+  })
+
+  it('leaves a profile with a start marker and no end marker alone, and says why', async () => {
+    const rcFile = target().rcFile
+    const broken = profileOf('# mine\n# workscribe:hook:start\n. something\n')
+    const files = memoryFiles({ [rcFile]: broken })
+
+    const outcome = await installIntoProfile({ target: target(), hookFile: HOOK_FILE, files })
+
+    expect(outcome).toMatchObject({ kind: 'failed', reason: expect.stringContaining('without its end marker') })
+    expect(files.store[rcFile]).toBe(broken)
+    expect(files.backups).toEqual([])
+  })
+})
+
+describe('removeFromProfile — a profile it cannot trust', () => {
+  it('leaves a half-marked profile alone and fails', () => {
+    const rcFile = target().rcFile
+    const files = memoryFiles({ [rcFile]: profileOf('# workscribe:hook:end\n# workscribe:hook:start\n') })
+
+    expect(removeFromProfile(target(), files)).toMatchObject({ kind: 'failed' })
+    expect(files.backups).toEqual([])
+  })
+
+  it('fails, not "absent", when the profile cannot be read', () => {
+    const files = memoryFiles()
+    files.read = () => {
+      throw new Error('EPERM')
+    }
+
+    expect(removeFromProfile(target(), files)).toMatchObject({ kind: 'failed', reason: 'EPERM' })
+  })
 })
 
 describe('removeFromProfile', () => {

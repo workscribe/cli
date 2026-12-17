@@ -66,7 +66,7 @@ describe('writing a profile', () => {
 
     expect([...fs.readFileSync(file).subarray(0, 3)]).toEqual([0xef, 0xbb, 0xbf])
     expect(fs.readFileSync(file, 'utf-8')).toBe('\uFEFFone\r\ntwo\r\n')
-    expect(readProfile(file)).toEqual({ text: 'one\ntwo\n', encoding: 'utf8-bom', eol: '\r\n' })
+    expect(readProfile(file)).toMatchObject({ text: 'one\ntwo\n', encoding: 'utf8-bom', eol: '\r\n' })
   })
 
   it('leaves no temporary file behind', () => {
@@ -95,5 +95,36 @@ describe('writing a profile', () => {
 
   it('has nothing to read for a file that is not there', () => {
     expect(readProfile(path.join(folder, 'missing.ps1'))).toBeNull()
+  })
+
+  it('refuses a file that is not UTF-8 or UTF-16 (an ANSI profile) instead of garbling it', () => {
+    const file = path.join(folder, 'profile.ps1')
+    fs.writeFileSync(file, Buffer.from([0x23, 0x20, 0x4a, 0x6f, 0x73, 0xe9, 0x0a]))
+
+    expect(() => readProfile(file)).toThrow(/ANSI/)
+  })
+
+  it('does not call a file it cannot read missing', () => {
+    expect(() => readProfile(folder)).toThrow()
+  })
+
+  it('refuses to write over a profile that changed since it was read', () => {
+    const file = path.join(folder, 'profile.ps1')
+    fs.writeFileSync(file, 'old\n')
+    const profile = readProfile(file)!
+    fs.writeFileSync(file, 'an edit made meanwhile\n')
+
+    expect(() => writeProfile(file, { ...profile, text: 'new\n' })).toThrow(/changed while Workscribe was editing/)
+    expect(fs.readFileSync(file, 'utf-8')).toBe('an edit made meanwhile\n')
+  })
+
+  it('writes when the file is as it was read', () => {
+    const file = path.join(folder, 'profile.ps1')
+    fs.writeFileSync(file, 'old\n')
+    const profile = readProfile(file)!
+
+    writeProfile(file, { ...profile, text: 'new\n' })
+
+    expect(fs.readFileSync(file, 'utf-8')).toBe('new\n')
   })
 })

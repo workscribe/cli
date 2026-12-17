@@ -62,9 +62,18 @@ export function formatDataLines(status: DataStatus): string[] {
 }
 
 /** What is wrong with the PowerShell hook: not installed, turned off, replaced by a prompt tool, blocked or out of date. */
+/** The profile's text: empty when there is none, null when it can't be read (so nothing is said about it). */
+function profileTextOf(target: PowerShellTarget): string | null {
+  try {
+    return readProfile(target.rcFile)?.text ?? ''
+  } catch {
+    return null
+  }
+}
+
 function printPowerShellHookWarnings(target: PowerShellTarget): void {
   const problems = powerShellHookProblems({
-    profileText: readProfile(target.rcFile)?.text ?? null,
+    profileText: profileTextOf(target),
     hookText: readTextOrNull(powerShellHookFileIn(WORKSCRIBE_DIR))?.replace(/^\uFEFF/, '') ?? null,
     disabledNote: parseDisabledNote(readTextOrNull(disabledNotePath(path.dirname(CAPTURE_FILTERS_PATH))) ?? ''),
     executionPolicy: target.executionPolicy,
