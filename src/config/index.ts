@@ -3,6 +3,7 @@ import path from 'path'
 import { renameWithRetry } from '../utils/locked-files'
 import { CONFIG_PATH } from '../utils/paths'
 import { DEFAULT_TICKET_PATTERN } from '../capture/tickets'
+import { syncCaptureFilters } from '../capture/capture-filters'
 import { withoutRemovedProfiles } from './removed-settings'
 import { parseProjectStackKey, type ProjectStackCorrection } from './project-stack-override'
 import { DEFAULT_RETENTION, retentionPolicyOf, type RetentionConfig, type RetentionPolicy } from './retention'
@@ -159,6 +160,8 @@ export function writeConfig(config: WorkscribeConfig): void {
   } catch {
     /* ignore */
   }
+  // The folders a spooling shell must not record, kept as the configuration says (RFC §3.3, D3); never fails the write
+  syncCaptureFilters(config.capture?.excludePaths)
 }
 
 function plainObjectOrEmpty(value: unknown): Record<string, unknown> {

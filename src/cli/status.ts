@@ -1,12 +1,16 @@
 import { Command } from 'commander'
 import fs from 'fs'
 import chalk from 'chalk'
-import { getEventCount, getLastEvent, getRecentOtherRate } from '../db'
+import { getDb, getEventCount, getLastEvent, getRecentOtherRate } from '../db'
 import { readConfig } from '../config'
 import { log } from '../utils/logger'
 import { formatDate, todayDate } from '../utils/format'
 import { getEventsForDate } from '../db'
 import { PAUSE_FLAG_PATH } from '../utils/paths'
+import { captureFiltersState } from '../capture/capture-filters'
+import { describeSpoolLosses, readSpoolLosses } from '../capture/spool/losses'
+import { debugLog } from '../utils/logger'
+import type { WorkscribeConfig } from '../config'
 import { getPendingAlerts } from '../db/alerts'
 import { AI_HOOK_INTEGRATIONS } from '../capture/hooks'
 import type { AIHookIntegration } from '../capture/hooks/types'
@@ -104,6 +108,30 @@ function printAgentHookWarning(integration: AIHookIntegration): void {
   }
 }
 
+/** What the spool lost, or null when nothing was or the database can't say. */
+function spoolLossesLine(): string | null {
+  try {
+    return describeSpoolLosses(readSpoolLosses(getDb()))
+  } catch (error) {
+    debugLog('status', error)
+    return null
+  }
+}
+
+/**
+ * The capture-filters file is what a spooling shell reads to skip excluded folders, so one that differs from the
+ * configuration (edited by hand), or that can't be understood, records what it shouldn't. A missing file is not told:
+ * nothing reads it until a hook is installed, and installing one (`init`) writes it.
+ */
+function printCaptureFiltersWarning(config: WorkscribeConfig): void {
+  const state = captureFiltersState(config.capture.excludePaths)
+  if (state === 'missing' || state === 'current') return
+  const problem = state === 'unreadable' ? "can't be read" : 'are out of date'
+  log.plain('')
+  log.plain(`  ${chalk.yellow('⚠')}  The excluded folders a PowerShell or Git Bash hook reads ${problem}.`)
+  log.plain(chalk.dim('     Run workscribe init to write them again'))
+}
+
 export function registerStatus(program: Command): void {
   program
     .command('status')
@@ -131,6 +159,9 @@ export function registerStatus(program: Command): void {
         log.plain(`  Excluded     ${firstExcluded}`)
         for (const excludedPath of otherExcluded) log.plain(`               ${excludedPath}`)
       }
+
+      const spoolLosses = spoolLossesLine()
+      if (spoolLosses) log.plain(`  Spool        ${chalk.yellow(spoolLosses)}`)
 
       log.plain(`  Events today ${chalk.cyan(String(todayEvents.length))}`)
       log.plain(`  Events total ${chalk.cyan(String(total))}`)
@@ -162,6 +193,7 @@ export function registerStatus(program: Command): void {
       }
 
       printShellHookWarnings()
+      printCaptureFiltersWarning(config)
 
       for (const integration of Object.values(AI_HOOK_INTEGRATIONS)) printAgentHookWarning(integration)
 

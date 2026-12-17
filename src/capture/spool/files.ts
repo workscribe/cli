@@ -12,6 +12,12 @@ const NEWLINE = 0x0a
 // `_ingest --dir` could be pointed at any folder, and a log of something else must never be renamed or deleted
 const SPOOL_FILE_NAME = /^\d{8}-[\w.-]+\.jsonl$/
 const CLAIMED_FILE_NAME = /^\d{8}-[\w.-]+\.\d+\.ingesting$/
+// What a shell leaves when a file hit its size cap: `<yyyymmdd>-<session>.dropped`, a count of the records it didn't keep.
+// Counted by taking it (renamed to `x.dropped.<time>.counted`, so the shell's next count starts a new file), never
+// by the 24-hour rule: a loss is worth telling however old
+const DROPPED_FILE_NAME = /^\d{8}-[\w.-]+\.dropped$/
+const COUNTED_FILE_NAME = /^\d{8}-[\w.-]+\.dropped\.\d+\.counted$/
+const DROPPED_COUNT_MAX_BYTES = 32
 
 export interface SpoolFileSystem {
   /** The names in a folder; none when it doesn't exist */
@@ -59,7 +65,15 @@ export const nodeSpoolFileSystem: SpoolFileSystem = {
 
 /** Whether the folder holds anything to import, a look that never opens the database. */
 export function hasSpoolFiles(fileSystem: SpoolFileSystem, directory: string): boolean {
-  return fileSystem.list(directory).some((name) => SPOOL_FILE_NAME.test(name) || CLAIMED_FILE_NAME.test(name))
+  return fileSystem
+    .list(directory)
+    .some(
+      (name) =>
+        SPOOL_FILE_NAME.test(name) ||
+        CLAIMED_FILE_NAME.test(name) ||
+        DROPPED_FILE_NAME.test(name) ||
+        COUNTED_FILE_NAME.test(name)
+    )
 }
 
 /** Deletes a file; one that stays (an antivirus or an editor has it open) is for the next run, and says so. */
@@ -97,6 +111,39 @@ function claimOne(fileSystem: SpoolFileSystem, directory: string, name: string, 
   } catch {
     return null
   }
+}
+
+/** The count a `.dropped` file holds: a whole number written by a hook, nothing else counts (0). */
+function droppedCountOf(text: string): number {
+  const count = Number(text.trim())
+  return Number.isSafeInteger(count) && count > 0 ? count : 0
+}
+
+/**
+ * The records shells dropped at the size cap since the last call, from their `.dropped` files, which are consumed:
+ * each is renamed away before it is read, so a count a shell adds meanwhile lands in a new file and is never lost. A count
+ * is reported only once its file is deleted, so one that can't be deleted waits, uncounted, for the next run instead of
+ * being counted twice. A file an earlier run renamed and didn't finish is read again. Only regular files are touched: a
+ * link, or anything that isn't a file, is left alone and never opened.
+ */
+export function takeDroppedCount(fileSystem: SpoolFileSystem, directory: string, nowMs: number): number {
+  let total = 0
+  for (const name of fileSystem.list(directory).sort()) {
+    const isTaken = COUNTED_FILE_NAME.test(name)
+    if (!isTaken && !DROPPED_FILE_NAME.test(name)) continue
+    const original = path.join(directory, name)
+    if (fileSystem.stat(original) === null) continue
+    const takenPath = isTaken ? original : path.join(directory, `${name}.${nowMs}.counted`)
+    let count: number
+    try {
+      if (!isTaken) fileSystem.rename(original, takenPath)
+      count = droppedCountOf(fileSystem.readRange(takenPath, 0, DROPPED_COUNT_MAX_BYTES).toString('utf-8'))
+    } catch {
+      continue
+    }
+    if (removeQuietly(fileSystem, takenPath)) total += count
+  }
+  return total
 }
 
 /** The claimed files in the folder now, whether or not a look at them succeeded: what a cursor may still belong to. */

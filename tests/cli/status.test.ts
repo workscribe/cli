@@ -5,6 +5,16 @@ vi.mock('../../src/db', () => ({
   getLastEvent: vi.fn(),
   getEventsForDate: vi.fn(),
   getRecentOtherRate: vi.fn(),
+  getDb: vi.fn(() => ({})),
+}))
+
+vi.mock('../../src/capture/spool/losses', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/capture/spool/losses')>()),
+  readSpoolLosses: vi.fn(),
+}))
+
+vi.mock('../../src/capture/capture-filters', () => ({
+  captureFiltersState: vi.fn(),
 }))
 
 vi.mock('../../src/config', () => ({
@@ -71,6 +81,8 @@ import { registerStatus } from '../../src/cli/status'
 import { AI_HOOK_INTEGRATIONS } from '../../src/capture/hooks'
 import { detectShell, shellHookHealth } from '../../src/capture/shell-hook'
 import { getDataStatus } from '../../src/cli/data-jobs'
+import { readSpoolLosses } from '../../src/capture/spool/losses'
+import { captureFiltersState } from '../../src/capture/capture-filters'
 
 const mockFs = fs as unknown as Record<string, ReturnType<typeof vi.fn>>
 const mockGetEventCount = getEventCount as ReturnType<typeof vi.fn>
@@ -102,6 +114,13 @@ beforeEach(() => {
   mockGetRecentOtherRate.mockReturnValue({ total: 100, otherCount: 10 })
   mockReadConfig.mockReturnValue(BASE_CONFIG)
   mockFs.existsSync.mockReturnValue(false)
+  vi.mocked(readSpoolLosses).mockReturnValue({
+    droppedRecords: 0,
+    expiredRecords: 0,
+    expiredFiles: 0,
+    lastLossAt: null,
+  })
+  vi.mocked(captureFiltersState).mockReturnValue('missing')
   mockCheckHookHealth.mockReturnValue({ installed: false, pinned: true, confirmedBroken: null })
   mockOtherHealth.mockReturnValue({ installed: false, pinned: true, confirmedBroken: null })
 })
@@ -138,6 +157,69 @@ describe('workscribe status', () => {
       await makeProgram().parseAsync(['status'], { from: 'user' })
 
       expect(mockLog.plain).not.toHaveBeenCalledWith(expect.stringContaining('Excluded'))
+    })
+  })
+
+  describe('spool', () => {
+    const output = () => mockLog.plain.mock.calls.map((call: unknown[]) => call[0] as string).join('\n')
+
+    it('says nothing when the spool lost nothing', async () => {
+      await makeProgram().parseAsync(['status'], { from: 'user' })
+
+      expect(output()).not.toContain('Spool')
+    })
+
+    it('tells the records dropped at the cap and the ones that expired', async () => {
+      vi.mocked(readSpoolLosses).mockReturnValue({
+        droppedRecords: 12,
+        expiredRecords: 3,
+        expiredFiles: 0,
+        lastLossAt: '2026-12-05T09:00:00.000Z',
+      })
+
+      await makeProgram().parseAsync(['status'], { from: 'user' })
+
+      expect(output()).toMatch(/Spool\s+.*12 records dropped.*3 records expired/)
+    })
+
+    it('still prints the rest when the database cannot say', async () => {
+      vi.mocked(readSpoolLosses).mockImplementation(() => {
+        throw new Error('locked')
+      })
+
+      await makeProgram().parseAsync(['status'], { from: 'user' })
+
+      expect(output()).toContain('Events total')
+      expect(output()).not.toContain('Spool')
+    })
+
+    it('warns when the excluded folders a spooling hook reads differ from the configuration', async () => {
+      vi.mocked(captureFiltersState).mockReturnValue('stale')
+
+      await makeProgram().parseAsync(['status'], { from: 'user' })
+
+      expect(output()).toContain('out of date')
+      expect(output()).toContain('workscribe init')
+    })
+
+    it('warns about a file that is there but cannot be read', async () => {
+      vi.mocked(captureFiltersState).mockReturnValue('unreadable')
+
+      await makeProgram().parseAsync(['status'], { from: 'user' })
+
+      expect(output()).toContain("can't be read")
+      expect(output()).toContain('workscribe init')
+    })
+
+    it('does not warn about a file that was never written, or one that is right', async () => {
+      for (const state of ['missing', 'current'] as const) {
+        vi.mocked(captureFiltersState).mockReturnValue(state)
+        mockLog.plain.mockClear()
+
+        await makeProgram().parseAsync(['status'], { from: 'user' })
+
+        expect(output()).not.toContain('excluded folders')
+      }
     })
   })
 

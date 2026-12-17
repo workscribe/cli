@@ -3,21 +3,28 @@ import fs from 'fs'
 import path from 'path'
 
 const configFolder = vi.hoisted(() => `${process.env.TMPDIR ?? '/tmp'}/write-config-${process.pid}`)
+const stateFolder = `${configFolder}-state`
 
-vi.mock('../../src/utils/paths', () => ({ CONFIG_PATH: `${configFolder}/config.json` }))
+vi.mock('../../src/utils/paths', () => ({
+  CONFIG_PATH: `${configFolder}/config.json`,
+  CAPTURE_FILTERS_PATH: `${configFolder}-state/capture-filters.json`,
+}))
 
 import { readConfig, writeConfig } from '../../src/config'
 import { createTestConfig } from '../helpers/config'
+import { readCaptureFilters } from '../../src/capture/capture-filters'
 
 const CONFIG_PATH = `${configFolder}/config.json`
 
 beforeEach(() => {
   fs.rmSync(configFolder, { recursive: true, force: true })
+  fs.rmSync(stateFolder, { recursive: true, force: true })
 })
 
 afterEach(() => {
   vi.restoreAllMocks()
   fs.rmSync(configFolder, { recursive: true, force: true })
+  fs.rmSync(stateFolder, { recursive: true, force: true })
 })
 
 describe('writeConfig', () => {
@@ -67,5 +74,24 @@ describe('writeConfig', () => {
 
     expect(() => writeConfig(createTestConfig())).toThrow('disk full')
     expect(readConfig().capture.excludePaths).toEqual(['/work/client'])
+  })
+
+  it('keeps the file a spooling shell reads equal to the excluded folders', () => {
+    const config = createTestConfig()
+    const filtersPath = `${stateFolder}/capture-filters.json`
+
+    writeConfig({ ...config, capture: { ...config.capture, excludePaths: ['/work/client', '/work/other'] } })
+    expect(readCaptureFilters(filtersPath)?.excludePaths).toEqual(['/work/client', '/work/other'])
+
+    writeConfig({ ...config, capture: { ...config.capture, excludePaths: ['/work/other'] } })
+    expect(readCaptureFilters(filtersPath)?.excludePaths).toEqual(['/work/other'])
+  })
+
+  it('still saves the config when the file cannot be written', () => {
+    fs.writeFileSync(stateFolder, 'a file where the folder should be')
+    const config = createTestConfig()
+
+    expect(() => writeConfig({ ...config, capture: { ...config.capture, excludePaths: ['/work/a'] } })).not.toThrow()
+    expect(readConfig().capture.excludePaths).toEqual(['/work/a'])
   })
 })

@@ -29,7 +29,8 @@ export interface PathRules {
   canonical?: (target: string) => string
 }
 
-function expandHome(entry: string, homeDirectory: string, platform: NodeJS.Platform): string {
+/** An entry with `~`, `~/…` and `$HOME` replaced by the home folder. */
+export function expandHome(entry: string, homeDirectory: string, platform: NodeJS.Platform): string {
   const pathModule = pathModuleOf(platform)
   if (entry === '~') return homeDirectory
   if (entry.startsWith(HOME_PREFIX)) return pathModule.join(homeDirectory, entry.slice(HOME_PREFIX.length))

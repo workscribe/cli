@@ -8,6 +8,7 @@ import { isInOneDrive, isNamedLikeOneDrive, ONEDRIVE_ROOT_VARIABLES } from '../u
 import { canonicalPath } from '../capture/excluded-paths'
 import { fail } from './fail'
 import { readConfig, writeConfig, WorkscribeConfig } from '../config'
+import { syncCaptureFilters } from '../capture/capture-filters'
 import { getDb } from '../db'
 import { log } from '../utils/logger'
 import { loadAIToolRegistry } from '../config/registry'
@@ -388,6 +389,9 @@ export function registerInit(program: Command): void {
       if (!fs.existsSync(CONFIG_PATH)) {
         writeConfig(config)
       }
+      // A configuration edited by hand reaches the spooling shells only through here; writeConfig keeps it right after.
+      // Read again: the prompts above took time, and `config` is what was there before them
+      syncCaptureFilters(readConfig().capture.excludePaths)
 
       printNextSteps(shell)
     })
