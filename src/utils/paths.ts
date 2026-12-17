@@ -35,6 +35,8 @@ export const BACKUPS_DIR = path.join(xdgDataDir, 'backups')
 export const PAUSE_FLAG_PATH = path.join(xdgStateDir, 'paused')
 // Where the shells that spool a command instead of calling `_capture` (PowerShell, Git Bash) write it; imported by
 // `_ingest` and before the commands that read (src/capture/spool/)
+// The folders the shells that spool must not record, for the hook to read before it writes (src/capture/capture-filters.ts)
+export const CAPTURE_FILTERS_PATH = path.join(xdgStateDir, 'capture-filters.json')
 export const SPOOL_DIR = path.join(xdgStateDir, 'spool')
 // Fixed at ~/.workscribe/alerts.pending on every OS, so the shell hooks (the bash hook on Windows too, under Git Bash)
 // can check it without knowing where the data lives; the PowerShell hook ticket moves it together with that hook.
