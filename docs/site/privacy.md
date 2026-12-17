@@ -178,6 +178,8 @@ workscribe exclude --remove ~/work/client
 
 From then on, nothing is stored for that directory or anything under it, from any source: the shell hook, the VS Code extension and coding agents. The event is discarded before it touches disk, the same as while paused. The list lives in your config as `capture.excludePaths`, shows in `workscribe status`, and a removal takes effect with the next command.
 
+The PowerShell and Git Bash hooks write each command to a file before Workscribe sees it, so they can't ask the CLI whether a folder is excluded. Whenever your configuration is saved (every `workscribe exclude`, `config set` and `init`), Workscribe also writes the list to `capture-filters.json` in its state folder, and those hooks skip an excluded folder before anything reaches disk. That copy is written on a best-effort basis: if it can't be written, the change to your configuration still succeeds. If you edit `config.json` by hand, or the file is damaged, `workscribe status` says the copy is out of date or can't be read, and `workscribe init` writes it again.
+
 What counts as "in" an excluded directory:
 - a command run there, in any subdirectory, or through a symlink to it
 - a file a coding agent or the editor saves under it, even when the session started somewhere else

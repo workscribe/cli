@@ -14,8 +14,7 @@ vi.mock('../../src/capture/spool/losses', async (importOriginal) => ({
 }))
 
 vi.mock('../../src/capture/capture-filters', () => ({
-  readCaptureFilters: vi.fn(),
-  isCaptureFiltersCurrent: vi.fn(),
+  captureFiltersState: vi.fn(),
 }))
 
 vi.mock('../../src/config', () => ({
@@ -83,7 +82,7 @@ import { AI_HOOK_INTEGRATIONS } from '../../src/capture/hooks'
 import { detectShell, shellHookHealth } from '../../src/capture/shell-hook'
 import { getDataStatus } from '../../src/cli/data-jobs'
 import { readSpoolLosses } from '../../src/capture/spool/losses'
-import { isCaptureFiltersCurrent, readCaptureFilters } from '../../src/capture/capture-filters'
+import { captureFiltersState } from '../../src/capture/capture-filters'
 
 const mockFs = fs as unknown as Record<string, ReturnType<typeof vi.fn>>
 const mockGetEventCount = getEventCount as ReturnType<typeof vi.fn>
@@ -121,8 +120,7 @@ beforeEach(() => {
     expiredFiles: 0,
     lastLossAt: null,
   })
-  vi.mocked(readCaptureFilters).mockReturnValue(null)
-  vi.mocked(isCaptureFiltersCurrent).mockReturnValue(true)
+  vi.mocked(captureFiltersState).mockReturnValue('missing')
   mockCheckHookHealth.mockReturnValue({ installed: false, pinned: true, confirmedBroken: null })
   mockOtherHealth.mockReturnValue({ installed: false, pinned: true, confirmedBroken: null })
 })
@@ -196,8 +194,7 @@ describe('workscribe status', () => {
     })
 
     it('warns when the excluded folders a spooling hook reads differ from the configuration', async () => {
-      vi.mocked(readCaptureFilters).mockReturnValue({ version: 1, excludePaths: [], prefixes: [] })
-      vi.mocked(isCaptureFiltersCurrent).mockReturnValue(false)
+      vi.mocked(captureFiltersState).mockReturnValue('stale')
 
       await makeProgram().parseAsync(['status'], { from: 'user' })
 
@@ -205,12 +202,24 @@ describe('workscribe status', () => {
       expect(output()).toContain('workscribe init')
     })
 
-    it('does not warn about a file that was never written', async () => {
-      vi.mocked(isCaptureFiltersCurrent).mockReturnValue(false)
+    it('warns about a file that is there but cannot be read', async () => {
+      vi.mocked(captureFiltersState).mockReturnValue('unreadable')
 
       await makeProgram().parseAsync(['status'], { from: 'user' })
 
-      expect(output()).not.toContain('out of date')
+      expect(output()).toContain("can't be read")
+      expect(output()).toContain('workscribe init')
+    })
+
+    it('does not warn about a file that was never written, or one that is right', async () => {
+      for (const state of ['missing', 'current'] as const) {
+        vi.mocked(captureFiltersState).mockReturnValue(state)
+        mockLog.plain.mockClear()
+
+        await makeProgram().parseAsync(['status'], { from: 'user' })
+
+        expect(output()).not.toContain('excluded folders')
+      }
     })
   })
 

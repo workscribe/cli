@@ -121,8 +121,10 @@ function droppedCountOf(text: string): number {
 
 /**
  * The records shells dropped at the size cap since the last call, from their `.dropped` files, which are consumed:
- * each is renamed away before it is read, so a count a shell adds meanwhile lands in a new file and is never lost. A file
- * an earlier run renamed and didn't finish is read again. One that can't be taken or read waits for the next run.
+ * each is renamed away before it is read, so a count a shell adds meanwhile lands in a new file and is never lost. A count
+ * is reported only once its file is deleted, so one that can't be deleted waits, uncounted, for the next run instead of
+ * being counted twice. A file an earlier run renamed and didn't finish is read again. Only regular files are touched: a
+ * link, or anything that isn't a file, is left alone and never opened.
  */
 export function takeDroppedCount(fileSystem: SpoolFileSystem, directory: string, nowMs: number): number {
   let total = 0
@@ -130,14 +132,16 @@ export function takeDroppedCount(fileSystem: SpoolFileSystem, directory: string,
     const isTaken = COUNTED_FILE_NAME.test(name)
     if (!isTaken && !DROPPED_FILE_NAME.test(name)) continue
     const original = path.join(directory, name)
+    if (fileSystem.stat(original) === null) continue
     const takenPath = isTaken ? original : path.join(directory, `${name}.${nowMs}.counted`)
+    let count: number
     try {
       if (!isTaken) fileSystem.rename(original, takenPath)
-      total += droppedCountOf(fileSystem.readRange(takenPath, 0, DROPPED_COUNT_MAX_BYTES).toString('utf-8'))
+      count = droppedCountOf(fileSystem.readRange(takenPath, 0, DROPPED_COUNT_MAX_BYTES).toString('utf-8'))
     } catch {
       continue
     }
-    removeQuietly(fileSystem, takenPath)
+    if (removeQuietly(fileSystem, takenPath)) total += count
   }
   return total
 }

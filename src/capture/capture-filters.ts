@@ -68,6 +68,18 @@ export interface CaptureFiltersOptions {
   platform?: NodeJS.Platform
 }
 
+export type CaptureFiltersState = 'missing' | 'current' | 'stale' | 'unreadable'
+
+/** What `status` tells apart: no file, a file that matches, one that differs, and one that can't be understood. */
+export function captureFiltersState(excludePaths: unknown, options: CaptureFiltersOptions = {}): CaptureFiltersState {
+  const filePath = options.filePath ?? CAPTURE_FILTERS_PATH
+  if (!fs.existsSync(filePath)) return 'missing'
+  const stored = readCaptureFilters(filePath)
+  if (stored === null) return 'unreadable'
+  const wanted = buildCaptureFilters(excludePaths, options.homeDirectory, options.platform)
+  return JSON.stringify(stored) === JSON.stringify(wanted) ? 'current' : 'stale'
+}
+
 /** Whether the file says what the configuration says. */
 export function isCaptureFiltersCurrent(excludePaths: unknown, options: CaptureFiltersOptions = {}): boolean {
   const stored = readCaptureFilters(options.filePath)

@@ -27,7 +27,7 @@ import { ingestSpool } from '../../src/capture/spool/ingest'
 import { resolveDataDirs } from '../../src/utils/data-dirs'
 import { isInsideFolder } from '../../src/utils/path-key'
 import { createTestConfig } from '../helpers/config'
-import { line, metaDatabase } from '../capture/spool/helpers'
+import { line, metaDatabase, NOW } from '../capture/spool/helpers'
 
 const MARKER = 'curl -H "Authorization: Bearer SPOOLED-SECRET-MARKER" https://example.test'
 const SPOOL_FILE = path.join(folders.spool, '20261205-session.jsonl')
@@ -66,12 +66,15 @@ describe('the spool is kept out of every copy (D6)', () => {
 
   it('is in no backup, even after its records were imported', () => {
     const db = metaDatabase()
-    ingestSpool({
+    // At the time the record says it ended, so it is imported and not expired
+    const imported = ingestSpool({
       spoolDirectory: folders.spool,
       getDatabase: () => db,
+      now: () => NOW,
       owner: 'test',
       capture: () => 'stored',
     })
+    expect(imported.stored).toBe(1)
     // The import's own state lives in the database, so what it kept must not be the commands
     const outcome = ensureBackup(db, { directory: `${folders.data}/backups`, cliVersion: '9.9.9' })
 

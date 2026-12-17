@@ -34,20 +34,22 @@ export function readSpoolLosses(db: MigrationDatabase): SpoolLosses {
   }
 }
 
-/** Adds what one run lost to the totals; nothing is written for a run that lost nothing. */
-export function addSpoolLosses(
-  db: MigrationDatabase,
-  losses: Pick<SpoolLosses, 'droppedRecords' | 'expiredRecords' | 'expiredFiles'>,
-  at: Date
-): void {
+type LossCounts = Pick<SpoolLosses, 'droppedRecords' | 'expiredRecords' | 'expiredFiles'>
+
+/** Adds to the totals inside a transaction the caller already holds, so it commits with whatever else that writes. */
+export function incrementSpoolLosses(db: MigrationDatabase, losses: LossCounts, at: Date): void {
   if (losses.droppedRecords + losses.expiredRecords + losses.expiredFiles === 0) return
-  withImmediateTransaction(db, () => {
-    const totals = readSpoolLosses(db)
-    setMetaValue(db, DROPPED_KEY, String(totals.droppedRecords + losses.droppedRecords))
-    setMetaValue(db, EXPIRED_RECORDS_KEY, String(totals.expiredRecords + losses.expiredRecords))
-    setMetaValue(db, EXPIRED_FILES_KEY, String(totals.expiredFiles + losses.expiredFiles))
-    setMetaValue(db, LAST_LOSS_KEY, at.toISOString())
-  })
+  const totals = readSpoolLosses(db)
+  setMetaValue(db, DROPPED_KEY, String(totals.droppedRecords + losses.droppedRecords))
+  setMetaValue(db, EXPIRED_RECORDS_KEY, String(totals.expiredRecords + losses.expiredRecords))
+  setMetaValue(db, EXPIRED_FILES_KEY, String(totals.expiredFiles + losses.expiredFiles))
+  setMetaValue(db, LAST_LOSS_KEY, at.toISOString())
+}
+
+/** Adds what one run lost to the totals; nothing is written for a run that lost nothing. */
+export function addSpoolLosses(db: MigrationDatabase, losses: LossCounts, at: Date): void {
+  if (losses.droppedRecords + losses.expiredRecords + losses.expiredFiles === 0) return
+  withImmediateTransaction(db, () => incrementSpoolLosses(db, losses, at))
 }
 
 const plural = (count: number, noun: string): string => `${count} ${noun}${count === 1 ? '' : 's'}`

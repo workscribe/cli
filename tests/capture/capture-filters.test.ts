@@ -4,6 +4,7 @@ import os from 'os'
 import path from 'path'
 import {
   buildCaptureFilters,
+  captureFiltersState,
   isCaptureFiltersCurrent,
   readCaptureFilters,
   syncCaptureFilters,
@@ -85,6 +86,17 @@ describe('the capture-filters file', () => {
     expect(readCaptureFilters(filePath)).toBeNull()
     fs.writeFileSync(filePath, JSON.stringify({ version: 2, excludePaths: [], prefixes: [] }))
     expect(readCaptureFilters(filePath)).toBeNull()
+  })
+
+  it('tells a missing file from a current, a stale and an unreadable one', () => {
+    expect(captureFiltersState(['/work/a'], options())).toBe('missing')
+    syncCaptureFilters(['/work/a'], options())
+    expect(captureFiltersState(['/work/a'], options())).toBe('current')
+    expect(captureFiltersState(['/work/a', '/work/b'], options())).toBe('stale')
+    fs.writeFileSync(filePath, '{not json')
+    expect(captureFiltersState(['/work/a'], options())).toBe('unreadable')
+    fs.writeFileSync(filePath, JSON.stringify({ version: 2, excludePaths: [], prefixes: [] }))
+    expect(captureFiltersState(['/work/a'], options())).toBe('unreadable')
   })
 
   it('reports a file it cannot write instead of throwing', () => {

@@ -53,17 +53,20 @@ export function getCursor(db: MigrationDatabase, directory: string, fileName: st
 /**
  * Moves a file's cursor, only while `owner` still holds the lease: a run that was suspended past its time and then
  * found another one importing must not write an older position over the successor's. False means it no longer does.
+ * `whileHeld` runs in the same transaction, once the lease is confirmed, so what it writes commits with the cursor or not at all.
  */
 export function setCursor(
   db: MigrationDatabase,
   owner: string,
   directory: string,
   fileName: string,
-  offset: number
+  offset: number,
+  whileHeld?: () => void
 ): boolean {
   return withImmediateTransaction(db, () => {
     if (readLease(db)?.owner !== owner) return false
     setMetaValue(db, cursorKeyOf(directory, fileName), String(offset))
+    whileHeld?.()
     return true
   })
 }

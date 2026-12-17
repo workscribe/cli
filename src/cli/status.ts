@@ -7,7 +7,7 @@ import { log } from '../utils/logger'
 import { formatDate, todayDate } from '../utils/format'
 import { getEventsForDate } from '../db'
 import { PAUSE_FLAG_PATH } from '../utils/paths'
-import { isCaptureFiltersCurrent, readCaptureFilters } from '../capture/capture-filters'
+import { captureFiltersState } from '../capture/capture-filters'
 import { describeSpoolLosses, readSpoolLosses } from '../capture/spool/losses'
 import { debugLog } from '../utils/logger'
 import type { WorkscribeConfig } from '../config'
@@ -120,14 +120,16 @@ function spoolLossesLine(): string | null {
 
 /**
  * The capture-filters file is what a spooling shell reads to skip excluded folders, so one that differs from the
- * configuration (edited by hand) records what it shouldn't. A missing file is not told: nothing reads it until a hook
- * is installed, and installing one (`init`) writes it.
+ * configuration (edited by hand), or that can't be understood, records what it shouldn't. A missing file is not told:
+ * nothing reads it until a hook is installed, and installing one (`init`) writes it.
  */
 function printCaptureFiltersWarning(config: WorkscribeConfig): void {
-  if (readCaptureFilters() === null || isCaptureFiltersCurrent(config.capture.excludePaths)) return
+  const state = captureFiltersState(config.capture.excludePaths)
+  if (state === 'missing' || state === 'current') return
+  const problem = state === 'unreadable' ? "can't be read" : 'are out of date'
   log.plain('')
-  log.plain(`  ${chalk.yellow('⚠')}  The excluded folders a PowerShell or Git Bash hook reads are out of date.`)
-  log.plain(chalk.dim('     Run workscribe init to update them'))
+  log.plain(`  ${chalk.yellow('⚠')}  The excluded folders a PowerShell or Git Bash hook reads ${problem}.`)
+  log.plain(chalk.dim('     Run workscribe init to write them again'))
 }
 
 export function registerStatus(program: Command): void {

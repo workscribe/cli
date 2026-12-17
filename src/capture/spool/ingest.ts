@@ -16,7 +16,7 @@ import {
   takeDroppedCount,
   type SpoolFileSystem,
 } from './files'
-import { addSpoolLosses } from './losses'
+import { addSpoolLosses, incrementSpoolLosses } from './losses'
 import { decodeSpoolLines, parseSpoolLine, SPOOL_RECORD_MAX_AGE_MS, type SpoolRecord } from './record'
 import {
   acquireLease,
@@ -147,13 +147,17 @@ interface ImportContext {
 /**
  * Stores one line, counting what became of it. `wait` means the line is not done with and must stay at the cursor: the
  * database is locked, or capture is paused (commands that ran before the pause are imported after it, not thrown away).
+ * `expired` is done with too, but its loss is counted by the caller, in the transaction that moves the cursor past it.
  */
-function importLine(line: PendingLine, { capture, isAlreadyStored, now, result }: ImportContext): 'done' | 'wait' {
+function importLine(
+  line: PendingLine,
+  { capture, isAlreadyStored, now, result }: ImportContext
+): 'done' | 'wait' | 'expired' {
   const { record } = line
   if (record === null) {
     result.invalid++
   } else if (now() - Date.parse(record.endedAt) > SPOOL_RECORD_MAX_AGE_MS) {
-    result.expiredRecords++
+    return 'expired'
   } else if (isAlreadyStored?.(record)) {
     result.duplicate++
   } else {
@@ -197,9 +201,23 @@ function importQueue(queue: PendingLine[], context: ImportContext): QueueResult 
       if (!renewLease(db, owner, now())) return stopped(index, true)
       lastRenewedAt = now()
     }
-    if (importLine(line, context) === 'wait') return stopped(index)
+    const outcome = importLine(line, context)
+    if (outcome === 'wait') return stopped(index)
     try {
-      if (!setCursor(db, owner, directory, line.file, line.endOffset)) return stopped(index + 1, true)
+      // An expired record is counted in the same transaction as the cursor that passes it: a run that can't move the
+      // cursor (a lock, a lost lease) counts nothing, and the run that does count it never sees the record again
+      const countExpired = () =>
+        incrementSpoolLosses(db, { droppedRecords: 0, expiredRecords: 1, expiredFiles: 0 }, new Date(now()))
+      const isHeld = setCursor(
+        db,
+        owner,
+        directory,
+        line.file,
+        line.endOffset,
+        outcome === 'expired' ? countExpired : undefined
+      )
+      if (!isHeld) return stopped(index + 1, true)
+      if (outcome === 'expired') context.result.expiredRecords++
     } catch (error) {
       if (isDatabaseLocked(error)) return stopped(index)
       throw error
@@ -281,8 +299,9 @@ export function ingestSpool(options: IngestOptions): IngestResult {
     if (!isDatabaseLocked(error)) throw error
   } finally {
     try {
-      // Losses are told even when the run stopped early: the files are already deleted and the counts already taken
-      if (hasLease) addSpoolLosses(db, result, new Date(now()))
+      // Losses are told even when the run stopped early: the files are already deleted and the counts already taken.
+      // Expired records are not here: each was counted with its cursor
+      if (hasLease) addSpoolLosses(db, { ...result, expiredRecords: 0 }, new Date(now()))
     } catch {
       // Not told this time; a lost count is not worth failing the import
     }

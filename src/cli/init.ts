@@ -389,8 +389,9 @@ export function registerInit(program: Command): void {
       if (!fs.existsSync(CONFIG_PATH)) {
         writeConfig(config)
       }
-      // A configuration edited by hand reaches the spooling shells only through here; writeConfig keeps it right after
-      syncCaptureFilters(config.capture.excludePaths)
+      // A configuration edited by hand reaches the spooling shells only through here; writeConfig keeps it right after.
+      // Read again: the prompts above took time, and `config` is what was there before them
+      syncCaptureFilters(readConfig().capture.excludePaths)
 
       printNextSteps(shell)
     })
