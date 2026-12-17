@@ -14,6 +14,7 @@ Everything you capture. All captured data is stored in `~/.workscribe/` on your 
 | `~/.workscribe/workscribe.db` | SQLite database — events, work blocks and threads, summaries your coding agent saved |
 | `~/.workscribe/config.json` | Configuration, including webhook URLs |
 | `~/.workscribe/exports/` | Markdown files from `workscribe export` |
+| `%LOCALAPPDATA%\Workscribe\spool\` (Windows only) | Commands PowerShell and Git Bash wrote that haven't been imported yet: encrypted for your account in PowerShell, kept at most 24 hours |
 | `~/.workscribe/backups/` | Copies of the database taken before a data upgrade — the newest 3 are kept, none older than your [retention limit](#how-long-data-is-kept), and secrets are removed from them once the upgrade has removed them from your database |
 
 Both the database and config file are written with `0600` permissions (owner read/write only). Backups hold the same data as the database, so they get the same protection: the folder is `0700` and each copy `0600`. On Windows there are no such permission bits: the folders sit in your account's profile, which only you (and administrators) can open. Workscribe won't set up in a folder inside OneDrive, since OneDrive would sync and copy the data: `workscribe init` stops and says so.
@@ -103,6 +104,8 @@ Your own patterns only apply to new events, not to ones already stored.
 
 Redaction is applied as a regex replace — matched values are replaced with `[REDACTED]` before the command touches the database. Notes and commands sent by IDE integrations are redacted the same way.
 
+**On Windows, a command waits before it is redacted.** PowerShell doesn't start Workscribe for each command; its hook writes the command to a file first, and Workscribe imports it a moment later, which is when it is redacted and stored. That file is in your local app data (`%LOCALAPPDATA%\Workscribe\spool`, never in a synced or roaming folder), each line is encrypted so that only your Windows account can read it, and a command is never kept there for more than 24 hours. The commands you [pause](#pausing-capture) or [exclude](#excluding-directories) are never written to it. In Git Bash that file isn't encrypted, since Git Bash can't encrypt a line. The file isn't part of `workscribe bug-report`, a backup or an export, and a database copy never holds it.
+
 It works from patterns, so an unusual form or an unlisted tool can get through. It also errs towards removing too much, so a command can occasionally lose a harmless word. For sensitive work, use `workscribe pause` (see below), and add anything specific to you with `redact.extra`.
 
 ---
@@ -124,7 +127,7 @@ Your activity leaves your machine only when **you ask your coding agent to summa
 **Never included:**
 - Full command strings
 - Per-event working directories, IDE file paths or file contents
-- Credentials or tokens (redacted before anything is stored)
+- Credentials or tokens (redacted before they reach the database; on Windows, after the short wait in the encrypted spool file described above)
 
 ---
 

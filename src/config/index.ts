@@ -1,7 +1,10 @@
 import fs from 'fs'
 import path from 'path'
 import { renameWithRetry } from '../utils/locked-files'
-import { CONFIG_PATH } from '../utils/paths'
+import { CAPTURE_FILTERS_PATH, CONFIG_PATH } from '../utils/paths'
+import { withFileLock } from '../utils/file-lock'
+import { ensurePrivateDirectory } from '../utils/private-directory'
+import { debugLog } from '../utils/logger'
 import { DEFAULT_TICKET_PATTERN } from '../capture/tickets'
 import { syncCaptureFilters } from '../capture/capture-filters'
 import { withoutRemovedProfiles } from './removed-settings'
@@ -149,19 +152,50 @@ export function writeConfig(config: WorkscribeConfig): void {
   // run. CLI-05's fallback can now call this as the very first filesystem
   // touch for a user who skipped init entirely, so it can't assume the dir exists.
   fs.mkdirSync(path.dirname(CONFIG_PATH), { recursive: true, mode: 0o700 })
-  // Written beside the config and renamed over it, so a capture process reading while it is saved sees the old file
-  // or the new one, never half of it: a half-written config reads as the defaults, with no folder excluded
-  const temporaryPath = `${CONFIG_PATH}.${process.pid}.tmp`
-  fs.writeFileSync(temporaryPath, JSON.stringify(config, null, 2), { encoding: 'utf-8', mode: 0o600 })
-  renameWithRetry(temporaryPath, CONFIG_PATH)
-  // Enforce permissions on existing files (mode only applies on creation above)
+  // The config and the file a spooling shell reads its excluded folders from are saved under one lock, and that file is
+  // made from what the config says on disk once the lock is held. Two writers started together can then only leave the
+  // file as the last of them left the config, never as the first (RFC §3.3, D3)
+  withConfigLock(() => {
+    // Written beside the config and renamed over it, so a capture process reading while it is saved sees the old file
+    // or the new one, never half of it: a half-written config reads as the defaults, with no folder excluded
+    const temporaryPath = `${CONFIG_PATH}.${process.pid}.tmp`
+    fs.writeFileSync(temporaryPath, JSON.stringify(config, null, 2), { encoding: 'utf-8', mode: 0o600 })
+    renameWithRetry(temporaryPath, CONFIG_PATH)
+    // Enforce permissions on existing files (mode only applies on creation above)
+    try {
+      fs.chmodSync(CONFIG_PATH, 0o600)
+    } catch {
+      /* ignore */
+    }
+    // Never fails the write
+    syncCaptureFilters(persistedExcludePaths() ?? config.capture?.excludePaths)
+  })
+}
+
+/** Runs the work holding the lock in the state folder; without a folder to hold it, unlocked. */
+function withConfigLock(work: () => void): void {
+  let lockPath: string
   try {
-    fs.chmodSync(CONFIG_PATH, 0o600)
-  } catch {
-    /* ignore */
+    const stateFolder = path.dirname(CAPTURE_FILTERS_PATH)
+    ensurePrivateDirectory(stateFolder)
+    lockPath = path.join(stateFolder, 'config.lock')
+  } catch (error) {
+    // A lock that can't be set up must not stop the config being saved
+    debugLog('config-lock', error)
+    work()
+    return
   }
-  // The folders a spooling shell must not record, kept as the configuration says (RFC §3.3, D3); never fails the write
-  syncCaptureFilters(config.capture?.excludePaths)
+  withFileLock(lockPath, work)
+}
+
+/** The excluded folders the config file holds now, or undefined when it can't be read. */
+function persistedExcludePaths(): unknown {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf-8')) as { capture?: { excludePaths?: unknown } }
+    return parsed.capture?.excludePaths
+  } catch {
+    return undefined
+  }
 }
 
 function plainObjectOrEmpty(value: unknown): Record<string, unknown> {
