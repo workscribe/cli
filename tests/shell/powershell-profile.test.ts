@@ -224,7 +224,20 @@ describe.skipIf(EDITIONS.length === 0)('the PowerShell profile block', () => {
     for (const [, executable] of EDITIONS) {
       const answer = askPowerShell(executable)
 
-      expect(answer, `${executable} gave no answer`).not.toBeNull()
+      const why = answer
+        ? ''
+        : (() => {
+            const child = spawnSync(
+              executable,
+              ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', 'Get-ExecutionPolicy'],
+              {
+                encoding: 'utf-8',
+                windowsHide: true,
+              }
+            )
+            return `status ${child.status}, out ${child.stdout}, err ${child.stderr}, PSModulePath ${process.env.PSModulePath?.slice(0, 200)}`
+          })()
+      expect(answer, `${executable} gave no answer: ${why}`).not.toBeNull()
       expect(answer?.profilePath).toMatch(/profile\.ps1$/)
       expect(path.win32.isAbsolute(answer!.profilePath)).toBe(true)
       expect(answer!.executionPolicy).toBeTruthy()
