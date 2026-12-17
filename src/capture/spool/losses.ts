@@ -7,6 +7,7 @@ import { withImmediateTransaction } from '../../db/transaction'
 const DROPPED_KEY = 'spool.dropped-records'
 const EXPIRED_RECORDS_KEY = 'spool.expired-records'
 const EXPIRED_FILES_KEY = 'spool.expired-files'
+const UNDECRYPTABLE_KEY = 'spool.undecryptable-records'
 const LAST_LOSS_KEY = 'spool.last-loss-at'
 
 export interface SpoolLosses {
@@ -16,6 +17,8 @@ export interface SpoolLosses {
   expiredRecords: number
   /** Files older than 24 hours, deleted unread (their records can't be counted) */
   expiredFiles: number
+  /** Encrypted records this user or machine can't decrypt (another Windows user's, or damaged), skipped */
+  undecryptableRecords: number
   /** When something was last lost (ISO), null when nothing ever was */
   lastLossAt: string | null
 }
@@ -30,25 +33,27 @@ export function readSpoolLosses(db: MigrationDatabase): SpoolLosses {
     droppedRecords: countOf(db, DROPPED_KEY),
     expiredRecords: countOf(db, EXPIRED_RECORDS_KEY),
     expiredFiles: countOf(db, EXPIRED_FILES_KEY),
+    undecryptableRecords: countOf(db, UNDECRYPTABLE_KEY),
     lastLossAt: getMetaValue(db, LAST_LOSS_KEY),
   }
 }
 
-type LossCounts = Pick<SpoolLosses, 'droppedRecords' | 'expiredRecords' | 'expiredFiles'>
+type LossCounts = Pick<SpoolLosses, 'droppedRecords' | 'expiredRecords' | 'expiredFiles' | 'undecryptableRecords'>
 
 /** Adds to the totals inside a transaction the caller already holds, so it commits with whatever else that writes. */
 export function incrementSpoolLosses(db: MigrationDatabase, losses: LossCounts, at: Date): void {
-  if (losses.droppedRecords + losses.expiredRecords + losses.expiredFiles === 0) return
+  if (losses.droppedRecords + losses.expiredRecords + losses.expiredFiles + losses.undecryptableRecords === 0) return
   const totals = readSpoolLosses(db)
   setMetaValue(db, DROPPED_KEY, String(totals.droppedRecords + losses.droppedRecords))
   setMetaValue(db, EXPIRED_RECORDS_KEY, String(totals.expiredRecords + losses.expiredRecords))
   setMetaValue(db, EXPIRED_FILES_KEY, String(totals.expiredFiles + losses.expiredFiles))
+  setMetaValue(db, UNDECRYPTABLE_KEY, String(totals.undecryptableRecords + losses.undecryptableRecords))
   setMetaValue(db, LAST_LOSS_KEY, at.toISOString())
 }
 
 /** Adds what one run lost to the totals; nothing is written for a run that lost nothing. */
 export function addSpoolLosses(db: MigrationDatabase, losses: LossCounts, at: Date): void {
-  if (losses.droppedRecords + losses.expiredRecords + losses.expiredFiles === 0) return
+  if (losses.droppedRecords + losses.expiredRecords + losses.expiredFiles + losses.undecryptableRecords === 0) return
   withImmediateTransaction(db, () => incrementSpoolLosses(db, losses, at))
 }
 
@@ -62,5 +67,10 @@ export function describeSpoolLosses(losses: SpoolLosses): string | null {
     parts.push(`${plural(losses.expiredRecords, 'record')} expired (not imported within 24 hours)`)
   if (losses.expiredFiles > 0)
     parts.push(`${plural(losses.expiredFiles, 'file')} expired unread (not imported within 24 hours)`)
+  if (losses.undecryptableRecords > 0) {
+    parts.push(
+      `${plural(losses.undecryptableRecords, 'record')} couldn't be decrypted (another Windows user's, or damaged)`
+    )
+  }
   return parts.length > 0 ? parts.join(', ') : null
 }

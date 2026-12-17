@@ -118,6 +118,7 @@ beforeEach(() => {
     droppedRecords: 0,
     expiredRecords: 0,
     expiredFiles: 0,
+    undecryptableRecords: 0,
     lastLossAt: null,
   })
   vi.mocked(captureFiltersState).mockReturnValue('missing')
@@ -174,6 +175,7 @@ describe('workscribe status', () => {
         droppedRecords: 12,
         expiredRecords: 3,
         expiredFiles: 0,
+        undecryptableRecords: 0,
         lastLossAt: '2026-12-05T09:00:00.000Z',
       })
 

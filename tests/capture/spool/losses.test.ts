@@ -10,20 +10,29 @@ import { ingestSpool } from '../../../src/capture/spool/ingest'
 import { acquireLease, getCursor, setCursor } from '../../../src/capture/spool/state'
 import { line, metaDatabase, MemorySpool, NOW, SPOOL } from './helpers'
 
-const NONE = { droppedRecords: 0, expiredRecords: 0, expiredFiles: 0 }
+const NONE = { droppedRecords: 0, expiredRecords: 0, expiredFiles: 0, undecryptableRecords: 0 }
 
 describe('spool losses', () => {
   it('start at nothing, and add up across runs', () => {
     const db = metaDatabase()
     expect(readSpoolLosses(db)).toEqual({ ...NONE, lastLossAt: null })
 
-    addSpoolLosses(db, { droppedRecords: 2, expiredRecords: 1, expiredFiles: 0 }, new Date(NOW))
-    addSpoolLosses(db, { droppedRecords: 3, expiredRecords: 0, expiredFiles: 1 }, new Date(NOW + 1000))
+    addSpoolLosses(
+      db,
+      { droppedRecords: 2, expiredRecords: 1, expiredFiles: 0, undecryptableRecords: 4 },
+      new Date(NOW)
+    )
+    addSpoolLosses(
+      db,
+      { droppedRecords: 3, expiredRecords: 0, expiredFiles: 1, undecryptableRecords: 0 },
+      new Date(NOW + 1000)
+    )
 
     expect(readSpoolLosses(db)).toEqual({
       droppedRecords: 5,
       expiredRecords: 1,
       expiredFiles: 1,
+      undecryptableRecords: 4,
       lastLossAt: new Date(NOW + 1000).toISOString(),
     })
   })
@@ -37,8 +46,16 @@ describe('spool losses', () => {
 
   it('are told only when something was lost', () => {
     expect(describeSpoolLosses({ ...NONE, lastLossAt: null })).toBeNull()
-    expect(describeSpoolLosses({ droppedRecords: 12, expiredRecords: 1, expiredFiles: 2, lastLossAt: null })).toBe(
-      '12 records dropped (spool file full), 1 record expired (not imported within 24 hours), 2 files expired unread (not imported within 24 hours)'
+    expect(
+      describeSpoolLosses({
+        droppedRecords: 12,
+        expiredRecords: 1,
+        expiredFiles: 2,
+        undecryptableRecords: 3,
+        lastLossAt: null,
+      })
+    ).toBe(
+      "12 records dropped (spool file full), 1 record expired (not imported within 24 hours), 2 files expired unread (not imported within 24 hours), 3 records couldn't be decrypted (another Windows user's, or damaged)"
     )
   })
 })
@@ -151,7 +168,11 @@ describe('setCursor and a count made with it', () => {
 })
 
 function addSpoolLossesInTransaction(db: ReturnType<typeof metaDatabase>): void {
-  incrementSpoolLosses(db, { droppedRecords: 0, expiredRecords: 1, expiredFiles: 0 }, new Date(NOW))
+  incrementSpoolLosses(
+    db,
+    { droppedRecords: 0, expiredRecords: 1, expiredFiles: 0, undecryptableRecords: 0 },
+    new Date(NOW)
+  )
 }
 
 describe('ingestSpool and the losses', () => {
@@ -179,6 +200,7 @@ describe('ingestSpool and the losses', () => {
       droppedRecords: 6,
       expiredRecords: 0,
       expiredFiles: 1,
+      undecryptableRecords: 0,
       lastLossAt: new Date(NOW).toISOString(),
     })
   })
