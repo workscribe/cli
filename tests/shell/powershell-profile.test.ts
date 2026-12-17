@@ -222,16 +222,9 @@ describe.skipIf(EDITIONS.length === 0)('the PowerShell profile block', () => {
 
   it.runIf(IS_WINDOWS)('asks each edition for its real profile and policy', () => {
     for (const [, executable] of EDITIONS) {
-      const seen: string[] = []
-      const answer = askPowerShell(executable, (file, args, timeoutMs) => {
-        const child = spawnSync(file, args, { encoding: 'utf-8', timeout: timeoutMs, windowsHide: true })
-        seen.push(
-          `${executable}: status ${child.status}, error ${child.error?.message}, out ${child.stdout}, err ${child.stderr}`
-        )
-        return { status: child.error ? null : child.status, stdout: child.stdout ?? '' }
-      })
+      const answer = askPowerShell(executable)
 
-      expect(answer, seen.join('\n')).not.toBeNull()
+      expect(answer, `${executable} gave no answer`).not.toBeNull()
       expect(answer?.profilePath).toMatch(/profile\.ps1$/)
       expect(path.win32.isAbsolute(answer!.profilePath)).toBe(true)
       expect(answer!.executionPolicy).toBeTruthy()

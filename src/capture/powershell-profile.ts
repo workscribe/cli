@@ -15,7 +15,10 @@ const ASK_SCRIPT =
 export type RunProgram = (file: string, args: string[], timeoutMs: number) => { status: number | null; stdout: string }
 
 const runProgram: RunProgram = (file, args, timeoutMs) => {
-  const result = spawnSync(file, args, { encoding: 'utf-8', timeout: timeoutMs, windowsHide: true })
+  // Started from PowerShell 7, Windows PowerShell 5.1 inherits its module path and can't load its own Security module
+  // (Get-ExecutionPolicy fails), so the child works the path out again
+  const { PSModulePath: _inherited, ...environment } = process.env
+  const result = spawnSync(file, args, { encoding: 'utf-8', timeout: timeoutMs, windowsHide: true, env: environment })
   return { status: result.error ? null : result.status, stdout: result.stdout ?? '' }
 }
 
