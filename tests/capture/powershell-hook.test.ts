@@ -4,9 +4,9 @@ import path from 'path'
 import {
   composePowerShellHook,
   DEFAULT_INGEST_SECONDS,
-  powerShellLiteral,
   type PowerShellHookSettings,
 } from '../../src/capture/powershell-hook'
+import { powerShellLiteral } from '../../src/utils/powershell-literal'
 
 const TEMPLATE = fs.readFileSync(path.join(__dirname, '..', '..', 'shell', 'hook.ps1'), 'utf-8')
 const CRYPTO = fs.readFileSync(path.join(__dirname, '..', '..', 'shell', 'spool-crypto.ps1'), 'utf-8')
@@ -30,6 +30,30 @@ describe('composePowerShellHook', () => {
     expect(hook).toContain("Node          = 'C:\\Program Files\\nodejs\\node.exe'")
     expect(hook).toContain("SpoolDir      = 'C:\\Users\\dev\\AppData\\Local\\Workscribe\\spool'")
     expect(hook).toContain(`IngestSeconds = ${DEFAULT_INGEST_SECONDS}`)
+  })
+
+  it('puts the completion script in the one file, as code and once, after the prompt and before the loaded flag', () => {
+    const completions = "Register-ArgumentCompleter -Native -CommandName 'workscribe' -ScriptBlock { 'it''s' }"
+
+    const hook = composePowerShellHook(TEMPLATE, CRYPTO, settings({ completions }))
+
+    expect(hook.split(completions)).toHaveLength(2)
+    expect(hook).not.toContain('__WORKSCRIBE_COMPLETIONS__')
+    expect(hook.indexOf('function global:prompt')).toBeLessThan(hook.indexOf(completions))
+    expect(hook.indexOf(completions)).toBeLessThan(hook.indexOf('$global:WorkscribeHookLoaded = $true'))
+  })
+
+  it('registers nothing when it is given no completion script', () => {
+    const hook = composePowerShellHook(TEMPLATE, CRYPTO, settings())
+
+    expect(hook).not.toContain('Register-ArgumentCompleter')
+    expect(hook).not.toMatch(/__WORKSCRIBE_/)
+  })
+
+  it('does not read a $ in the completion script as a replacement pattern', () => {
+    const hook = composePowerShellHook(TEMPLATE, CRYPTO, settings({ completions: "$& $1 $$ '$`'" }))
+
+    expect(hook).toContain("$& $1 $$ '$`'")
   })
 
   it('puts the encrypt function inside the one file, once', () => {
@@ -105,7 +129,7 @@ describe('the PowerShell hook template', () => {
 
   it('starts the marked block the other hooks start, with its version', () => {
     expect(TEMPLATE).toContain('# workscribe:hook:start')
-    expect(TEMPLATE).toMatch(/^# workscribe:hook-version 1$/m)
+    expect(TEMPLATE).toMatch(/^# workscribe:hook-version 2$/m)
     expect(TEMPLATE).toContain('# workscribe:hook:end')
   })
 })

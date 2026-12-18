@@ -14,7 +14,7 @@ export interface PowerShellTarget extends ShellTarget {
 }
 
 /** The version of the PowerShell hook, in the profile block and in the hook file (bump both templates with it) */
-export const POWERSHELL_HOOK_VERSION = 1
+export const POWERSHELL_HOOK_VERSION = 2
 
 export const POWERSHELL_NAMES = ['pwsh', 'powershell'] as const
 const POSIX_NAMES = ['zsh', 'bash', 'fish']

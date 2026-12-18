@@ -152,4 +152,25 @@ describe('the completions command and the shell it reads', () => {
   it('takes bash.exe as an argument', async () => {
     expect(await printedFor(['bash.exe'])).toContain('complete')
   })
+
+  it.each(['powershell', 'pwsh', 'pwsh.exe', 'C:\\Program Files\\PowerShell\\7\\pwsh.exe'])(
+    'prints the PowerShell script for %s (WOR-239)',
+    async (shell) => {
+      const printed = await printedFor([shell])
+
+      expect(printed).toContain("Register-ArgumentCompleter -Native -CommandName 'workscribe'")
+      expect(printed).toContain("'completions' = @{")
+    }
+  )
+
+  it('prints the PowerShell script on Windows when there is no argument and no $SHELL', async () => {
+    // `process.platform` is a plain property, which neither vi.stubEnv nor vi.spyOn can change, so it is set and put back by hand
+    const platform = Object.getOwnPropertyDescriptor(process, 'platform') as PropertyDescriptor
+    Object.defineProperty(process, 'platform', { value: 'win32' })
+    try {
+      expect(await printedFor([], undefined)).toContain('Register-ArgumentCompleter')
+    } finally {
+      Object.defineProperty(process, 'platform', platform)
+    }
+  })
 })
