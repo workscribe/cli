@@ -86,6 +86,28 @@ foreach ($line in $lines) {
   return { output, stderr: child.stderr ?? '' }
 }
 
+/**
+ * What the completer gives for a line when the shell passes it an empty word, as Windows PowerShell 5.1 does for a bare
+ * double dash. It is called directly, with its registration caught, since TabExpansion2 decides the word itself.
+ */
+function offeredForEmptyWord(executable: string, line: string): string[] {
+  const script = `
+function Register-ArgumentCompleter { param([switch]$Native, $CommandName, $ScriptBlock) $global:Completer = $ScriptBlock }
+. '${hookFile.replaceAll("'", "''")}'
+$line = '${line.replaceAll("'", "''")}'
+$ast = [System.Management.Automation.Language.Parser]::ParseInput($line, [ref]$null, [ref]$null).EndBlock.Statements[0].PipelineElements[0]
+$results = & $global:Completer '' $ast $line.Length
+Write-Output (@($results | ForEach-Object { $_.CompletionText }) -join ' ')`
+  const file = path.join(root, `empty-${Math.random().toString(36).slice(2)}.ps1`)
+  fs.writeFileSync(file, BYTE_ORDER_MARK + script)
+  const child = spawnSync(executable, ['-NoLogo', '-NoProfile', '-NonInteractive', '-File', file], {
+    encoding: 'utf-8',
+    cwd: root,
+  })
+  const printed = (child.stdout ?? '').trim()
+  return printed === '' ? [] : printed.split(' ')
+}
+
 describe.skipIf(EDITIONS.length === 0)('tab completion in a real PowerShell', () => {
   describe.each(EDITIONS)('in %s', (_name, executable) => {
     const LINES = [
@@ -123,6 +145,13 @@ describe.skipIf(EDITIONS.length === 0)('tab completion in a real PowerShell', ()
 
     it('completes the options of the command typed so far', () => {
       expect(result.output['workscribe summary --']).toEqual(expect.arrayContaining(['--date', '--format']))
+    })
+
+    it('completes the options after a bare double dash even when the shell passes an empty word', () => {
+      expect(offeredForEmptyWord(executable, 'workscribe summary --')).toEqual(
+        expect.arrayContaining(['--date', '--format'])
+      )
+      expect(offeredForEmptyWord(executable, 'workscribe summary ')).toEqual([])
     })
 
     it('completes the values a command takes', () => {
