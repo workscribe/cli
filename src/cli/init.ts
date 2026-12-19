@@ -44,7 +44,7 @@ import { findPowerShellTargets } from '../capture/powershell-profile'
 import { installPowerShell, printHookIntro } from './init-powershell'
 import { AI_HOOK_INTEGRATIONS } from '../capture/hooks'
 import type { AIHookIntegration } from '../capture/hooks/types'
-import { getPublicCommands } from './completions'
+import { getCompletionTree, getPublicCommands, powerShellCompletion } from './completions'
 import { detectAgents } from '../skills/detect'
 import { readInstallState } from '../skills/installer'
 import { resolvePackagedSkillDir } from '../skills/package-path'
@@ -138,7 +138,7 @@ async function offerChronicleCleanup(shell: Shell): Promise<void> {
 }
 
 // ── Step 3: Shell hook + completions ──────────────────────────────────────
-async function runPowerShellStep(edition: string | null): Promise<Shell[]> {
+async function runPowerShellStep(edition: string | null, program: Command): Promise<Shell[]> {
   return installPowerShell(edition, {
     find: (only) => findPowerShellTargets({ only }),
     confirmUpdate: async (target) =>
@@ -160,6 +160,7 @@ async function runPowerShellStep(edition: string | null): Promise<Shell[]> {
       pauseFlag: PAUSE_FLAG_PATH,
       alertsFile: ALERTS_PENDING_PATH,
       stateDirectory: path.dirname(CAPTURE_FILTERS_PATH),
+      completions: powerShellCompletion(getCompletionTree(program)),
     },
   })
 }
@@ -169,7 +170,7 @@ async function runShellHookStep(program: Command, requested: string | null): Pro
 
   const choice = chooseShell({ platform: process.platform, env: process.env, requested })
   if (choice.error) fail(choice.error)
-  if (choice.powerShell) return runPowerShellStep(choice.edition)
+  if (choice.powerShell) return runPowerShellStep(choice.edition, program)
 
   const shell = requested ? choice.posix : detectShell()
   if (!shell) {

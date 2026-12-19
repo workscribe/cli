@@ -36,6 +36,7 @@ function depsFor(targets: PowerShellTarget[], overrides: Partial<PowerShellStepD
       pauseFlag: path.join(root, 'state', 'paused'),
       alertsFile: path.join(root, 'alerts.pending'),
       stateDirectory: path.join(root, 'state'),
+      completions: "Register-ArgumentCompleter -Native -CommandName 'workscribe' -ScriptBlock { }",
     },
     ...overrides,
   }
@@ -73,6 +74,13 @@ describe('installPowerShell', () => {
     expect(messages('success')).toHaveLength(2)
     const bytes = fs.readFileSync(powerShellHookFileIn(path.join(root, 'data')))
     expect([...bytes.subarray(0, 3)]).toEqual([0xef, 0xbb, 0xbf])
+  })
+
+  it('puts tab completion in the hook file and says so (WOR-239)', async () => {
+    await installPowerShell(null, depsFor([editionAt('pwsh')]))
+
+    expect(hookFileText()).toContain("Register-ArgumentCompleter -Native -CommandName 'workscribe'")
+    expect(messages('info')).toContain('Tab completion for workscribe is part of the hook')
   })
 
   it('pins the hook to the Node and script it runs from, and to the spool folder', async () => {

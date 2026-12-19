@@ -128,5 +128,6 @@ export async function installPowerShell(edition: string | null, deps: PowerShell
       await installIntoProfile({ target, hookFile, confirmUpdate: deps.confirmUpdate, files: deps.files })
     )
   }
+  if (deps.settings.completions) log.info('Tab completion for workscribe is part of the hook')
   return found.targets
 }

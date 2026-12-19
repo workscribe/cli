@@ -2,6 +2,8 @@
 // `shell/spool-crypto.ps1` placed inside, so the one file is all a profile sources. Pure, so the file a user gets can be
 // checked on any machine.
 
+import { powerShellLiteral } from '../utils/powershell-literal'
+
 /** Where each setting goes in the template. */
 const SETTING_TOKENS = {
   node: '__WORKSCRIBE_NODE__',
@@ -14,14 +16,12 @@ const SETTING_TOKENS = {
 } as const
 const INGEST_SECONDS_TOKEN = '__WORKSCRIBE_INGEST_SECONDS__'
 const CRYPTO_TOKEN = '# __WORKSCRIBE_CRYPTO__'
+const COMPLETIONS_TOKEN = '# __WORKSCRIBE_COMPLETIONS__'
 const ANY_TOKEN = /__WORKSCRIBE_[A-Z_]+__/
 
 /** How often a shell may start a background import. */
 export const DEFAULT_INGEST_SECONDS = 60
 const MIN_INGEST_SECONDS = 5
-
-// PowerShell reads these typographic quotes as quote characters too, so inside a single-quoted string each is doubled
-const POWERSHELL_QUOTES = /['‘’‚‛]/g
 
 export interface PowerShellHookSettings {
   /** The Node the hook starts for the background import; null when the install can't be pinned, and nothing starts */
@@ -35,12 +35,8 @@ export interface PowerShellHookSettings {
   /** Where the hook leaves its note when it turns itself off (`hook-disabled.json`) */
   stateDirectory: string
   ingestSeconds?: number
-}
-
-/** `text` as the inside of a single-quoted PowerShell string. A line break would end the file's meaning, so it is refused. */
-export function powerShellLiteral(text: string): string {
-  if (/[\r\n\0]/.test(text)) throw new Error('A PowerShell hook setting can not hold a line break')
-  return text.replace(POWERSHELL_QUOTES, (quote) => quote + quote)
+  /** The tab-completion script (`powerShellCompletion`), code placed as it is; none registers none */
+  completions?: string
 }
 
 /** The hook file to write: the template with `settings` and the encrypt function filled in. */
@@ -62,7 +58,9 @@ export function composePowerShellHook(template: string, crypto: string, settings
     composed = composed.replaceAll(SETTING_TOKENS[name], () => powerShellLiteral(values[name]))
   }
   composed = composed.replaceAll(INGEST_SECONDS_TOKEN, String(ingestSeconds))
-  const leftover = ANY_TOKEN.exec(composed)
+  // The completions token is the template's own, so it isn't a leftover; it is filled last, below
+  const leftover = ANY_TOKEN.exec(composed.replace(COMPLETIONS_TOKEN, ''))
   if (leftover) throw new Error(`The PowerShell hook template still holds ${leftover[0]}`)
-  return composed
+  // Code, not a setting, so not quoted; put in after the check, which is about the template's own tokens
+  return composed.replace(COMPLETIONS_TOKEN, () => (settings.completions ?? '').trimEnd())
 }
