@@ -86,28 +86,6 @@ foreach ($line in $lines) {
   return { output, stderr: child.stderr ?? '' }
 }
 
-/**
- * What the completer gives for a line when the shell passes it an empty word, as Windows PowerShell 5.1 does for a bare
- * double dash. It is called directly, with its registration caught, since TabExpansion2 decides the word itself.
- */
-function offeredForEmptyWord(executable: string, line: string): string[] {
-  const script = `
-function Register-ArgumentCompleter { param([switch]$Native, $CommandName, $ScriptBlock) $global:Completer = $ScriptBlock }
-. '${hookFile.replaceAll("'", "''")}'
-$line = '${line.replaceAll("'", "''")}'
-$ast = [System.Management.Automation.Language.Parser]::ParseInput($line, [ref]$null, [ref]$null).EndBlock.Statements[0].PipelineElements[0]
-$results = & $global:Completer '' $ast $line.Length
-Write-Output (@($results | ForEach-Object { $_.CompletionText }) -join ' ')`
-  const file = path.join(root, `empty-${Math.random().toString(36).slice(2)}.ps1`)
-  fs.writeFileSync(file, BYTE_ORDER_MARK + script)
-  const child = spawnSync(executable, ['-NoLogo', '-NoProfile', '-NonInteractive', '-File', file], {
-    encoding: 'utf-8',
-    cwd: root,
-  })
-  const printed = (child.stdout ?? '').trim()
-  return printed === '' ? [] : printed.split(' ')
-}
-
 describe.skipIf(EDITIONS.length === 0)('tab completion in a real PowerShell', () => {
   describe.each(EDITIONS)('in %s', (_name, executable) => {
     const LINES = [
@@ -115,6 +93,8 @@ describe.skipIf(EDITIONS.length === 0)('tab completion in a real PowerShell', ()
       'workscribe STA',
       'workscribe config ',
       'workscribe summary --',
+      'workscribe summary --format ',
+      'workscribe summary --da',
       'workscribe completions p',
       'workscribe sessions summary ',
       'workscribe zzz',
@@ -122,9 +102,10 @@ describe.skipIf(EDITIONS.length === 0)('tab completion in a real PowerShell', ()
       'workscribe summary --zz',
     ]
     let result: OfferedResult
+    // One start of the shell for all the lines; a loaded CI runner takes its time
     beforeAll(() => {
       result = offered(executable, LINES)
-    })
+    }, 60_000)
 
     it('completes a command by its prefix, whatever the case', () => {
       expect(result.output['workscribe sta']).toEqual(['status'])
@@ -143,15 +124,20 @@ describe.skipIf(EDITIONS.length === 0)('tab completion in a real PowerShell', ()
       expect(result.output['workscribe sessions summary ']).toContain('set')
     })
 
-    it('completes the options of the command typed so far', () => {
-      expect(result.output['workscribe summary --']).toEqual(expect.arrayContaining(['--date', '--format']))
-    })
+    // Windows PowerShell 5.1 gives a bare double dash to no completer at all (its own file completion takes it), so
+    // the options are asked for from the first letter there
+    it.runIf(executable === 'pwsh')(
+      'completes the options of the command typed so far, from a bare double dash',
+      () => {
+        expect(result.output['workscribe summary --']).toEqual(expect.arrayContaining(['--date', '--format']))
+      }
+    )
 
-    it('completes the options after a bare double dash even when the shell passes an empty word', () => {
-      expect(offeredForEmptyWord(executable, 'workscribe summary --')).toEqual(
-        expect.arrayContaining(['--date', '--format'])
+    it('completes the value of an option after a space, and the option itself while it is being typed', () => {
+      expect(result.output['workscribe summary --format ']).toEqual(
+        expect.arrayContaining(['json', 'markdown', 'text'])
       )
-      expect(offeredForEmptyWord(executable, 'workscribe summary ')).toEqual([])
+      expect(result.output['workscribe summary --da']).toEqual(['--date'])
     })
 
     it('completes the values a command takes', () => {

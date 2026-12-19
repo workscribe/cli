@@ -169,13 +169,6 @@ Register-ArgumentCompleter -Native -CommandName 'workscribe' -ScriptBlock {
   param($wordToComplete, $commandAst, $cursorPosition)
   try {
     $word = [string]$wordToComplete
-    # Windows PowerShell 5.1 hands over an empty word for a bare double dash, so the word is read from the line as typed
-    if ($word -eq '') {
-      $line = $commandAst.Extent.Text
-      $length = [Math]::Max(0, [Math]::Min($line.Length, $cursorPosition - $commandAst.Extent.StartOffset))
-      $lastWord = ($line.Substring(0, $length) -split '\\s+')[-1]
-      if ($lastWord -like '-*') { $word = $lastWord }
-    }
     $tree = $global:WorkscribeCompletionTree
     $path = ''
     $previous = ''
