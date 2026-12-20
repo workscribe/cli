@@ -1,8 +1,14 @@
 import { describe, it, expect } from 'vitest'
 import { MAX_HEADER_NAME_WORD_LENGTH, redact } from '../../src/capture/redact'
 
-// Well above what these take, about 2 s at worst, so a loaded machine doesn't fail them
+// For the whitespace guards (WOR-205), which take milliseconds; the bug they catch took about 15 s
 const MAX_REDACT_MS = 5000
+
+// For the 200,000-character lines. This bounds runaway growth, it is not a speed target: the slowest
+// linear case takes about 1.3 s on a laptop and up to about 5 s on a shared CI runner, while a quadratic
+// one at this length takes minutes. The tests pass it as their own timeout too, since vitest ends any
+// test at 5 s by default, before the assertion is reached
+const MAX_LONG_LINE_REDACT_MS = 15_000
 
 describe('redact', () => {
   describe('AWS keys', () => {
@@ -809,21 +815,29 @@ describe('redact', () => {
       ['key with a long prefix', `echo ${'a'.repeat(32)}_password: `],
       ['key with dotted prefixes', 'echo a.b.c.d.e.f.password: '],
       ['written-out newlines', 'echo -e "a\\ntoken: x\\n'],
-    ])('%s', (_shape, unit) => {
-      const longLine = unit.repeat(Math.ceil(LONG_LINE_LENGTH / unit.length))
-      const startedAt = performance.now()
-      redact(longLine)
-      expect(performance.now() - startedAt).toBeLessThan(MAX_REDACT_MS)
-    })
+    ])(
+      '%s',
+      (_shape, unit) => {
+        const longLine = unit.repeat(Math.ceil(LONG_LINE_LENGTH / unit.length))
+        const startedAt = performance.now()
+        redact(longLine)
+        expect(performance.now() - startedAt).toBeLessThan(MAX_LONG_LINE_REDACT_MS)
+      },
+      MAX_LONG_LINE_REDACT_MS
+    )
   })
 
   describe('stays fast with a long quoted string before many flags', () => {
-    it('stays under the limit', () => {
-      const longLine = `"${'x'.repeat(100_000)}"${' -p x'.repeat(20_000)}`
-      const startedAt = performance.now()
-      redact(longLine)
-      expect(performance.now() - startedAt).toBeLessThan(MAX_REDACT_MS)
-    })
+    it(
+      'stays under the limit',
+      () => {
+        const longLine = `"${'x'.repeat(100_000)}"${' -p x'.repeat(20_000)}`
+        const startedAt = performance.now()
+        redact(longLine)
+        expect(performance.now() - startedAt).toBeLessThan(MAX_LONG_LINE_REDACT_MS)
+      },
+      MAX_LONG_LINE_REDACT_MS
+    )
   })
 
   describe('stays fast on a long run of whitespace (WOR-205)', () => {
