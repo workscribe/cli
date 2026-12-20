@@ -222,7 +222,9 @@ function importLine(
     result.invalid++
   } else if (now() - Date.parse(record.endedAt) > SPOOL_RECORD_MAX_AGE_MS) {
     return 'expired'
-  } else if (isAlreadyStored?.(record)) {
+  } else if (line.position === 0 && isAlreadyStored?.(record)) {
+    // Only the first line a run reads from a file can be a replay (a crash after storing a record, before its cursor
+    // moved). Asking of every line would drop a different command that ended in the same instant in the same folder.
     result.duplicate++
   } else {
     try {
@@ -247,7 +249,7 @@ interface QueueResult {
 /**
  * Imports the queue in order until it is done, out of time, kept waiting or no longer the importer. The cursor moves
  * after a record is stored, and only while this run holds the lease: a crash in between replays that one record, which
- * the journal already holds (`isAlreadyStored`), and a lock or a pause leaves the cursor where it was, so nothing is
+ * the journal already holds (`isAlreadyStored`, asked of a file's first line only), and a lock or a pause leaves the cursor where it was, so nothing is
  * lost. At least one line is imported however long the claiming and reading took, or a slow start could starve a backlog.
  */
 function importQueue(queue: PendingLine[], context: ImportContext): QueueResult {

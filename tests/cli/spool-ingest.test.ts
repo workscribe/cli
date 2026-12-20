@@ -90,6 +90,19 @@ describe('runSpoolIngest', () => {
 
       expect(vi.mocked(captureCommand).mock.calls.at(-1)?.[0].cwd).toBe('/tmp/build')
     })
+
+    it('never asks git about a folder it could not place, and still asks about a drive folder', () => {
+      runSpoolIngest({ budgetMs: 300 })
+      const { capture } = optionsOfRun()
+
+      capture(record({ shell: 'bash', cwd: '/tmp/build' }))
+      const { repoContext } = vi.mocked(captureCommand).mock.calls.at(-1)![0]
+      expect(repoContext!('/tmp/build')).toMatchObject({ project: null, repoName: null })
+      expect(getRepoContext).not.toHaveBeenCalled()
+
+      repoContext!('C:\\Users\\dev')
+      expect(getRepoContext).toHaveBeenCalledWith('C:\\Users\\dev', expect.anything())
+    })
   })
 
   it('does nothing for an empty folder, without reading the configuration', () => {

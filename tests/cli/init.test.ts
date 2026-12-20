@@ -81,6 +81,7 @@ vi.mock('../../src/config/registry', () => ({
   ]),
 }))
 
+vi.mock('../../src/capture/capture-filters', () => ({ syncCaptureFilters: vi.fn() }))
 vi.mock('prompts', () => ({ default: vi.fn() }))
 
 // fs is mocked above, so the skill modules must be too — by default no coding agents are detected
@@ -117,6 +118,7 @@ const mockFs = fs as unknown as Record<string, ReturnType<typeof vi.fn>>
 const mockPrompts = prompts as ReturnType<typeof vi.fn>
 const mockReadConfig = readConfig as ReturnType<typeof vi.fn>
 const mockIsHookInstalled = isHookInstalled as ReturnType<typeof vi.fn>
+import { syncCaptureFilters } from '../../src/capture/capture-filters'
 const mockInstallHook = installHook as ReturnType<typeof vi.fn>
 const mockIsCompletionsInstalled = isCompletionsInstalled as ReturnType<typeof vi.fn>
 const mockLog = log as Record<string, ReturnType<typeof vi.fn>>
@@ -373,6 +375,14 @@ describe('workscribe init — Git Bash on Windows (WOR-240)', () => {
     expect(installed).toContain("_workscribe_pause_flag='/c/Users/dev/AppData/Local/Workscribe/paused'")
     expect(installed).toContain("_workscribe_script='/c/Users/dev/npm/workscribe/dist/index.js'")
     expect(installed).not.toMatch(/__WORKSCRIBE_/)
+  })
+
+  it('publishes the exclusions before the hook is installed, so a hook that spools never runs without them', async () => {
+    await makeProgram().parseAsync(['init', '--shell', 'bash'], { from: 'user' })
+
+    const [firstSync] = vi.mocked(syncCaptureFilters).mock.invocationCallOrder
+    const [installation] = mockInstallHook.mock.invocationCallOrder
+    expect(firstSync).toBeLessThan(installation)
   })
 
   it('writes an unpinned hook when the install cannot be pinned, which spools and never starts an import', async () => {

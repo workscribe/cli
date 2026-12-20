@@ -26,7 +26,10 @@ const HAS_BASH =
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'workscribe-gitbash-overhead-'))
 afterAll(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }))
 
-describe.skipIf(!HAS_BASH)('the Git Bash hook overhead', () => {
+// The loop below times itself with EPOCHREALTIME, which a bash older than 5 doesn't have (the hook itself works there)
+const HAS_CLOCK = spawnSync('bash', ['-c', '[[ -n $EPOCHREALTIME ]]']).status === 0
+
+describe.skipIf(!HAS_BASH || !HAS_CLOCK)('the Git Bash hook overhead', () => {
   it(`adds at most ${GOAL_MS} ms at p95 to a prompt that records a command`, () => {
     const repo = path.join(root, 'repo')
     fs.mkdirSync(path.join(repo, '.git'), { recursive: true })

@@ -400,6 +400,23 @@ describe('ingestSpool', () => {
       expect(spool.names()).toEqual([])
     })
 
+    it('stores a different command that ended at the same time in the same folder, when it is not the first line', () => {
+      const spool = new MemorySpool()
+      spool.add(
+        '20261205-a.jsonl',
+        line({ cmd: 'first', endedAt: at(1) }) +
+          line({ cmd: 'second', endedAt: at(2) }) +
+          line({ cmd: 'third', endedAt: at(2) })
+      )
+
+      const { result, imported } = run(spool, metaDatabase(), {
+        isAlreadyStored: (spooled) => spooled.endedAt === at(2),
+      })
+
+      expect(imported.map((spooled) => spooled.cmd)).toEqual(['first', 'second', 'third'])
+      expect(result.duplicate).toBe(0)
+    })
+
     it('leaves the files, and the cursor, while capture is paused, and imports them after', () => {
       const spool = new MemorySpool()
       spool.add('20261205-a.jsonl', line({ cmd: 'before the pause' }))

@@ -1,7 +1,7 @@
 # Workscribe — developer work journal
 # Do not edit this block manually. Managed by `workscribe init`.
 # workscribe:hook:start
-# workscribe:hook-version 1
+# workscribe:hook-version 4
 # The Git Bash capture hook (RFC §5). For each command it appends one line of JSON to this shell's spool file, with bash
 # builtins only: starting a process from Git Bash is slow, so nothing is started per prompt. `workscribe _ingest`
 # turns the lines into events later, at most once per interval and in the background. The lines are NOT encrypted:
@@ -241,7 +241,9 @@ _workscribe_record() {
     _workscribe_escape "${typed:0:_workscribe_short_command}"
     line=$head$_workscribe_escaped$tail
   fi
-  _workscribe_append "$line" && _workscribe_maybe_ingest "$ended"
+  # Asked after a record that didn't fit too: a full file is how a backlog shows, and only an import empties it
+  _workscribe_append "$line"
+  _workscribe_maybe_ingest "$ended"
   return 0
 }
 

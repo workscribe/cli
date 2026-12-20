@@ -29,12 +29,22 @@ interface Sandbox {
   callsFile: string
 }
 
+/** A folder as Git Bash spells it (`C:\\Users\\dev` is `/c/Users/dev`); anywhere else, as it is. */
+function seenByBash(directory: string): string {
+  if (process.platform !== 'win32') return directory
+  const converted = spawnSync('bash', ['-c', 'cygpath -u "$1"', 'bash', directory], { encoding: 'utf-8' })
+  return converted.stdout.trim()
+}
+
 function git(directory: string, ...gitArguments: string[]): string {
   return execFileSync('git', ['-C', directory, ...gitArguments], { encoding: 'utf-8' }).trim()
 }
 
 function makeSandbox(settings: { pinned: boolean } = { pinned: false }): Sandbox {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'workscribe-gitbash-')))
+  // On Windows the sandbox is under the home folder: Git Bash mounts the temp folder as /tmp, a path the hook can neither
+  // place on a drive nor match against an excluded folder
+  const base = process.platform === 'win32' ? os.homedir() : os.tmpdir()
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(base, 'workscribe-gitbash-')))
   const repo = path.join(root, 'repo')
   const home = path.join(root, 'home')
   const spool = path.join(root, 'spool')
@@ -160,7 +170,7 @@ describe.skipIf(!HAS_BASH)('the Git Bash hook', () => {
       v: 1,
       shell: 'bash',
       cmd: 'true vercel-check',
-      cwd: sandbox.repo,
+      cwd: seenByBash(sandbox.repo),
       ok: true,
       exit: 0,
       branch: 'main',
@@ -192,7 +202,8 @@ describe.skipIf(!HAS_BASH)('the Git Bash hook', () => {
     const own = sandboxOf()
     const [record] = run(
       own,
-      '_workscribe_precmd; trap - DEBUG; _workscribe_last_cmd="make"; _workscribe_precmd'
+      // The trap stamps a start on `trap - DEBUG` itself, so the start is cleared as a shell that never timed it
+      '_workscribe_precmd; trap - DEBUG; _workscribe_last_cmd="make"; _workscribe_cmd_start=""; _workscribe_precmd'
     ).records
 
     expect(record.startedAt).toBe(record.endedAt)
@@ -205,6 +216,15 @@ describe.skipIf(!HAS_BASH)('the Git Bash hook', () => {
 
     expect(first.records.map((record) => record.id.split(':')[1])).toEqual(['1', '2'])
     expect(new Set([...first.records, ...second.records].map((record) => record.id.split(':')[0])).size).toBe(2)
+  })
+
+  it('writes whole seconds when the shell has no EPOCHREALTIME, as a bash older than 5 does', () => {
+    const own = sandboxOf()
+
+    const [record] = run(own, `unset EPOCHREALTIME; ${session('true')}`).records
+
+    expect(record.endedAt).toMatch(/\.000Z$/)
+    expect(Math.abs(Date.now() - Date.parse(record.endedAt))).toBeLessThan(60_000)
   })
 
   describe('writing the command as JSON', () => {
@@ -257,7 +277,7 @@ describe.skipIf(!HAS_BASH)('the Git Bash hook', () => {
       const result = run(own, session('true'), { directory })
 
       expect(result.records).toHaveLength(1)
-      expect(result.records[0].cwd).toBe(directory)
+      expect(result.records[0].cwd).toBe(seenByBash(directory))
     })
   })
 
@@ -484,6 +504,16 @@ describe.skipIf(!HAS_BASH)('the Git Bash hook', () => {
       expect(result.records).toHaveLength(1)
     })
 
+    it('asks for an import after a command that did not fit a full file, which only an import empties', async () => {
+      const own = sandboxOf({ pinned: true })
+
+      const result = run(own, `_workscribe_file_cap=10; ${session('true')}`)
+
+      await waitFor(() => (calls(own).length > 0 ? true : null))
+      expect(result.records).toHaveLength(0)
+      expect(calls(own)).toHaveLength(1)
+    })
+
     it('starts nothing for a command that was not written', async () => {
       const own = sandboxOf({ pinned: true })
       fs.writeFileSync(own.pauseFlag, '')
@@ -564,7 +594,7 @@ describe('the template', () => {
 
   it('is one hook block, with its version, that holds no secret or machine path of its own', () => {
     expect(TEMPLATE).toMatch(/^# workscribe:hook:start$/m)
-    expect(TEMPLATE).toMatch(/^# workscribe:hook-version 1$/m)
+    expect(TEMPLATE).toMatch(/^# workscribe:hook-version 4$/m)
     expect(TEMPLATE.trimEnd().endsWith('# workscribe:hook:end')).toBe(true)
     expect(code.join('\n')).not.toMatch(/C:\\|\/Users\//)
   })

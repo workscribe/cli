@@ -6,6 +6,7 @@ import { bashLiteral, composeGitBashHook, type GitBashHookSettings } from '../..
 import {
   SHELL_HOOK_VERSIONS,
   hookVersionOf,
+  injectBinaryPath,
   pinnedPathsOfGitBashHook,
   shellHookHealth,
 } from '../../src/capture/shell-hook'
@@ -129,11 +130,30 @@ describe('shellHookHealth for Git Bash', () => {
     fs.rmSync(folder, { recursive: true, force: true })
   })
 
-  it('names the pinned files that are gone, as the Windows paths they are', () => {
-    const health = shellHookHealth(rcFileWith(composeGitBashHook(TEMPLATE, settings)))
+  // Files no machine has, so the check finds them gone wherever the tests run (a runner has a real Program Files\\nodejs)
+  const gone = {
+    node: 'C:\\workscribe-test-gone\\node.exe',
+    script: 'C:\\workscribe-test-gone\\index.js',
+  }
 
-    expect(health.missingPaths).toEqual([settings.node, settings.script])
+  it('names the pinned files that are gone, as the Windows paths they are', () => {
+    const health = shellHookHealth(rcFileWith(composeGitBashHook(TEMPLATE, { ...settings, ...gone })))
+
+    expect(health.missingPaths).toEqual([gone.node, gone.script])
     expect(health.isOutdated).toBe(false)
+  })
+
+  it('tells the old hook.bash block of an earlier release, and its missing pins, though its version is higher', () => {
+    const legacy = injectBinaryPath(
+      fs.readFileSync(path.join(__dirname, '..', '..', 'shell', 'hook.bash'), 'utf-8'),
+      gone.script,
+      gone.node
+    )
+
+    const health = shellHookHealth(rcFileWith(legacy))
+
+    expect(health.isOutdated).toBe(true)
+    expect(health.missingPaths).toEqual([gone.node, gone.script])
   })
 
   it('says nothing is missing for a hook that is not pinned', () => {

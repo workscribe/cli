@@ -239,7 +239,7 @@ async function installPosixHook(shell: Shell, program: Command): Promise<boolean
 
   if (isGitBash(shell.name)) {
     log.info(
-      'Git Bash writes each command to a file in the spool folder, unencrypted, until it is imported (at most 24 hours)'
+      'Git Bash writes each command to a file in the spool folder, unencrypted, until it is imported (deleted unread after 24 hours)'
     )
   }
 
@@ -462,6 +462,9 @@ export function registerInit(program: Command): void {
 
       runDataDirectoriesStep()
       const config = await initDatabaseAndConfig()
+      // A spooling hook reads this file from its first prompt, so it is there before the hook is: a setup stopped half way
+      // never leaves a hook that writes a folder the user excluded
+      syncCaptureFilters(readConfig().capture.excludePaths)
       const shells = await runShellHookStep(program, options.shell ?? null)
       await runAIToolsStep()
       await runAgentSkillStep()

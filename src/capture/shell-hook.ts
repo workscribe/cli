@@ -250,9 +250,20 @@ export function pinnedPathsOfGitBashHook(block: string): { nodePath: string; bin
   return { nodePath: unquote(node[1]), binaryPath: unquote(script[1]) }
 }
 
-/** The Node and script this shell's hook is pinned to, read by the form its template writes them in. */
+// What only the Git Bash template has: the settings `init` writes in. A block without it is `hook.bash`'s, which an
+// earlier release installed in Git Bash on Windows and which starts Workscribe at every prompt.
+const GIT_BASH_SETTINGS_LINE = /^_workscribe_spool_dir='/m
+
+/** The Node and script this shell's hook is pinned to, read by the form the block is written in. */
 function pinnedPathsOf(shell: ShellTarget, block: string): { nodePath: string; binaryPath: string } | null {
-  return isGitBash(shell.name) ? pinnedPathsOfGitBashHook(block) : pinnedPathsOfHook(block)
+  return isGitBash(shell.name) && GIT_BASH_SETTINGS_LINE.test(block)
+    ? pinnedPathsOfGitBashHook(block)
+    : pinnedPathsOfHook(block)
+}
+
+/** Whether Git Bash's block is the old `hook.bash` one, whatever version it declares. */
+function isLegacyGitBashBlock(shell: ShellTarget, block: string): boolean {
+  return isGitBash(shell.name) && !GIT_BASH_SETTINGS_LINE.test(block)
 }
 
 /** What `status` warns about for the user's shell: an old hook, a leftover Chronicle one, or a pinned file that's gone. */
@@ -261,7 +272,9 @@ export function shellHookHealth(shell: ShellTarget): ShellHookHealth {
   const currentVersion = hookVersionOf(shell.name)
   const pinned = installed === null ? null : pinnedPathsOf(shell, installed)
   return {
-    isOutdated: installed !== null && installedHookVersion(installed) < currentVersion,
+    isOutdated:
+      installed !== null &&
+      (installedHookVersion(installed) < currentVersion || isLegacyGitBashBlock(shell, installed)),
     hasChronicleHook: hasChronicleHook(shell.rcFile),
     missingPaths: pinned === null ? [] : [pinned.nodePath, pinned.binaryPath].filter((file) => !isExecutable(file)),
   }

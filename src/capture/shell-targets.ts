@@ -16,8 +16,11 @@ export interface PowerShellTarget extends ShellTarget {
 /** The version of the PowerShell hook, in the profile block and in the hook file (bump both templates with it) */
 export const POWERSHELL_HOOK_VERSION = 2
 
-/** The version of the Git Bash hook (`shell/hook.gitbash`), counted on its own: `hook.bash` is a different template */
-export const GIT_BASH_HOOK_VERSION = 1
+/**
+ * The version of the Git Bash hook (`shell/hook.gitbash`). It starts above `hook.bash`'s (3), which Git Bash users on
+ * Windows had before this template existed, so an old block is always older than the one `init` installs.
+ */
+export const GIT_BASH_HOOK_VERSION = 4
 
 /** Whether a bash on this platform is Git Bash, which spools instead of starting Workscribe (WSL is a Linux install). */
 export function isGitBash(shellName: string, platform: NodeJS.Platform = process.platform): boolean {
