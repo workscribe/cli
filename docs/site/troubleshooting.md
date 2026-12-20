@@ -86,6 +86,16 @@ Run `workscribe status`: it names what it finds. The usual causes:
 - **Your profile shows odd characters after editing it by hand.** Windows PowerShell 5.1 saves profiles as UTF-16 when you use `>` or `Out-File`; Workscribe reads and writes the file in whatever it already is, and adds a byte order mark to a UTF-8 file that has none only when the path to the hook has a non-ASCII character in it (Windows PowerShell 5.1 would otherwise read it as the ANSI code page).
 - **The commands are captured but late.** A command is imported within a minute of running, by a background process, and by any command that reads (`summary`, `status`, `context`). If `status` says the hook has no Node pinned, only the second happens: run `workscribe init` from a normal install to pin it.
 
+## Commands aren't captured in Git Bash (Windows)
+
+Run `workscribe status`: it names what it finds. The usual causes:
+
+- **The hook is older than the shell needs.** The Git Bash hook uses bash 4.2 features (Git for Windows ships 5.2). In an older bash it loads and does nothing, silently. Run `bash --version`.
+- **`status` says a file the hook starts is missing.** Node or Workscribe moved (a Node version switch, an uninstall). Run `workscribe init` again.
+- **The commands are captured but late.** Git Bash writes each command to a file and a background process imports it, at most once a minute; any command that reads (`summary`, `status`, `context`) imports first. If `status` reports lost records, a spool file was full (5 MB) or nothing imported it within 24 hours.
+- **A command ran in `/tmp`, `/usr`, `/home` or another folder outside a drive (`/cygdrive/c/…` in Cygwin or MSYS2 counts too).** It is captured with no project, and `workscribe exclude` does not apply to it, so the command is spooled and stored: Git Bash can't turn those paths into Windows ones without starting a process. Work in a folder on a drive, such as `/c/Users/you/project`. Folder names are also compared in the shell's locale, so a folder with capital letters outside ASCII may not match its exclusion in a C locale.
+- **Only the last command of a line is captured.** `cd app && npm test` is recorded as `npm test`, as in zsh and bash on macOS and Linux.
+
 ## Tab completion isn't working
 
 Completions are a script file that `workscribe init` writes, so upgrading the npm package doesn't update it on its own. If completions stop working or are missing commands after an upgrade, re-run `init`: it rewrites the script every time and never duplicates lines in your rc file.

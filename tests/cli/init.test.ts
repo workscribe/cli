@@ -31,6 +31,9 @@ vi.mock('../../src/utils/paths', () => ({
   UPDATE_CHECK_PATH: '/home/user/.workscribe/update-check.json',
   REQUIRED_DIRS: ['/home/user/.workscribe', '/home/user/.config/workscribe'],
   STORE_DIRS: ['/home/user/.workscribe', '/home/user/.config/workscribe'],
+  SPOOL_DIR: 'C:\\Users\\dev\\AppData\\Local\\Workscribe\\spool',
+  CAPTURE_FILTERS_PATH: 'C:\\Users\\dev\\AppData\\Local\\Workscribe\\capture-filters.json',
+  PAUSE_FLAG_PATH: 'C:\\Users\\dev\\AppData\\Local\\Workscribe\\paused',
 }))
 
 vi.mock('../../src/capture/shell-hook', async (importOriginal) => ({
@@ -98,6 +101,7 @@ import {
   isCompletionsOutdated,
   updateCompletions,
   writeCompletionScript,
+  resolveWorkscribeBinary,
 } from '../../src/capture/shell-hook'
 import { AI_HOOK_INTEGRATIONS } from '../../src/capture/hooks'
 import { log } from '../../src/utils/logger'
@@ -335,6 +339,68 @@ describe('workscribe init — hook explanation (AC-2)', () => {
     mockIsHookInstalled.mockReturnValue(false)
     await makeProgram().parseAsync(['init'], { from: 'user' })
     expect(mockInstallHook).toHaveBeenCalled()
+  })
+})
+
+describe('workscribe init — Git Bash on Windows (WOR-240)', () => {
+  const GIT_BASH_TEMPLATE = [
+    "_workscribe_node='__WORKSCRIBE_NODE__'",
+    "_workscribe_script='__WORKSCRIBE_SCRIPT__'",
+    "_workscribe_spool_dir='__WORKSCRIBE_SPOOL_DIR__'",
+    "_workscribe_filters_file='__WORKSCRIBE_FILTERS_FILE__'",
+    "_workscribe_pause_flag='__WORKSCRIBE_PAUSE_FLAG__'",
+    '_workscribe_ingest_seconds=__WORKSCRIBE_INGEST_SECONDS__',
+  ].join('\n')
+
+  beforeEach(() => {
+    Object.defineProperty(process, 'platform', { value: 'win32' })
+    mockIsHookInstalled.mockReturnValue(false)
+    mockFs.readFileSync.mockImplementation((file: string) =>
+      String(file).endsWith('hook.gitbash') ? GIT_BASH_TEMPLATE : '# hook content'
+    )
+    vi.mocked(resolveWorkscribeBinary).mockReturnValue('C:\\Users\\dev\\npm\\workscribe\\dist\\index.js')
+  })
+  afterEach(() => {
+    vi.mocked(resolveWorkscribeBinary).mockReturnValue(null)
+  })
+
+  it('installs the spooling hook with the spool, filters and pause paths in the form Git Bash reads', async () => {
+    await makeProgram().parseAsync(['init', '--shell', 'bash'], { from: 'user' })
+
+    const [, installed] = mockInstallHook.mock.calls[0]
+    expect(installed).toContain("_workscribe_spool_dir='/c/Users/dev/AppData/Local/Workscribe/spool'")
+    expect(installed).toContain("_workscribe_filters_file='/c/Users/dev/AppData/Local/Workscribe/capture-filters.json'")
+    expect(installed).toContain("_workscribe_pause_flag='/c/Users/dev/AppData/Local/Workscribe/paused'")
+    expect(installed).toContain("_workscribe_script='/c/Users/dev/npm/workscribe/dist/index.js'")
+    expect(installed).not.toMatch(/__WORKSCRIBE_/)
+  })
+
+  it('writes an unpinned hook when the install cannot be pinned, which spools and never starts an import', async () => {
+    vi.mocked(resolveWorkscribeBinary).mockReturnValue(null)
+
+    await makeProgram().parseAsync(['init', '--shell', 'bash'], { from: 'user' })
+
+    const [, installed] = mockInstallHook.mock.calls[0]
+    expect(installed).toContain("_workscribe_node=''")
+    expect(installed).toContain("_workscribe_script=''")
+  })
+
+  it('says the records are not encrypted while they wait', async () => {
+    await makeProgram().parseAsync(['init', '--shell', 'bash'], { from: 'user' })
+
+    expect(mockLog.info.mock.calls.flat().join('\n')).toMatch(/unencrypted.*24 hours/)
+  })
+
+  it('leaves every other shell, and bash anywhere but Windows, on its own template', async () => {
+    Object.defineProperty(process, 'platform', { value: 'linux' })
+    mockFs.readFileSync.mockImplementation((file: string) =>
+      String(file).endsWith('hook.bash') ? 'bash template' : '# hook content'
+    )
+
+    await makeProgram().parseAsync(['init', '--shell', 'bash'], { from: 'user' })
+
+    expect(mockInstallHook.mock.calls[0][1]).toBe('bash template')
+    expect(mockLog.info.mock.calls.flat().join('\n')).not.toMatch(/unencrypted/)
   })
 })
 

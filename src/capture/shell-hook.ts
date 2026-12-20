@@ -7,7 +7,14 @@ import { WORKSCRIBE_DIR } from '../utils/paths'
 import { ensurePrivateDirectory } from '../utils/private-directory'
 import { backUpFile } from '../utils/backup'
 import { isExecutable } from './hooks/hook-health'
-import { POWERSHELL_HOOK_VERSION, posixTargetOfShellVariable, type ShellTarget } from './shell-targets'
+import {
+  GIT_BASH_HOOK_VERSION,
+  POWERSHELL_HOOK_VERSION,
+  isGitBash,
+  posixTargetOfShellVariable,
+  type ShellTarget,
+} from './shell-targets'
+import { toWindowsPath } from './spool/msys-path'
 import {
   COMPLETIONS_MARKER,
   completionsBlock,
@@ -225,11 +232,34 @@ export function pinnedPathsOfHook(block: string): { nodePath: string; binaryPath
   return match ? { nodePath: match[1], binaryPath: match[2] } : null
 }
 
+/** The version of the hook `init` installs for a shell here: Git Bash's own template, else the shell's. */
+export function hookVersionOf(shellName: string, platform: NodeJS.Platform = process.platform): number {
+  return isGitBash(shellName, platform) ? GIT_BASH_HOOK_VERSION : (SHELL_HOOK_VERSIONS[shellName] ?? 1)
+}
+
+// What the Git Bash hook holds: `_workscribe_node='/c/Program Files/nodejs/node.exe'` and the script the same way
+const GIT_BASH_PINNED_NODE = /^_workscribe_node='(.+)'$/m
+const GIT_BASH_PINNED_SCRIPT = /^_workscribe_script='(.+)'$/m
+
+/** The Node and script the Git Bash hook starts, as Windows paths; null when it is unpinned (empty settings). */
+export function pinnedPathsOfGitBashHook(block: string): { nodePath: string; binaryPath: string } | null {
+  const node = GIT_BASH_PINNED_NODE.exec(block)
+  const script = GIT_BASH_PINNED_SCRIPT.exec(block)
+  if (!node || !script) return null
+  const unquote = (text: string) => toWindowsPath(text.replaceAll("'\\''", "'"), 'win32')
+  return { nodePath: unquote(node[1]), binaryPath: unquote(script[1]) }
+}
+
+/** The Node and script this shell's hook is pinned to, read by the form its template writes them in. */
+function pinnedPathsOf(shell: ShellTarget, block: string): { nodePath: string; binaryPath: string } | null {
+  return isGitBash(shell.name) ? pinnedPathsOfGitBashHook(block) : pinnedPathsOfHook(block)
+}
+
 /** What `status` warns about for the user's shell: an old hook, a leftover Chronicle one, or a pinned file that's gone. */
 export function shellHookHealth(shell: ShellTarget): ShellHookHealth {
   const installed = getInstalledHookBlock(shell.rcFile)
-  const currentVersion = SHELL_HOOK_VERSIONS[shell.name] ?? 1
-  const pinned = installed === null ? null : pinnedPathsOfHook(installed)
+  const currentVersion = hookVersionOf(shell.name)
+  const pinned = installed === null ? null : pinnedPathsOf(shell, installed)
   return {
     isOutdated: installed !== null && installedHookVersion(installed) < currentVersion,
     hasChronicleHook: hasChronicleHook(shell.rcFile),

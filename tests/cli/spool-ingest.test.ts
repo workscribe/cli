@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import fs from 'fs'
 import { Command } from 'commander'
 
@@ -62,6 +62,34 @@ describe('runSpoolIngest', () => {
     isAlreadyStored?.(record({ cwd: 'C:\\work', endedAt: '2026-12-05T09:14:09.870Z' }))
 
     expect(hasShellEventAt).toHaveBeenCalledWith('2026-12-05T09:14:09.870Z', 'C:\\work')
+  })
+
+  describe('a Git Bash folder on Windows', () => {
+    const platform = process.platform
+    beforeEach(() => {
+      Object.defineProperty(process, 'platform', { value: 'win32' })
+    })
+    afterEach(() => {
+      Object.defineProperty(process, 'platform', { value: platform })
+    })
+
+    it('is stored, and looked up, as the Windows folder it is', () => {
+      runSpoolIngest({ budgetMs: 300 })
+      const { capture, isAlreadyStored } = optionsOfRun()
+
+      capture(record({ shell: 'bash', cwd: '/c/Users/dev/my app' }))
+      isAlreadyStored?.(record({ shell: 'bash', cwd: '/c/Users/dev/my app', endedAt: '2026-12-05T09:14:09.870Z' }))
+
+      expect(vi.mocked(captureCommand).mock.calls.at(-1)?.[0].cwd).toBe('C:\\Users\\dev\\my app')
+      expect(hasShellEventAt).toHaveBeenCalledWith('2026-12-05T09:14:09.870Z', 'C:\\Users\\dev\\my app')
+    })
+
+    it('leaves a folder that is not a drive mount as it was written', () => {
+      runSpoolIngest({ budgetMs: 300 })
+      optionsOfRun().capture(record({ shell: 'bash', cwd: '/tmp/build' }))
+
+      expect(vi.mocked(captureCommand).mock.calls.at(-1)?.[0].cwd).toBe('/tmp/build')
+    })
   })
 
   it('does nothing for an empty folder, without reading the configuration', () => {
