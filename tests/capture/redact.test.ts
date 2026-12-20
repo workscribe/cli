@@ -1,8 +1,13 @@
 import { describe, it, expect } from 'vitest'
 import { MAX_HEADER_NAME_WORD_LENGTH, redact } from '../../src/capture/redact'
 
-// Well above what these take, about 2 s at worst, so a loaded machine doesn't fail them
+// For the whitespace guards (WOR-205), which take milliseconds; the bug they catch took about 15 s
 const MAX_REDACT_MS = 5000
+
+// For the 200,000-character lines. This bounds runaway growth, it is not a speed target: the slowest
+// linear case takes about 1.3 s on a laptop and up to about 5 s on a shared CI runner, while a quadratic
+// one at this length takes minutes
+const MAX_LONG_LINE_REDACT_MS = 15_000
 
 describe('redact', () => {
   describe('AWS keys', () => {
@@ -813,7 +818,7 @@ describe('redact', () => {
       const longLine = unit.repeat(Math.ceil(LONG_LINE_LENGTH / unit.length))
       const startedAt = performance.now()
       redact(longLine)
-      expect(performance.now() - startedAt).toBeLessThan(MAX_REDACT_MS)
+      expect(performance.now() - startedAt).toBeLessThan(MAX_LONG_LINE_REDACT_MS)
     })
   })
 
@@ -822,7 +827,7 @@ describe('redact', () => {
       const longLine = `"${'x'.repeat(100_000)}"${' -p x'.repeat(20_000)}`
       const startedAt = performance.now()
       redact(longLine)
-      expect(performance.now() - startedAt).toBeLessThan(MAX_REDACT_MS)
+      expect(performance.now() - startedAt).toBeLessThan(MAX_LONG_LINE_REDACT_MS)
     })
   })
 
