@@ -18,6 +18,9 @@ const REDACTED_COMMAND = 'run --password=[REDACTED]'
 const PRIVATE_FILE_MODE = 0o600
 // More than the 500 rows a batch holds, so the copy takes several
 const MANY_EVENTS = 1200
+// The copy is rewritten in batches and vacuumed on disk: about 0.4 s on a laptop, over 5 s (vitest's default
+// timeout) on a slow shared CI runner
+const MANY_EVENTS_TIMEOUT_MS = 30_000
 
 function liveDatabase(): DatabaseSync {
   const db = new DatabaseSync(':memory:')
@@ -151,30 +154,34 @@ describe('scrubBackups', () => {
     }
   })
 
-  it('scrubs a copy with more rows than one batch, and leaves no old text in its file', () => {
-    const directory = temporaryDirectory()
-    const file = path.join(directory, 'workscribe-3.5.0-2026-11-19T10-00-00-000Z.db')
-    writeBackup(file)
-    const db = new DatabaseSync(file)
-    const insertEvent = db.prepare(
-      `INSERT INTO events (captured_at, command, cwd, exit_code, repo_name, branch, category, metadata, source)
+  it(
+    'scrubs a copy with more rows than one batch, and leaves no old text in its file',
+    () => {
+      const directory = temporaryDirectory()
+      const file = path.join(directory, 'workscribe-3.5.0-2026-11-19T10-00-00-000Z.db')
+      writeBackup(file)
+      const db = new DatabaseSync(file)
+      const insertEvent = db.prepare(
+        `INSERT INTO events (captured_at, command, cwd, exit_code, repo_name, branch, category, metadata, source)
        VALUES ('2026-10-28T12:00:00.000Z', ?, '/code/cli', 0, 'cli', 'main', 'other', ?, 'zsh')`
-    )
-    for (let index = 0; index < MANY_EVENTS; index++) {
-      insertEvent.run(COMMAND_WITH_SECRET, JSON.stringify({ prompt: COMMAND_WITH_SECRET }))
-    }
-    db.close()
-    const live = liveDatabase()
-    markScrubJobDone(live)
+      )
+      for (let index = 0; index < MANY_EVENTS; index++) {
+        insertEvent.run(COMMAND_WITH_SECRET, JSON.stringify({ prompt: COMMAND_WITH_SECRET }))
+      }
+      db.close()
+      const live = liveDatabase()
+      markScrubJobDone(live)
 
-    scrub(live, directory)
+      scrub(live, directory)
 
-    const check = new DatabaseSync(file)
-    const remaining = check.prepare('SELECT COUNT(*) AS count FROM events WHERE command != ?').get(REDACTED_COMMAND)
-    check.close()
-    expect(remaining).toEqual({ count: 0 })
-    expect(holdsSecret(file)).toBe(false)
-  })
+      const check = new DatabaseSync(file)
+      const remaining = check.prepare('SELECT COUNT(*) AS count FROM events WHERE command != ?').get(REDACTED_COMMAND)
+      check.close()
+      expect(remaining).toEqual({ count: 0 })
+      expect(holdsSecret(file)).toBe(false)
+    },
+    MANY_EVENTS_TIMEOUT_MS
+  )
 
   it('leaves a copy with nothing to remove byte for byte', () => {
     const directory = temporaryDirectory()
