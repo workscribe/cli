@@ -114,6 +114,8 @@ It works from patterns, so an unusual form or an unlisted tool can get through. 
 
 **`workscribe summary`, `week` and `export` never send your activity anywhere.** Since 2.0 they use Workscribe's offline template engine, which runs entirely on your machine — there are no AI providers and no API keys.
 
+**The one exception is a webhook you choose.** `summary` and `week` accept `--slack` (the webhook in `integrations.slackWebhook`) and `--webhook <url>`, which post the finished summary text to that URL. Nothing is posted unless you pass one of them, and it goes only to the address you gave. `export` has no such option.
+
 Your activity leaves your machine only when **you ask your coding agent to summarize it with the Workscribe skill**. The agent then reads `workscribe sessions --json` (described below) and sends it to its own model provider, as it does with the rest of your conversation.
 
 **What that JSON contains:** event categories, structured fields, commit subjects, and for each session its repo path, the directory most commands ran in and the names of its project's languages, frameworks and tools and its kind of work.
@@ -149,7 +151,7 @@ If you need summaries that never leave your machine, don't use the skill — `wo
 
 ## Fully offline operation
 
-`workscribe summary`, `week` and `export` never make an external network request for your summary data. Workscribe's only other request is the once-a-day npm registry check for a newer version (it sends nothing about you or your activity, and fails quietly when you're offline). For fully offline operation, don't use the agent skill.
+`workscribe summary`, `week` and `export` never make an external network request for your summary data, unless you pass `--slack` or `--webhook <url>` to `summary` or `week`. Workscribe's only other request is the once-a-day npm registry check for a newer version (it sends nothing about you or your activity, and fails quietly when you're offline). For fully offline operation, don't use the agent skill.
 
 Ollama was supported in 1.x for offline AI-written summaries; it was removed in 2.0 along with the cloud providers. See [Migrating to 2.0](/migrating-to-2).
 
