@@ -4,6 +4,7 @@ import fs from 'fs'
 import { Command } from 'commander'
 import { captureCommand } from '../capture'
 import { getRepoContext, type RepoContext } from '../capture/git'
+import { toWindowsPath } from '../capture/spool/msys-path'
 import { dialectOfShell, durationOf, exitCodeOf, type SpoolRecord } from '../capture/spool/record'
 import { hasSpoolFiles, nodeSpoolFileSystem } from '../capture/spool/files'
 import { ingestSpool, type IngestResult } from '../capture/spool/ingest'
@@ -33,11 +34,24 @@ interface SpoolIngestOptions {
 /** When a record is stored as ending: a clock that ran ahead of this one is read as now, as nothing happened in the future. */
 const endedAtOf = (record: SpoolRecord): Date => new Date(Math.min(Date.parse(record.endedAt), Date.now()))
 
+/** The folder a record ran in, as Windows spells it: Git Bash writes `/c/Users/dev`, which is `C:\Users\dev` here. */
+export const cwdOfRecord = (record: SpoolRecord): string => toWindowsPath(record.cwd)
+
+/** What git says about a folder that isn't one: no repo, so no project. */
+const NO_REPO: RepoContext = { repoName: null, branch: null, root: null, remote: null, project: null }
+
+/**
+ * A Git Bash folder that is not a drive mount (`/tmp/build`), left as it was written. Windows git would read it as
+ * `C:\tmp\build`, which may be another folder or a repo of someone else's, so it is never asked.
+ */
+const isUnresolvedMsysPath = (directory: string): boolean =>
+  process.platform === 'win32' && directory.startsWith('/') && !directory.startsWith('//')
+
 /** Stores one record through the capture path, the repo of each folder asked of git once for the whole run. */
 function captureRecord(record: SpoolRecord, repoContext: (directory: string) => RepoContext) {
   return captureCommand({
     command: record.cmd,
-    cwd: record.cwd,
+    cwd: cwdOfRecord(record),
     exitCode: exitCodeOf(record),
     durationMs: durationOf(record),
     capturedAt: endedAtOf(record),
@@ -63,6 +77,7 @@ export function runSpoolIngest({
   if (config.capture.spool === false) return null
   const contexts = new Map<string, RepoContext>()
   const repoContext = (directory: string): RepoContext => {
+    if (isUnresolvedMsysPath(directory)) return NO_REPO
     const known = contexts.get(directory)
     if (known) return known
     const asked = getRepoContext(directory, config)
@@ -77,7 +92,7 @@ export function runSpoolIngest({
     decryptTimeoutMs,
     getDatabase: getDb,
     capture: (record) => captureRecord(record, repoContext),
-    isAlreadyStored: (record) => hasShellEventAt(endedAtOf(record).toISOString(), record.cwd),
+    isAlreadyStored: (record) => hasShellEventAt(endedAtOf(record).toISOString(), cwdOfRecord(record)),
   })
 }
 

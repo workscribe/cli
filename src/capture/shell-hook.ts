@@ -7,7 +7,14 @@ import { WORKSCRIBE_DIR } from '../utils/paths'
 import { ensurePrivateDirectory } from '../utils/private-directory'
 import { backUpFile } from '../utils/backup'
 import { isExecutable } from './hooks/hook-health'
-import { POWERSHELL_HOOK_VERSION, posixTargetOfShellVariable, type ShellTarget } from './shell-targets'
+import {
+  GIT_BASH_HOOK_VERSION,
+  POWERSHELL_HOOK_VERSION,
+  isGitBash,
+  posixTargetOfShellVariable,
+  type ShellTarget,
+} from './shell-targets'
+import { toWindowsPath } from './spool/msys-path'
 import {
   COMPLETIONS_MARKER,
   completionsBlock,
@@ -225,13 +232,49 @@ export function pinnedPathsOfHook(block: string): { nodePath: string; binaryPath
   return match ? { nodePath: match[1], binaryPath: match[2] } : null
 }
 
+/** The version of the hook `init` installs for a shell here: Git Bash's own template, else the shell's. */
+export function hookVersionOf(shellName: string, platform: NodeJS.Platform = process.platform): number {
+  return isGitBash(shellName, platform) ? GIT_BASH_HOOK_VERSION : (SHELL_HOOK_VERSIONS[shellName] ?? 1)
+}
+
+// What the Git Bash hook holds: `_workscribe_node='/c/Program Files/nodejs/node.exe'` and the script the same way
+const GIT_BASH_PINNED_NODE = /^_workscribe_node='(.+)'$/m
+const GIT_BASH_PINNED_SCRIPT = /^_workscribe_script='(.+)'$/m
+
+/** The Node and script the Git Bash hook starts, as Windows paths; null when it is unpinned (empty settings). */
+export function pinnedPathsOfGitBashHook(block: string): { nodePath: string; binaryPath: string } | null {
+  const node = GIT_BASH_PINNED_NODE.exec(block)
+  const script = GIT_BASH_PINNED_SCRIPT.exec(block)
+  if (!node || !script) return null
+  const unquote = (text: string) => toWindowsPath(text.replaceAll("'\\''", "'"), 'win32')
+  return { nodePath: unquote(node[1]), binaryPath: unquote(script[1]) }
+}
+
+// What only the Git Bash template has: the settings `init` writes in. A block without it is `hook.bash`'s, which an
+// earlier release installed in Git Bash on Windows and which starts Workscribe at every prompt.
+const GIT_BASH_SETTINGS_LINE = /^_workscribe_spool_dir='/m
+
+/** The Node and script this shell's hook is pinned to, read by the form the block is written in. */
+function pinnedPathsOf(shell: ShellTarget, block: string): { nodePath: string; binaryPath: string } | null {
+  return isGitBash(shell.name) && GIT_BASH_SETTINGS_LINE.test(block)
+    ? pinnedPathsOfGitBashHook(block)
+    : pinnedPathsOfHook(block)
+}
+
+/** Whether Git Bash's block is the old `hook.bash` one, whatever version it declares. */
+function isLegacyGitBashBlock(shell: ShellTarget, block: string): boolean {
+  return isGitBash(shell.name) && !GIT_BASH_SETTINGS_LINE.test(block)
+}
+
 /** What `status` warns about for the user's shell: an old hook, a leftover Chronicle one, or a pinned file that's gone. */
 export function shellHookHealth(shell: ShellTarget): ShellHookHealth {
   const installed = getInstalledHookBlock(shell.rcFile)
-  const currentVersion = SHELL_HOOK_VERSIONS[shell.name] ?? 1
-  const pinned = installed === null ? null : pinnedPathsOfHook(installed)
+  const currentVersion = hookVersionOf(shell.name)
+  const pinned = installed === null ? null : pinnedPathsOf(shell, installed)
   return {
-    isOutdated: installed !== null && installedHookVersion(installed) < currentVersion,
+    isOutdated:
+      installed !== null &&
+      (installedHookVersion(installed) < currentVersion || isLegacyGitBashBlock(shell, installed)),
     hasChronicleHook: hasChronicleHook(shell.rcFile),
     missingPaths: pinned === null ? [] : [pinned.nodePath, pinned.binaryPath].filter((file) => !isExecutable(file)),
   }

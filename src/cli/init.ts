@@ -39,7 +39,8 @@ import {
   resolveWorkscribeBinary,
   injectBinaryPath,
 } from '../capture/shell-hook'
-import { chooseShell, isPowerShellName } from '../capture/shell-targets'
+import { chooseShell, isGitBash, isPowerShellName } from '../capture/shell-targets'
+import { composeGitBashHook } from '../capture/gitbash-hook'
 import { findPowerShellTargets } from '../capture/powershell-profile'
 import { installPowerShell, printHookIntro } from './init-powershell'
 import { AI_HOOK_INTEGRATIONS } from '../capture/hooks'
@@ -183,8 +184,21 @@ async function runShellHookStep(program: Command, requested: string | null): Pro
   return (await installPosixHook(shell, program)) ? [shell] : []
 }
 
+/** The block to write: on Windows, Git Bash's spooling hook with its settings; elsewhere the shell's template, pinned. */
+function hookFor(shell: Shell, template: string, binaryPath: string | null): string {
+  if (!isGitBash(shell.name)) return binaryPath ? injectBinaryPath(template, binaryPath, process.execPath) : template
+  return composeGitBashHook(template, {
+    node: binaryPath ? process.execPath : null,
+    script: binaryPath,
+    spoolDirectory: SPOOL_DIR,
+    filtersFile: CAPTURE_FILTERS_PATH,
+    pauseFlag: PAUSE_FLAG_PATH,
+  })
+}
+
 async function installPosixHook(shell: Shell, program: Command): Promise<boolean> {
-  const hookFile = path.join(__dirname, '..', 'shell', `hook.${shell.name}`)
+  const templateName = isGitBash(shell.name) ? 'hook.gitbash' : `hook.${shell.name}`
+  const hookFile = path.join(__dirname, '..', 'shell', templateName)
   if (!fs.existsSync(hookFile)) {
     log.warn(`Hook template not found at ${hookFile}`)
     return true
@@ -192,7 +206,7 @@ async function installPosixHook(shell: Shell, program: Command): Promise<boolean
 
   const hookContent = fs.readFileSync(hookFile, 'utf-8')
   const binaryPath = resolveWorkscribeBinary()
-  const hookWithPath = binaryPath ? injectBinaryPath(hookContent, binaryPath, process.execPath) : hookContent
+  const hookWithPath = hookFor(shell, hookContent, binaryPath)
 
   // For fish: ensure conf.d directory exists before touching the file
   if (shell.name === 'fish') {
@@ -221,6 +235,12 @@ async function installPosixHook(shell: Shell, program: Command): Promise<boolean
     }
   } else {
     log.info(`Shell hook up to date in ${shell.rcFile}`)
+  }
+
+  if (isGitBash(shell.name)) {
+    log.info(
+      'Git Bash writes each command to a file in the spool folder, unencrypted, until it is imported (deleted unread after 24 hours)'
+    )
   }
 
   await offerChronicleCleanup(shell)
@@ -442,6 +462,9 @@ export function registerInit(program: Command): void {
 
       runDataDirectoriesStep()
       const config = await initDatabaseAndConfig()
+      // A spooling hook reads this file from its first prompt, so it is there before the hook is: a setup stopped half way
+      // never leaves a hook that writes a folder the user excluded
+      syncCaptureFilters(readConfig().capture.excludePaths)
       const shells = await runShellHookStep(program, options.shell ?? null)
       await runAIToolsStep()
       await runAgentSkillStep()
