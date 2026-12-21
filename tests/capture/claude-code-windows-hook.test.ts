@@ -12,25 +12,47 @@ vi.mock('os', async (importOriginal) => {
   return { ...actual, default: { ...actual, homedir: () => home.dir } }
 })
 vi.mock('../../src/capture/shell-hook', () => ({ resolveWorkscribeBinary: vi.fn() }))
-vi.mock('../../src/utils/find-executable', () => ({ findExecutable: vi.fn() }))
+vi.mock('../../src/utils/find-executable', () => ({
+  findExecutable: vi.fn(),
+  defaultExecutableEnvironment: vi.fn(),
+}))
 vi.mock('child_process', () => ({ execFileSync: vi.fn() }))
 
 import { claudeCodeIntegration, claudeHookShell, checkHookHealth } from '../../src/capture/hooks/claude-code'
 import { buildHookCommand } from '../../src/capture/hooks/hook-command'
 import { resolveWorkscribeBinary } from '../../src/capture/shell-hook'
-import { findExecutable } from '../../src/utils/find-executable'
+import { defaultExecutableEnvironment, findExecutable } from '../../src/utils/find-executable'
 
 const mockResolveBinary = vi.mocked(resolveWorkscribeBinary)
 const mockFindExecutable = vi.mocked(findExecutable)
+const mockEnvironment = vi.mocked(defaultExecutableEnvironment)
 
 const SETTINGS_FILE = () => path.join(home.dir, '.claude', 'settings.json')
 const readSettings = () => JSON.parse(fs.readFileSync(SETTINGS_FILE(), 'utf8'))
 const BINARY = 'C:\\Users\\Dev Name\\AppData\\Roaming\\npm\\node_modules\\@workscribe\\cli\\dist\\index.js'
 const ALL_EVENTS = ['PostToolUse', 'PostToolUseFailure', 'UserPromptSubmit', 'Stop', 'PostCompact', 'SessionEnd']
 
-function useWindows(options: { bash: boolean }): void {
+const GIT_BASH_FOLDERS = ['C:\\Program Files\\Git\\bin\\bash.exe', 'C:\\Program Files (x86)\\Git\\bin\\bash.exe']
+
+// Git Bash is found only where the test says so: not through this machine's own variable or Git folders (a Windows
+// runner has Git installed), and not by a `bash` on PATH that isn't Git's
+function useWindows(options: { bash: boolean; foundOnPath?: string | null }): void {
   vi.spyOn(process, 'platform', 'get').mockReturnValue('win32')
-  mockFindExecutable.mockReturnValue(options.bash ? 'C:\\Program Files\\Git\\bin\\bash.exe' : null)
+  vi.stubEnv('CLAUDE_CODE_GIT_BASH_PATH', '')
+  mockEnvironment.mockReturnValue({
+    platform: 'win32',
+    pathVariable: '',
+    pathExtVariable: undefined,
+    isFile: () => false,
+    isExecutable: () => false,
+  })
+  const realStat = fs.statSync
+  vi.spyOn(fs, 'statSync').mockImplementation(((filePath: fs.PathLike, ...rest: unknown[]) => {
+    if (GIT_BASH_FOLDERS.includes(String(filePath))) throw new Error('ENOENT')
+    return (realStat as (...args: unknown[]) => unknown)(filePath, ...rest)
+  }) as typeof fs.statSync)
+  const found = options.foundOnPath === undefined ? GIT_BASH_FOLDERS[0] : options.foundOnPath
+  mockFindExecutable.mockReturnValue(options.bash ? found : null)
 }
 
 beforeEach(() => {
@@ -40,7 +62,6 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks()
-  vi.unstubAllEnvs()
 })
 
 afterAll(() => {
@@ -150,6 +171,38 @@ describe('claudeCodeIntegration on Windows with Git Bash', () => {
 describe('claudeCodeIntegration on Windows without Git Bash', () => {
   beforeEach(() => useWindows({ bash: false }))
 
+  it('does not take the WSL launcher in System32 for Git Bash', () => {
+    useWindows({ bash: true, foundOnPath: 'C:\\Windows\\System32\\bash.exe' })
+
+    expect(claudeHookShell()).toBe('powershell')
+    claudeCodeIntegration.install()
+    expect(readSettings().hooks.PostToolUse[0].hooks[0].shell).toBe('powershell')
+  })
+
+  it('searches PATH without the WSL launcher folders, so a Git Bash further along it is still found', () => {
+    useWindows({ bash: true, foundOnPath: 'D:\\Scoop\\apps\\git\\current\\bin\\bash.exe' })
+    mockEnvironment.mockReturnValue({
+      platform: 'win32',
+      pathVariable:
+        'C:\\Windows\\System32;"C:\\Users\\Dev\\AppData\\Local\\Microsoft\\WindowsApps";D:\\Scoop\\apps\\git\\current\\bin',
+      pathExtVariable: undefined,
+      isFile: () => true,
+      isExecutable: () => true,
+    })
+
+    expect(claudeHookShell()).toBe('bash')
+    expect(mockFindExecutable).toHaveBeenCalledWith(
+      'bash',
+      expect.objectContaining({ pathVariable: 'D:\\Scoop\\apps\\git\\current\\bin' })
+    )
+  })
+
+  it('takes a Git Bash on PATH wherever Git is installed', () => {
+    useWindows({ bash: true, foundOnPath: 'D:\\Tools\\Git\\usr\\bin\\bash.exe' })
+
+    expect(claudeHookShell()).toBe('bash')
+  })
+
   it('writes the PowerShell form and shell "powershell" on every Workscribe hook', () => {
     claudeCodeIntegration.install()
 
@@ -177,6 +230,7 @@ describe('claudeCodeIntegration on Windows without Git Bash', () => {
 
 describe('claudeCodeIntegration off Windows', () => {
   it('writes no shell field and the same guarded command as ever', () => {
+    vi.spyOn(process, 'platform', 'get').mockReturnValue('linux')
     claudeCodeIntegration.install()
 
     const [hook] = readSettings().hooks.PostToolUse[0].hooks

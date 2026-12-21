@@ -92,6 +92,7 @@ describe('antigravityIntegration on Windows', () => {
 
 describe('antigravityIntegration off Windows', () => {
   it('keeps the guarded POSIX command', () => {
+    vi.spyOn(process, 'platform', 'get').mockReturnValue('linux')
     antigravityIntegration.install()
 
     const [handler] = readHooks().workscribe.PostToolUse[0].hooks

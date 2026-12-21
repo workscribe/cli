@@ -55,13 +55,10 @@ function expectScriptRan(result: SpawnSyncReturns<string>): void {
 }
 
 describe('the cmd.exe form', () => {
-  // /d /s /c is how Node starts a shell command, and what makes cmd.exe keep a command that starts with a quote and has
-  // more than two; how Antigravity starts it is not documented (see the fixtures README)
+  // Node's shell launcher starts `cmd.exe /d /s /c "<command>"`: /s removes the outer pair it adds, so the command's own
+  // quotes stay. How Antigravity starts cmd.exe is not documented (see the fixtures README)
   it.skipIf(!IS_WINDOWS)('runs from a path with spaces', () => {
-    const result = spawnSync('cmd.exe', ['/d', '/s', '/c', commandFor('cmd')], {
-      encoding: 'utf-8',
-      windowsVerbatimArguments: true,
-    })
+    const result = spawnSync(commandFor('cmd'), { encoding: 'utf-8', shell: true })
     expectScriptRan(result)
   })
 })

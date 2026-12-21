@@ -29,6 +29,9 @@ const OTHER_HOOK = {
 const WATCHED = ['run_command', 'edit_file', 'write_file']
 
 beforeEach(() => {
+  // These pin the POSIX commands, so they run as on macOS and Linux; the Windows form is in
+  // antigravity-windows-hook.test.ts (WOR-241)
+  vi.spyOn(process, 'platform', 'get').mockReturnValue('linux')
   fs.rmSync(path.join(home.dir, '.gemini'), { recursive: true, force: true })
 })
 

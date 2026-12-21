@@ -3,7 +3,7 @@ import path from 'path'
 import os from 'os'
 import type { AIHookIntegration, HookInstallOutcome, HookUninstallOutcome } from './types'
 import { isCommandInstalled } from './utils'
-import { findExecutable } from '../../utils/find-executable'
+import { defaultExecutableEnvironment, findExecutable } from '../../utils/find-executable'
 import { resolveWorkscribeBinary } from '../shell-hook'
 import { readJsonConfig, writeJsonConfig } from './config-file'
 import { healthOfCommands, isCommandCurrent, type HookHealth } from './hook-health'
@@ -50,6 +50,29 @@ function isFile(filePath: string): boolean {
   }
 }
 
+// Windows ships `bash.exe` in System32 (and a Store alias) that starts WSL, not Git Bash: it reads a command in a Linux
+// distribution, where a Windows path means nothing
+const WSL_LAUNCHER_FOLDERS = ['\\windows\\system32\\', '\\windows\\sysnative\\', '\\windowsapps\\']
+
+function isWslLauncherPath(filePath: string): boolean {
+  const normalized = `${filePath.replace(/\//g, '\\').toLowerCase()}\\`
+  return WSL_LAUNCHER_FOLDERS.some((folder) => normalized.includes(folder))
+}
+
+/**
+ * A `bash` on PATH that is Git Bash, not the WSL launcher; null when there is none. PATH is searched without the
+ * launcher's folders, so a Git Bash further along it (Scoop, a per-user install) is still found.
+ */
+function findGitBashOnPath(): string | null {
+  const environment = defaultExecutableEnvironment()
+  const withoutLauncher = environment.pathVariable
+    .split(';')
+    .filter((directory) => !isWslLauncherPath(directory.trim().replace(/^"(.*)"$/, '$1')))
+    .join(';')
+  const found = findExecutable('bash', { ...environment, pathVariable: withoutLauncher })
+  return found === null || isWslLauncherPath(found) ? null : found
+}
+
 /**
  * The shell Claude Code runs a command hook in (WOR-241). Off Windows, `sh`. On Windows its default is Git Bash, or
  * PowerShell when Git Bash isn't installed, and a hook can name either with `shell`; Workscribe names the one it
@@ -65,7 +88,7 @@ export function claudeHookShell(
 ): HookShell {
   const { platform = process.platform, environment = process.env, fileExists = isFile } = options
   if (platform !== 'win32') return 'posix'
-  const findBash = options.findBash ?? (() => findExecutable('bash'))
+  const findBash = options.findBash ?? findGitBashOnPath
   const configured = environment.CLAUDE_CODE_GIT_BASH_PATH
   if (configured && fileExists(configured)) return 'bash'
   if (findBash() !== null || GIT_BASH_LOCATIONS.some(fileExists)) return 'bash'

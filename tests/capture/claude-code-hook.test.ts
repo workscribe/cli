@@ -162,6 +162,9 @@ const SETTINGS_WITHOUT_HOOK = JSON.stringify({
 })
 
 beforeEach(() => {
+  // These pin the POSIX commands, so they run as on macOS and Linux; the Windows forms are in
+  // claude-code-windows-hook.test.ts (WOR-241)
+  vi.spyOn(process, 'platform', 'get').mockReturnValue('linux')
   // The Workscribe script resolves, and a bare `workscribe` is on PATH and answers, unless a test says otherwise
   mockResolveBinary.mockReturnValue(RESOLVED_BIN)
   mockFindExecutable.mockReturnValue(RESOLVED_BIN)
