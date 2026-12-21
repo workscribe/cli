@@ -119,6 +119,34 @@ ambiguous) under a hook named `workscribe` in `~/.gemini/config/hooks.json`, wit
   installer against a temp file; whether `agy` fires the three exact-name groups and accepts `timeout: 10` has not been
   confirmed on a real run, nor whether Antigravity IDE and 2.0 read `~/.gemini/config/hooks.json`.
 
+## Windows hook shells (WOR-241)
+
+**Taken from each agent's documentation on 2026-12-20, not measured:** no Windows machine with these agents was
+available. Nothing below has been run, and `src/capture/hooks/hook-command.ts` writes what the table says.
+
+| Agent | Shell on Windows (per its docs) | What Workscribe writes |
+|---|---|---|
+| Claude Code | A command hook's `shell` field is `bash` or `powershell`; the default is bash (Git Bash), or PowerShell when Git Bash isn't installed. The field is ignored when `args` is set. The docs give no version for it | `shell: "bash"` and `"<node>" "<script>" _hook …` with forward slashes when Git Bash is found (`CLAUDE_CODE_GIT_BASH_PATH`, `bash` on PATH, or Git's usual folders), else `shell: "powershell"` and `& '<node>' '<script>' _hook …` |
+| Antigravity | "`sh` on macOS and Linux and through `cmd.exe` on Windows". No `shell` field. Quoting and spaces in a path aren't described. A hook that fails to run is "logged and ignored" | `"<node>" "<script>" _hook --source antigravity`, backslashes as given |
+
+There is no POSIX guard (`test -x … || true`) on Windows: none of these shells reads it, and the CLI is the guard.
+
+**To settle on a Windows machine** (about 30 minutes; ticket WOR-242's smoke tests list it too):
+
+1. Install Claude Code and Antigravity (`agy`), then run `workscribe init` and accept both hooks. Open
+   `%USERPROFILE%\.claude\settings.json` and `%USERPROFILE%\.gemini\config\hooks.json` and read the commands.
+2. Run each agent once with a command (`git status`) and an edit, in a folder whose path has a space in it, then
+   `workscribe summary`. A row from each agent means its hook ran.
+3. **Antigravity and `cmd.exe`'s quote rule:** `cmd /c` drops the first and last quote of a command that starts with a
+   quote and holds more than two, unless it is started with `/s`. If step 2 shows no Antigravity row, replace the hook's
+   command with `<path to node>` `scripts/agent-capture/record-hook.js PostToolUse` (with `WORKSCRIBE_CAPTURE_DIR` set)
+   and see whether the recorder runs. If it runs only with a quoted path and no other quotes, the form needs a launcher
+   file or doubled quotes.
+4. **Claude Code's `shell` field:** run `claude --version` and note it; with Git Bash installed, check the hook ran (a
+   row appears). Repeat with `CLAUDE_CODE_GIT_BASH_PATH` unset and Git Bash hidden, then run `workscribe init` again.
+5. Whether a failing hook is shown or ignored: point a hook at a missing file and watch the agent.
+6. Replace the table above with what was measured, and the agent versions.
+
 ## Summary for later tickets
 
 **No failure signal in the payload (WOR-159):** Antigravity CLI for commands; Copilot in VS Code for commands and edits,

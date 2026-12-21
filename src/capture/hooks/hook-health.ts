@@ -1,7 +1,14 @@
 import fs from 'fs'
 import { execFileSync } from 'child_process'
 import { findExecutable } from '../../utils/find-executable'
-import { isGuardedCommand, isPinnedCommand, pinnedBinaryPath, pinnedNodePath } from './hook-command'
+import {
+  hasPosixGuard,
+  isGuardedCommand,
+  isPinnedCommand,
+  pinnedBinaryPath,
+  pinnedNodePath,
+  type HookShell,
+} from './hook-command'
 
 const WORKSCRIBE_PROBE_TIMEOUT_MS = 2000
 
@@ -56,10 +63,14 @@ function bareWorkscribeWorks(): boolean {
   }
 }
 
-/** A hook command that is pinned, guarded, and pinned to a Node.js that still exists. */
-export function isCommandCurrent(command: string): boolean {
+/**
+ * A hook command that is pinned, guarded, and pinned to a Node.js that still exists. `shell` is the one the machine
+ * writes: off `posix` there is no guard to look for, and a POSIX guard is a leftover only `sh` could read.
+ */
+export function isCommandCurrent(command: string, shell: HookShell = 'posix'): boolean {
   const nodePath = pinnedNodePath(command)
-  return isPinnedCommand(command) && isGuardedCommand(command) && nodePath !== null && isExecutable(nodePath)
+  const guardOk = shell === 'posix' ? isGuardedCommand(command) : !hasPosixGuard(command)
+  return isPinnedCommand(command) && guardOk && nodePath !== null && isExecutable(nodePath)
 }
 
 /**
@@ -68,7 +79,7 @@ export function isCommandCurrent(command: string): boolean {
  * best-effort: it inherits this process's own environment, which can't perfectly replicate whatever environment the
  * agent invokes hooks in, but a failure here is still strong evidence of a real, current problem.
  */
-export function healthOfCommands(commands: string[]): HookHealth {
+export function healthOfCommands(commands: string[], shell: HookShell = 'posix'): HookHealth {
   if (commands.length === 0) {
     return {
       installed: false,
@@ -80,7 +91,7 @@ export function healthOfCommands(commands: string[]): HookHealth {
     }
   }
 
-  const guarded = commands.every(isGuardedCommand)
+  const guarded = commands.every((command) => isGuardedCommand(command, shell))
   const nodePaths = commands.map(pinnedNodePath).filter((nodePath): nodePath is string => nodePath !== null)
   const nodeMissing = nodePaths.some((nodePath) => !isExecutable(nodePath))
   const binaryPaths = commands.map(pinnedBinaryPath).filter((binaryPath): binaryPath is string => binaryPath !== null)
