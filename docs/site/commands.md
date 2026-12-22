@@ -283,7 +283,7 @@ Codex and GitHub Copilot read the same folder, so they share one copy.
 
 **Whose activity gets captured:** the skill works the same in every agent — it summarizes whatever Workscribe captured — but how much of the agent's own work is captured differs:
 - **Claude Code**: the commands it runs with its Bash or PowerShell tool are captured through the Claude Code session hook (`workscribe init` offers it), with each command's exit code — so summaries can say whether the tests and builds it ran passed. The hook also records the files it edits, with line counts, and when each conversation ended; its recaps only with [`capture.agentMessages`](/configuration#capture). A hook installed by Workscribe 3.2 or earlier captures commands only; `workscribe init` offers to update it.
-- **Antigravity**: its commands and file edits are captured through its session hook in `~/.gemini/config/hooks.json` (`workscribe init` offers it when the `agy` command is found), grouped by conversation. It sends no exit codes, so only a `git commit` that didn't land shows as failed. No recaps.
+- **Antigravity**: its commands and file edits are captured through its session hook in `~/.gemini/config/hooks.json` (`workscribe init` offers it when the `agy` command is found), grouped by conversation. Its commands are read as PowerShell on Windows and as Bash elsewhere. `agy` 1.6.2 reports each command's exit code; with a version that doesn't, only a `git commit` that didn't land shows as failed. No recaps.
 - **GitHub Copilot and Cursor**: their agents run commands in the VS Code or Cursor integrated terminal, so the shell hook most likely captures them.
 - **Codex**: it runs commands in its own process, so only launching `codex` is recorded.
 

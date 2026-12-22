@@ -1,0 +1,24 @@
+{
+  "artifactDirectoryPath": "<artifactDirectoryPath>",
+  "conversationId": "<conversationId>",
+  "cwd": "/Users/dev/api",
+  "error": "",
+  "hookEventName": "PostToolUse",
+  "lastUserInput": "Run these as separate terminal tool calls, unchanged: first 'git --version', then 'cmd /c exit 3'. Then create a new file fresh.txt containing hi. Do nothing else and do not retry.",
+  "modelName": "gemini-helium-high",
+  "result": "Created file.",
+  "rootConversationId": "<uuid>",
+  "stepIdx": 7,
+  "toolCall": {
+    "args": {
+      "Content": "hi",
+      "Path": "/Users/dev/api\\fresh.txt"
+    },
+    "id": "call_4082099037083503234",
+    "name": "write_file"
+  },
+  "transcriptPath": "<transcriptPath>",
+  "workspacePaths": [
+    "/Users/dev/api"
+  ]
+}

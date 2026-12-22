@@ -20,6 +20,11 @@ const TOOL_EVENT = 'PostToolUse'
  */
 const HOOK_TIMEOUT_SECONDS = 10
 
+/** Antigravity runs commands in PowerShell on Windows, and its payload doesn't say so. */
+function parseOnThisPlatform(raw: string, event: string) {
+  return parseAntigravityHook(raw, event, process.platform === 'win32' ? 'pwsh' : undefined)
+}
+
 /** A Workscribe command in the file, with where it sits: its event, the tool its group matches, its timeout, and whether its hook is on. */
 interface WorkscribeHook {
   command: string
@@ -177,9 +182,10 @@ export const antigravityIntegration: AIHookIntegration = {
   displayName: 'Antigravity',
   source: SOURCE,
   settingsPath: '~/.gemini/config/hooks.json',
-  // A command's `error` is empty even when it exited non-zero (WOR-154), so a commit that didn't land is checked
+  // A command's `error` is empty even when it exited non-zero (WOR-154). Where the payload gives no exit code either
+  // (1.5.0), a commit that didn't land is checked
   checksCommits: true,
-  parse: parseAntigravityHook,
+  parse: parseOnThisPlatform,
 
   isInstalled() {
     return isCommandInstalled('agy')
