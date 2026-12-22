@@ -40,8 +40,14 @@ describe('exitCodeAfterCommitCheck', () => {
     expect(check(overrides)).toBeNull()
   })
 
-  it('never changes a code the hook did report', () => {
-    expect(check({ exitCode: 0 })).toBe(0)
+  it('checks a reported 0 too: it may cover a whole call whose commit was rejected', () => {
+    expect(check({ exitCode: 0 })).toBe(FAILED_EXIT_CODE)
+    expect(check({ exitCode: 0, headSubject: 'fix: token race' })).toBe(0)
+    expect(check({ exitCode: 0, metadata: {} })).toBe(0)
+  })
+
+  it('never changes a non-zero code the hook did report', () => {
     expect(check({ exitCode: 1 })).toBe(1)
+    expect(check({ exitCode: FAILED_EXIT_CODE, headSubject: 'fix: token race' })).toBe(FAILED_EXIT_CODE)
   })
 })
