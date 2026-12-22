@@ -7,7 +7,7 @@ import { readJsonConfig, writeJsonConfig } from './config-file'
 import { healthOfCommands, isCommandCurrent, type HookHealth } from './hook-health'
 import { parseAntigravityHook, WATCHED_TOOLS } from './antigravity-payload'
 import { asRecord, stringOf, type Payload } from './payload'
-import { buildHookCommand, hookMarker, isWorkscribeHook } from './hook-command'
+import { buildHookCommand, hookMarker, hookShellFor, isWorkscribeHook } from './hook-command'
 
 const SOURCE = 'antigravity'
 const HOOKS_PATH = path.join(os.homedir(), '.gemini', 'config', 'hooks.json')
@@ -19,6 +19,11 @@ const TOOL_EVENT = 'PostToolUse'
  * default 30 s; WOR-154 saw a 3 s timeout kill a 12 s hook, so the limit is enforced.
  */
 const HOOK_TIMEOUT_SECONDS = 10
+
+/** Antigravity runs commands in PowerShell on Windows, and its payload doesn't say so. */
+function parseOnThisPlatform(raw: string, event: string) {
+  return parseAntigravityHook(raw, event, process.platform === 'win32' ? 'pwsh' : undefined)
+}
 
 /** A Workscribe command in the file, with where it sits: its event, the tool its group matches, its timeout, and whether its hook is on. */
 interface WorkscribeHook {
@@ -120,12 +125,18 @@ function withoutDisabledFlag(hook: Payload): Payload {
   return enabled === false ? rest : hook
 }
 
-function ownGroups(): Payload[] {
-  const command = buildHookCommand({
+/** What `install` writes for the hook's command: Antigravity starts one through `sh`, or `cmd.exe` on Windows. */
+function commandWrittenNow(): string {
+  return buildHookCommand({
     nodePath: process.execPath,
     binaryPath: resolveWorkscribeBinary(),
     args: hookMarker(SOURCE),
+    shell: hookShellFor(process.platform),
   })
+}
+
+function ownGroups(): Payload[] {
+  const command = commandWrittenNow()
   const handler = { type: 'command', command, timeout: HOOK_TIMEOUT_SECONDS }
   return WATCHED_TOOLS.map((tool) => ({ matcher: tool, hooks: [handler] }))
 }
@@ -142,22 +153,27 @@ function allCommands(): string[] {
 
 /** The installed hook's health: pinned or bare, guarded, its Node.js still there, and for a bare one whether it works. */
 export function checkHookHealth(): HookHealth {
-  return healthOfCommands(allCommands())
+  return healthOfCommands(allCommands(), hookShellFor(process.platform))
 }
 
 /**
  * Every watched tool has a `PostToolUse` group matching exactly it, no Workscribe command sits anywhere else, its hook
- * is on, and every command has the timeout and is pinned, guarded, and pinned to a Node.js that still exists.
+ * is on, and every command has the timeout and is pinned, guarded, and pinned to a Node.js that still exists. On
+ * Windows, where every command counts as guarded, a command is also current only when it is the one `install` would
+ * write now, so a POSIX-form hook there is offered the update.
  */
 function isHookCurrent(): boolean {
   const hooks = findWorkscribeHooks(readHooks())
+  const shell = hookShellFor(process.platform)
+  const writtenNow = shell === 'posix' ? null : commandWrittenNow()
   const inPlace = hooks.every(
     (hook) =>
       hook.enabled &&
       hook.event === TOOL_EVENT &&
       WATCHED_TOOLS.includes(String(hook.matcher)) &&
       hook.timeout === HOOK_TIMEOUT_SECONDS &&
-      isCommandCurrent(hook.command)
+      isCommandCurrent(hook.command, shell) &&
+      (writtenNow === null || hook.command === writtenNow)
   )
   return inPlace && WATCHED_TOOLS.every((tool) => hooks.some((hook) => hook.matcher === tool))
 }
@@ -166,9 +182,10 @@ export const antigravityIntegration: AIHookIntegration = {
   displayName: 'Antigravity',
   source: SOURCE,
   settingsPath: '~/.gemini/config/hooks.json',
-  // A command's `error` is empty even when it exited non-zero (WOR-154), so a commit that didn't land is checked
+  // A command's `error` is empty even when it exited non-zero (WOR-154). Where the payload gives no exit code either
+  // (1.5.0), a commit that didn't land is checked
   checksCommits: true,
-  parse: parseAntigravityHook,
+  parse: parseOnThisPlatform,
 
   isInstalled() {
     return isCommandInstalled('agy')

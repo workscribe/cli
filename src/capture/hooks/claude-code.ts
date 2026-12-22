@@ -1,12 +1,14 @@
+import fs from 'fs'
 import path from 'path'
 import os from 'os'
 import type { AIHookIntegration, HookInstallOutcome, HookUninstallOutcome } from './types'
 import { isCommandInstalled } from './utils'
+import { defaultExecutableEnvironment, findExecutable } from '../../utils/find-executable'
 import { resolveWorkscribeBinary } from '../shell-hook'
 import { readJsonConfig, writeJsonConfig } from './config-file'
 import { healthOfCommands, isCommandCurrent, type HookHealth } from './hook-health'
-import { parseClaudeHook } from './claude-code-payload'
-import { buildHookCommand, hookMarker, isWorkscribeHook } from './hook-command'
+import { EDIT_TOOLS, SHELL_TOOLS, parseClaudeHook } from './claude-code-payload'
+import { buildHookCommand, hookMarker, isWorkscribeHook, type HookShell } from './hook-command'
 
 const SOURCE = 'claude-code'
 const CLAUDE_SETTINGS_PATH = path.join(os.homedir(), '.claude', 'settings.json')
@@ -20,14 +22,14 @@ interface ExpectedHook {
   async: boolean
 }
 
-// Edits as well as commands: a finished Bash call, or a file the agent changed (WOR-136). Failures stay Bash-only,
-// because a failed edit changed nothing
-const TOOL_MATCHER = 'Bash|Edit|Write|MultiEdit|NotebookEdit'
-const FAILURE_MATCHER = 'Bash'
+// Edits as well as commands: a finished Bash or PowerShell call, or a file the agent changed (WOR-136). Failures are
+// for the shell tools only, because a failed edit changed nothing
+const FAILURE_MATCHER = SHELL_TOOLS.join('|')
+const TOOL_MATCHER = [...SHELL_TOOLS, ...EDIT_TOOLS].join('|')
 
 const EXPECTED_HOOKS: ExpectedHook[] = [
   { event: 'PostToolUse', matcher: TOOL_MATCHER, async: true },
-  // Failed Bash calls only fire this one, with the exit code in `error` — PostToolUse alone never sees a failure
+  // Failed shell calls only fire this one, with the exit code in `error` — PostToolUse alone never sees a failure
   { event: 'PostToolUseFailure', matcher: FAILURE_MATCHER, async: true },
   { event: 'UserPromptSubmit', async: false },
   // How a session ended, and the agent's own recaps when capture.agentMessages is on. An async SessionEnd hook still
@@ -37,6 +39,66 @@ const EXPECTED_HOOKS: ExpectedHook[] = [
   { event: 'PostCompact', async: true },
   { event: 'SessionEnd', async: true },
 ]
+
+const GIT_BASH_LOCATIONS = ['C:\\Program Files\\Git\\bin\\bash.exe', 'C:\\Program Files (x86)\\Git\\bin\\bash.exe']
+
+function isFile(filePath: string): boolean {
+  try {
+    return fs.statSync(filePath).isFile()
+  } catch {
+    return false
+  }
+}
+
+// Windows ships `bash.exe` in System32 (and a Store alias) that starts WSL, not Git Bash: it reads a command in a Linux
+// distribution, where a Windows path means nothing
+const WSL_LAUNCHER_FOLDERS = ['\\windows\\system32\\', '\\windows\\sysnative\\', '\\windowsapps\\']
+
+function isWslLauncherPath(filePath: string): boolean {
+  const normalized = `${filePath.replace(/\//g, '\\').toLowerCase()}\\`
+  return WSL_LAUNCHER_FOLDERS.some((folder) => normalized.includes(folder))
+}
+
+/**
+ * A `bash` on PATH that is Git Bash, not the WSL launcher; null when there is none. PATH is searched without the
+ * launcher's folders, so a Git Bash further along it (Scoop, a per-user install) is still found.
+ */
+function findGitBashOnPath(): string | null {
+  const environment = defaultExecutableEnvironment()
+  const withoutLauncher = environment.pathVariable
+    .split(';')
+    .filter((directory) => !isWslLauncherPath(directory.trim().replace(/^"(.*)"$/, '$1')))
+    .join(';')
+  const found = findExecutable('bash', { ...environment, pathVariable: withoutLauncher })
+  return found === null || isWslLauncherPath(found) ? null : found
+}
+
+/**
+ * The shell Claude Code runs a command hook in (WOR-241). Off Windows, `sh`. On Windows its default is Git Bash, or
+ * PowerShell when Git Bash isn't installed, and a hook can name either with `shell`; Workscribe names the one it
+ * finds, so the command it writes is the one that shell reads. Taken from Claude Code's docs, not measured.
+ */
+export function claudeHookShell(
+  options: {
+    platform?: NodeJS.Platform
+    environment?: Record<string, string | undefined>
+    fileExists?: (filePath: string) => boolean
+    findBash?: () => string | null
+  } = {}
+): HookShell {
+  const { platform = process.platform, environment = process.env, fileExists = isFile } = options
+  if (platform !== 'win32') return 'posix'
+  const findBash = options.findBash ?? findGitBashOnPath
+  const configured = environment.CLAUDE_CODE_GIT_BASH_PATH
+  if (configured && fileExists(configured)) return 'bash'
+  if (findBash() !== null || GIT_BASH_LOCATIONS.some(fileExists)) return 'bash'
+  return 'powershell'
+}
+
+/** The `shell` field a hook entry carries for this shell: only on Windows, where Claude Code has two to choose from. */
+function shellFieldOf(shell: HookShell): 'bash' | 'powershell' | undefined {
+  return shell === 'bash' || shell === 'powershell' ? shell : undefined
+}
 
 /** The `_hook` arguments for an event; PostToolUse is the default, so its command stays as it always was. */
 function hookArgs(event: string): string {
@@ -53,6 +115,7 @@ function readSettings(): Record<string, unknown> {
 interface WorkscribeHook {
   command: string
   matcher: unknown
+  shell: unknown
 }
 
 function workscribeHooksForEvent(hooks: Record<string, unknown>, eventName: string): WorkscribeHook[] {
@@ -61,9 +124,9 @@ function workscribeHooksForEvent(hooks: Record<string, unknown>, eventName: stri
     const record = entry as Record<string, unknown>
     const entryHooks = Array.isArray(record.hooks) ? (record.hooks as unknown[]) : []
     return entryHooks.flatMap((hookItem) => {
-      const command = (hookItem as Record<string, unknown>).command
+      const { command, shell } = hookItem as Record<string, unknown>
       return typeof command === 'string' && isWorkscribeHook(command, SOURCE)
-        ? [{ command, matcher: record.matcher }]
+        ? [{ command, matcher: record.matcher, shell }]
         : []
     })
   })
@@ -104,7 +167,7 @@ function allWorkscribeCommands(): string[] {
 
 /** The installed hook's health: pinned or bare, guarded, its Node.js still there, and for a bare one whether it works. */
 export function checkHookHealth(): HookHealth {
-  return healthOfCommands(allWorkscribeCommands())
+  return healthOfCommands(allWorkscribeCommands(), claudeHookShell())
 }
 
 /** The hooks object with Workscribe's entries removed, empty event arrays dropped — or null if there were none. */
@@ -126,15 +189,28 @@ function hooksWithoutWorkscribe(hooks: Record<string, unknown>): Record<string, 
 /**
  * Every event has a Workscribe hook, a tool event's hooks match the tools they should, and every command is pinned,
  * guarded, and pinned to a Node.js that still exists. The guard keeps a hook whose Node a version manager removed
- * quiet — and so quietly broken — unless `init` sees it.
+ * quiet — and so quietly broken — unless `init` sees it. On Windows a hook is also current only when its `shell` and
+ * command are what `install` would write now, so Git Bash installed (or removed) later, or a hook from before
+ * Windows support, is offered the update.
  */
 function isHookCurrent(): boolean {
   const hooksByEvent = findWorkscribeHooks(readSettings())
+  const shell = claudeHookShell()
+  const binaryPath = resolveWorkscribeBinary()
+  const isWrittenNow = (hook: WorkscribeHook, event: string): boolean =>
+    shell === 'posix' ||
+    (hook.shell === shellFieldOf(shell) &&
+      hook.command === buildHookCommand({ nodePath: process.execPath, binaryPath, args: hookArgs(event), shell }))
   // An install missing an event, or matching only Bash (before WOR-136), is outdated
   return EXPECTED_HOOKS.every(({ event, matcher }) => {
     const hooks = hooksByEvent.get(event) ?? []
     if (hooks.length === 0) return false
-    return hooks.every((hook) => (matcher === undefined || hook.matcher === matcher) && isCommandCurrent(hook.command))
+    return hooks.every(
+      (hook) =>
+        (matcher === undefined || hook.matcher === matcher) &&
+        isCommandCurrent(hook.command, shell) &&
+        isWrittenNow(hook, event)
+    )
   })
 }
 
@@ -161,12 +237,19 @@ export const claudeCodeIntegration: AIHookIntegration = {
     const settings = config.kind === 'ok' ? { ...config.value } : {}
     const existingHooks = (settings.hooks ?? {}) as Record<string, unknown>
     const binaryPath = resolveWorkscribeBinary()
-    const command = (args: string) => buildHookCommand({ nodePath: process.execPath, binaryPath, args })
+    const shell = claudeHookShell()
+    const shellField = shellFieldOf(shell)
+    const command = (args: string) => buildHookCommand({ nodePath: process.execPath, binaryPath, args, shell })
 
     const workscribeHooks = Object.fromEntries(
       EXPECTED_HOOKS.map(({ event, matcher, async }) => {
         const others = withoutWorkscribeEntries((existingHooks[event] ?? []) as unknown[])
-        const hook = { type: 'command', command: command(hookArgs(event)), ...(async ? { async: true } : {}) }
+        const hook = {
+          type: 'command',
+          command: command(hookArgs(event)),
+          ...(shellField ? { shell: shellField } : {}),
+          ...(async ? { async: true } : {}),
+        }
         return [event, [...others, { ...(matcher === undefined ? {} : { matcher }), hooks: [hook] }]]
       })
     )

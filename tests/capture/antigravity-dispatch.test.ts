@@ -19,7 +19,11 @@ function config(capture: Record<string, unknown> = {}) {
   vi.mocked(readConfig).mockReturnValue({ capture: { aiTools: true, ...capture }, redact: { extra: [] } } as never)
 }
 
-beforeEach(() => config())
+// The payloads here were recorded on macOS; the syntax a command is read in follows the platform
+beforeEach(() => {
+  vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin')
+  config()
+})
 
 describe('dispatchHook for Antigravity', () => {
   it('stores a command under its source and conversation, and asks for the commit check', () => {
@@ -35,6 +39,14 @@ describe('dispatchHook for Antigravity', () => {
       overlaps: {},
       verifyCommit: true,
     })
+  })
+
+  it('stores a command as PowerShell on Windows, where the payload names no shell', () => {
+    vi.spyOn(process, 'platform', 'get').mockReturnValue('win32')
+
+    dispatchHook(read('command-success.json'), 'PostToolUse', 'antigravity')
+
+    expect(captureCommand).toHaveBeenCalledWith(expect.objectContaining({ dialect: 'pwsh' }))
   })
 
   it('stores a file edit as a code_edit of its conversation, with line counts and no text', () => {

@@ -47,7 +47,7 @@ describe('parseClaudeHook over the recorded payloads', () => {
     })
   })
 
-  it('reads every Bash payload as a command with the outcome the event implies', () => {
+  it('reads every shell payload as a command with the outcome the event implies', () => {
     for (const name of readdirSync(BASH).filter((file) => file.startsWith('post-tool-use'))) {
       const event = parseClaudeHook(read(BASH, name), 'PostToolUse')
 
@@ -64,6 +64,24 @@ describe('parseClaudeHook over the recorded payloads', () => {
       kind: 'command',
       intent: 'Exit with status 3',
     })
+  })
+
+  it.each([
+    ['post-tool-use-powershell-success.json', 'PostToolUse', 'git --version', 0],
+    ['post-tool-use-powershell-failure-exit-3.json', 'PostToolUseFailure', 'cmd /c exit 3', 3],
+  ])('reads the PowerShell tool payload %s as a pwsh command', (name, hookEvent, command, exitCode) => {
+    expect(parseClaudeHook(read(BASH, name), hookEvent)).toMatchObject({
+      kind: 'command',
+      command,
+      dialect: 'pwsh',
+      outcome: { kind: 'exit', code: exitCode },
+    })
+  })
+
+  it('leaves a Bash command without a dialect, and drops a tool that is not a shell', () => {
+    expect(parseClaudeHook(read(BASH, 'post-tool-use-success.json'), 'PostToolUse')).not.toHaveProperty('dialect')
+    const other = JSON.stringify({ tool_name: 'Glob', tool_input: { command: 'ls' }, cwd: '/app' })
+    expect(parseClaudeHook(other, 'PostToolUse')).toBeNull()
   })
 
   it('has no intent for a command whose payload has no description', () => {

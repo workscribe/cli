@@ -18,6 +18,9 @@ export function registerHook(program: Command): void {
       process.stdin.on('data', (chunk: string) => {
         raw += chunk
       })
+      // A pipe the agent closed early (EPIPE, a reset on Windows) is not an error worth a failing exit: the hook must
+      // never hold the agent up or make it report one, so this ends quietly, dropping a payload that arrived only in part
+      process.stdin.on('error', () => process.exit(0))
       process.stdin.on('end', () => dispatchHook(raw, opts.event, opts.source))
     })
 }

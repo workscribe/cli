@@ -1,7 +1,8 @@
-// What Workscribe reads from Antigravity's PostToolUse hook payload, checked against `agy` 1.5.0
-// (tests/fixtures/agent-hooks/antigravity/1.5.0/). Pure. `lastUserInput`, file text (`Content`, `Target`,
-// `Replacement`) and everything else not named here are never read into the result.
+// What Workscribe reads from Antigravity's PostToolUse hook payload, checked against `agy` 1.5.0 on macOS and 1.6.2 on
+// Windows (tests/fixtures/agent-hooks/antigravity/). Pure. `lastUserInput`, file text (`Content`, `Target`,
+// `Replacement`), a command's output and everything else not named here are never read into the result.
 import { optionalLineCount, type EditCounts } from '../edit-counts'
+import type { ShellDialect } from '../shell-dialect'
 import type { HookEvent, Outcome } from './event'
 import { asRecord, parsePayloadRecord, stringOf, type Payload } from './payload'
 
@@ -13,12 +14,20 @@ const WRITE_TOOL = 'write_file'
 const EDIT_TOOLS: readonly string[] = [REPLACE_TOOL, WRITE_TOOL]
 /** Every tool Workscribe's hook is installed for: `read_file` and the rest also fire `PostToolUse` and are left out. */
 export const WATCHED_TOOLS: readonly string[] = [COMMAND_TOOL, ...EDIT_TOOLS]
+/** How `agy` 1.6.2 starts a command's `result`; the output follows, and is never read. 1.5.0 sends no `result`. */
+const EXIT_CODE_LINE = /^Command exited with code (\d+)\./
 
 /** What every tool event shares: where the agent works, its conversation, and whether the tool call itself failed. */
 interface ToolContext {
   cwd: string
   sessionId: string | null
   failed: boolean
+}
+
+/** `run_command` names no shell, so the caller says which syntax its commands are written in. */
+interface CommandContext extends ToolContext {
+  result: string | null
+  dialect?: ShellDialect
 }
 
 /** `edit_file` replaces `Target` with `Replacement`, in one call. */
@@ -31,12 +40,19 @@ function writeCounts(args: Payload): EditCounts {
   return { linesAdded: optionalLineCount(args.Content), linesRemoved: args.Overwrite === true ? null : 0 }
 }
 
-function commandEvent(args: Payload, context: ToolContext): HookEvent | null {
+// `error` stays empty for a command that exited non-zero: only a tool call that failed itself fills it
+function outcomeOf({ failed, result }: CommandContext): Outcome {
+  if (failed) return { kind: 'failed' }
+  const exitCode = result?.match(EXIT_CODE_LINE)?.[1]
+  return exitCode === undefined ? { kind: 'unknown' } : { kind: 'exit', code: Number(exitCode) }
+}
+
+function commandEvent(args: Payload, context: CommandContext): HookEvent | null {
   const command = stringOf(args.CommandLine)
   if (!command) return null
-  // `error` stays empty for a command that exited non-zero: only a tool call that failed itself fills it
-  const outcome: Outcome = context.failed ? { kind: 'failed' } : { kind: 'unknown' }
-  return { kind: 'command', command, cwd: context.cwd, outcome, durationMs: null, sessionId: context.sessionId }
+  const { cwd, sessionId, dialect } = context
+  const outcome = outcomeOf(context)
+  return { kind: 'command', command, cwd, outcome, durationMs: null, sessionId, ...(dialect ? { dialect } : {}) }
 }
 
 /**
@@ -64,7 +80,7 @@ function workspaceOf(payload: Payload): string | null {
  * An Antigravity hook payload, by the event it was installed for. Null for what Workscribe doesn't store: every event
  * but `PostToolUse`, tools other than the three watched, and a payload with no command, file or workspace folder.
  */
-export function parseAntigravityHook(raw: string, event: string): HookEvent | null {
+export function parseAntigravityHook(raw: string, event: string, dialect?: ShellDialect): HookEvent | null {
   if (event !== 'PostToolUse') return null
   const payload = parsePayloadRecord(raw)
   const call = asRecord(payload?.toolCall)
@@ -77,7 +93,9 @@ export function parseAntigravityHook(raw: string, event: string): HookEvent | nu
     sessionId: stringOf(payload.conversationId),
     failed: stringOf(payload.error) !== null,
   }
-  if (call.name === COMMAND_TOOL) return commandEvent(args, context)
+  if (call.name === COMMAND_TOOL) {
+    return commandEvent(args, { ...context, result: stringOf(payload.result), dialect })
+  }
   if (typeof call.name === 'string' && EDIT_TOOLS.includes(call.name)) {
     return editEvent(call.name, args, context)
   }

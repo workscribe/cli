@@ -79,6 +79,7 @@ function handleCommand(event: Of<'command'>, source: string | undefined, integra
     source,
     agentSession: agentSessionOf(event.sessionId, source),
     overlaps: integration.overlaps ?? {},
+    ...(event.dialect ? { dialect: event.dialect } : {}),
     ...(integration.checksCommits ? { verifyCommit: true } : {}),
     ...(intent === null ? {} : { intent }),
   })

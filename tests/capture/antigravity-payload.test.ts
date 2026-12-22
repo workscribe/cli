@@ -152,3 +152,38 @@ describe('parseAntigravityHook: what it never stores', () => {
     }
   })
 })
+
+describe('parseAntigravityHook: payloads recorded on Windows (1.6.2)', () => {
+  const readWindows = (name: string) => readFileSync(join(FIXTURES, '..', '1.6.2-windows', name), 'utf8')
+
+  it.each([
+    ['command-success.json', 0],
+    ['command-exit-nonzero.json', 1],
+  ])('takes the exit code of %s from the first line of its result', (name, exitCode) => {
+    expect(parseAntigravityHook(readWindows(name), 'PostToolUse', 'pwsh')).toMatchObject({
+      kind: 'command',
+      outcome: { kind: 'exit', code: exitCode },
+      dialect: 'pwsh',
+    })
+  })
+
+  it('never takes the output of a command, and reads no code from it', () => {
+    const payload = JSON.parse(readWindows('command-success.json'))
+    const result = 'The command is still running.\nCommand exited with code 7.'
+
+    const event = parseAntigravityHook(JSON.stringify({ ...payload, result }), 'PostToolUse')
+
+    expect(event).toMatchObject({ outcome: { kind: 'unknown' } })
+    expect(event).not.toHaveProperty('dialect')
+    expect(JSON.stringify(event)).not.toContain('still running')
+  })
+
+  it('reads a written new file as a created one', () => {
+    expect(parseAntigravityHook(readWindows('write-new-file.json'), 'PostToolUse')).toMatchObject({
+      kind: 'edit',
+      linesAdded: 1,
+      linesRemoved: 0,
+      isNew: true,
+    })
+  })
+})

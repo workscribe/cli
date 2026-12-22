@@ -1,0 +1,25 @@
+{
+  "artifactDirectoryPath": "<artifactDirectoryPath>",
+  "conversationId": "<conversationId>",
+  "cwd": "/Users/dev/api",
+  "error": "",
+  "hookEventName": "PostToolUse",
+  "lastUserInput": "Run these as separate terminal tool calls, unchanged: first 'git --version', then 'cmd /c exit 3'. Then create a new file fresh.txt containing hi. Do nothing else and do not retry.",
+  "modelName": "gemini-helium-high",
+  "result": "Command exited with code 0.\n\nCommand output:\ngit version 2.56.1.windows.2\n",
+  "rootConversationId": "<uuid>",
+  "stepIdx": 3,
+  "toolCall": {
+    "args": {
+      "CommandLine": "git --version",
+      "WaitMsBeforeAsync": 5000,
+      "toolSummary": "Check git version"
+    },
+    "id": "call_8679771827376446863",
+    "name": "run_command"
+  },
+  "transcriptPath": "<transcriptPath>",
+  "workspacePaths": [
+    "/Users/dev/api"
+  ]
+}

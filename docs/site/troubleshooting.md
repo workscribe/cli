@@ -86,6 +86,15 @@ Run `workscribe status`: it names what it finds. The usual causes:
 - **Your profile shows odd characters after editing it by hand.** Windows PowerShell 5.1 saves profiles as UTF-16 when you use `>` or `Out-File`; Workscribe reads and writes the file in whatever it already is, and adds a byte order mark to a UTF-8 file that has none only when the path to the hook has a non-ASCII character in it (Windows PowerShell 5.1 would otherwise read it as the ANSI code page).
 - **The commands are captured but late.** A command is imported within a minute of running, by a background process, and by any command that reads (`summary`, `status`, `context`). If `status` says the hook has no Node pinned, only the second happens: run `workscribe init` from a normal install to pin it.
 
+## Claude Code or Antigravity doesn't capture on Windows
+
+`workscribe init` writes each agent's hook in the form of the shell that agent runs it in on Windows. These come from the agents' documentation and have not been checked on every Windows setup.
+
+- **Claude Code** runs a hook in Git Bash, or in PowerShell when Git Bash isn't installed. `init` writes a `shell` field on each Workscribe hook to match: `bash` when it finds Git Bash (through `CLAUDE_CODE_GIT_BASH_PATH`, a Git `bash` on your PATH (not the WSL `bash.exe` in System32), or Git's usual folders), else `powershell`. If you install or remove Git for Windows later, `init` calls the hooks outdated and offers the update (`status` doesn't notice this change, only a missing Node or script); run `workscribe init` again and accept it. A Claude Code version old enough to ignore the `shell` field runs the hook in its own default shell, which may not read the form `init` wrote: update Claude Code.
+- **Antigravity** starts a hook through `cmd.exe` on Windows, so its command is a plain quoted path to Node and to Workscribe. A path with a double quote in it (`"`), or a `%` in it, can't be written safely for `cmd.exe`, and a `$` or backtick in a path can't be for Git Bash; install Workscribe where the path has none.
+- **There is no `|| true` guard on Windows.** If Node or Workscribe has moved, the agent logs or shows a failing hook until you run `workscribe init` again; `workscribe status` names the missing file.
+- **Antigravity events stopped appearing:** run `workscribe status`. A failing hook shows nothing on Antigravity's screen (the failure is only in its log), so capture can stop without any sign.
+
 ## Commands aren't captured in Git Bash (Windows)
 
 Run `workscribe status`: it names what it finds. The usual causes:

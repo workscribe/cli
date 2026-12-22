@@ -6,7 +6,7 @@ vi.mock('../../src/utils/find-executable', () => ({ findExecutable: vi.fn() }))
 
 import fs from 'fs'
 import { execFileSync } from 'child_process'
-import { healthOfCommands, isExecutable } from '../../src/capture/hooks/hook-health'
+import { healthOfCommands, isCommandCurrent, isExecutable } from '../../src/capture/hooks/hook-health'
 import { buildHookCommand } from '../../src/capture/hooks/hook-command'
 import { findExecutable } from '../../src/utils/find-executable'
 
@@ -152,5 +152,52 @@ describe('isExecutable', () => {
       throw new Error('EACCES')
     })
     expect(isExecutable('/usr/bin/node', 'linux')).toBe(false)
+  })
+})
+
+// ─── Windows (WOR-241) ────────────────────────────────────────────────────────
+
+describe('healthOfCommands for a Windows shell', () => {
+  const WINDOWS_CMD = buildHookCommand({
+    nodePath: 'C:\\Program Files\\nodejs\\node.exe',
+    binaryPath: 'C:\\npm\\workscribe\\index.js',
+    args: '_hook --source claude-code',
+    shell: 'cmd',
+  })
+
+  it('counts a plain pinned command as guarded and healthy', () => {
+    expect(healthOfCommands([WINDOWS_CMD], 'cmd')).toEqual({
+      installed: true,
+      pinned: true,
+      guarded: true,
+      nodeMissing: false,
+      binaryMissing: false,
+      confirmedBroken: null,
+    })
+    expect(mockExec).not.toHaveBeenCalled()
+  })
+
+  it('names a missing Node or script', () => {
+    mockAccess.mockImplementation(() => {
+      throw new Error('ENOENT')
+    })
+    mockStat.mockImplementation(() => {
+      throw new Error('ENOENT')
+    })
+    expect(healthOfCommands([WINDOWS_CMD], 'cmd')).toMatchObject({ nodeMissing: true, binaryMissing: true })
+  })
+
+  it('still reads a bare POSIX command as unguarded when the machine writes posix', () => {
+    expect(healthOfCommands(['workscribe _hook --source claude-code'], 'posix').guarded).toBe(false)
+  })
+})
+
+describe('isCommandCurrent by shell', () => {
+  it('accepts a plain Windows command for a Windows shell, and rejects a POSIX guard there', () => {
+    const plain = '"/opt/node/bin/node" "/opt/bin/workscribe" _hook --source claude-code'
+    expect(isCommandCurrent(plain, 'cmd')).toBe(true)
+    expect(isCommandCurrent(GUARDED, 'cmd')).toBe(false)
+    expect(isCommandCurrent(GUARDED, 'posix')).toBe(true)
+    expect(isCommandCurrent(plain, 'posix')).toBe(false)
   })
 })
