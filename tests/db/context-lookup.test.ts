@@ -176,6 +176,34 @@ describe('findLatestFileSave: what counts as a save (WOR-175)', () => {
   })
 })
 
+describe('findLatestFileSave through a project file on Windows (WOR-250)', () => {
+  function savedAs(relativePath: string, storedPath: string): { db: DatabaseSync; save: number } {
+    const db = database('C:\\Code\\Cli')
+    const save = insertEvent(db, '2026-10-28T10:00:00.000Z', { filePath: storedPath, projectId: 1 })
+    db.prepare('INSERT INTO file (project_id, relative_path) VALUES (1, ?)').run(relativePath)
+    db.prepare("INSERT INTO event_file (event_id, file_id, action) VALUES (?, 1, 'save')").run(save)
+    return { db, save }
+  }
+
+  it('finds a file stored with / between folders', () => {
+    const { db, save } = savedAs('src/a.ts', 'C:\\Code\\Cli\\src\\a.ts')
+
+    expect(findLatestFileSave(db, 'C:\\Code\\Cli\\src\\a.ts', 'win32')).toEqual({
+      id: save,
+      capturedAt: '2026-10-28T10:00:00.000Z',
+    })
+  })
+
+  it('still finds a file stored before then, with \\', () => {
+    const { db, save } = savedAs('src\\a.ts', 'C:\\Code\\Cli\\src\\a.ts')
+
+    expect(findLatestFileSave(db, 'C:\\Code\\Cli\\src\\a.ts', 'win32')).toEqual({
+      id: save,
+      capturedAt: '2026-10-28T10:00:00.000Z',
+    })
+  })
+})
+
 describe('findLatestFileSave on Windows', () => {
   it('finds a save stored with other separators or capitals', () => {
     const db = database('C:\\Code\\Cli')

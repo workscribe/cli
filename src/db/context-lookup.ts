@@ -1,7 +1,7 @@
 import path from 'path'
 import type { MigrationDatabase } from './migration-types'
 import type { SummaryRow } from './summary-store'
-import { relativeInside, resolvedPath } from '../utils/working-directory'
+import { relativeInside, repoPath, resolvedPath } from '../utils/working-directory'
 import { isSamePath, pathKeySql, pathKeyValue } from '../utils/path-key'
 import { FILE_CREATE_ACTION, FILE_SAVE_ACTION } from './dimensions'
 
@@ -45,14 +45,23 @@ function projectFilesAt(
   db: MigrationDatabase,
   filePath: string,
   platform: NodeJS.Platform
-): { projectId: number; relativePath: string }[] {
+): { projectId: number; relativePath: string; legacyRelativePath: string }[] {
   const roots = db.prepare('SELECT project_id AS projectId, path FROM project_path').all() as {
     projectId: number
     path: string
   }[]
   return roots.flatMap((root) => {
     const relativePath = relativeInside(root.path, filePath, platform)
-    return relativePath ? [{ projectId: root.projectId, relativePath }] : []
+    // `legacyRelativePath` is the OS spelling rows were written in until paths became `/` everywhere (WOR-250)
+    return relativePath
+      ? [
+          {
+            projectId: root.projectId,
+            relativePath: repoPath(relativePath, platform),
+            legacyRelativePath: relativePath,
+          },
+        ]
+      : []
   })
 }
 
@@ -69,7 +78,7 @@ function latestSaveByProjectFile(
   const savesOfFile = db.prepare(
     `SELECT events.id, events.captured_at AS capturedAt, events.file_path AS filePath FROM file
      JOIN event_file ON event_file.file_id = file.id JOIN events ON events.id = event_file.event_id
-     WHERE file.project_id = ? AND file.relative_path = ? AND event_file.action IN ('${FILE_SAVE_ACTION}', '${FILE_CREATE_ACTION}')
+     WHERE file.project_id = ? AND file.relative_path IN (?, ?) AND event_file.action IN ('${FILE_SAVE_ACTION}', '${FILE_CREATE_ACTION}')
      ORDER BY events.captured_at DESC, events.id DESC LIMIT ${PROJECT_FILE_SAVES_SCANNED}`
   )
   const fileOnDisk = resolvedPath(filePath)
@@ -77,7 +86,11 @@ function latestSaveByProjectFile(
     storedPath !== null && isSamePath(resolvedPath(storedPath), fileOnDisk, platform)
   return latestOf(
     projectFilesAt(db, filePath, platform).map((projectFile) => {
-      const rows = savesOfFile.all(projectFile.projectId, projectFile.relativePath) as (EventPoint & {
+      const rows = savesOfFile.all(
+        projectFile.projectId,
+        projectFile.relativePath,
+        projectFile.legacyRelativePath
+      ) as (EventPoint & {
         filePath: string | null
       })[]
       const save = rows.find((row) => isThisFile(row.filePath))

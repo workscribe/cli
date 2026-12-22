@@ -192,4 +192,13 @@ describe('displayPath', () => {
     expect(displayPath('/Users/dev/api-old/notes.md', ROOT)).toBe('notes.md')
     expect(displayPath(`${ROOT}/src/index.ts`, null)).toBe('index.ts')
   })
+
+  it('shows a Windows file with / between folders, so macOS and Windows give the same text', () => {
+    expect(displayPath('C:\\Code\\Cli\\src\\utils\\a.ts', 'C:\\Code\\Cli', 'win32')).toBe('src/utils/a.ts')
+    expect(displayPath('C:\\Elsewhere\\notes.md', 'C:\\Code\\Cli', 'win32')).toBe('notes.md')
+  })
+
+  it('keeps a backslash in a POSIX file name', () => {
+    expect(displayPath(`${ROOT}/src/odd\\name.ts`, ROOT, 'linux')).toBe('src/odd\\name.ts')
+  })
 })

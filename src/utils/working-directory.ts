@@ -51,13 +51,25 @@ export function relativeInside(
 }
 
 /**
- * The file's path relative to the repo root, or null when it isn't inside it. The root is tried in each form the
- * file's own folder reaches it by, so a file opened through a symlink still matches.
+ * A path inside a repo as it is stored and shown: `/` between folders on every OS. Only Windows has another separator
+ * (a `\` in a POSIX file name is part of the name), so only there is it replaced.
  */
-export function pathInsideRoot(filePath: string, root: string): string | null {
+export function repoPath(relative: string, platform: NodeJS.Platform = process.platform): string {
+  return platform === 'win32' ? relative.replaceAll('\\', '/') : relative
+}
+
+/**
+ * The file's path relative to the repo root (`repoPath` form), or null when it isn't inside it. The root is tried in
+ * each form the file's own folder reaches it by, so a file opened through a symlink still matches.
+ */
+export function pathInsideRoot(
+  filePath: string,
+  root: string,
+  platform: NodeJS.Platform = process.platform
+): string | null {
   for (const form of rootForms(path.dirname(filePath), root)) {
-    const relative = relativeInside(form, filePath)
-    if (relative) return relative
+    const relative = relativeInside(form, filePath, platform)
+    if (relative) return repoPath(relative, platform)
   }
   return null
 }

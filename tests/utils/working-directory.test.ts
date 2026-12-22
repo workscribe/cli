@@ -2,7 +2,13 @@ import { describe, it, expect, onTestFinished } from 'vitest'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
-import { currentDirectory, relativeInside, rootForms } from '../../src/utils/working-directory'
+import {
+  currentDirectory,
+  pathInsideRoot,
+  relativeInside,
+  repoPath,
+  rootForms,
+} from '../../src/utils/working-directory'
 
 /** A real repo folder, `real/api/src`, and a symlink `link` → `real` beside it, in a resolved temp folder. */
 function symlinkedRepo(): { realRoot: string; linkedRoot: string } {
@@ -65,5 +71,32 @@ describe('relativeInside', () => {
   it('reads Windows paths by their own rules: separators and case make no difference', () => {
     expect(relativeInside('C:\\Code\\Cli', 'c:/code/cli/src/a.ts', 'win32')).toBe('src\\a.ts')
     expect(relativeInside('C:\\Code\\Cli', 'D:\\Code\\Cli\\a.ts', 'win32')).toBeNull()
+  })
+})
+
+describe('repoPath', () => {
+  it('writes a Windows path with / between folders', () => {
+    expect(repoPath('src\\utils\\a.ts', 'win32')).toBe('src/utils/a.ts')
+    expect(repoPath('src/a.ts', 'win32')).toBe('src/a.ts')
+  })
+
+  it('leaves a POSIX path alone, a file name with a backslash included', () => {
+    expect(repoPath('src/a.ts', 'linux')).toBe('src/a.ts')
+    expect(repoPath('src/odd\\name.ts', 'linux')).toBe('src/odd\\name.ts')
+    expect(repoPath('src/odd\\name.ts', 'darwin')).toBe('src/odd\\name.ts')
+  })
+})
+
+describe('pathInsideRoot', () => {
+  it('gives a Windows file its path with / on any machine', () => {
+    expect(pathInsideRoot('c:/code/cli/src/utils/a.ts', 'C:\\Code\\Cli', 'win32')).toBe('src/utils/a.ts')
+  })
+
+  it('gives a POSIX file its path unchanged, with a backslash in a name kept', () => {
+    expect(pathInsideRoot('/code/cli/src/odd\\name.ts', '/code/cli', 'linux')).toBe('src/odd\\name.ts')
+  })
+
+  it('is null for a file outside the root', () => {
+    expect(pathInsideRoot('D:\\Code\\Cli\\a.ts', 'C:\\Code\\Cli', 'win32')).toBeNull()
   })
 })
