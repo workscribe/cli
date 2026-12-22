@@ -93,6 +93,7 @@ Run `workscribe status`: it names what it finds. The usual causes:
 - **Claude Code** runs a hook in Git Bash, or in PowerShell when Git Bash isn't installed. `init` writes a `shell` field on each Workscribe hook to match: `bash` when it finds Git Bash (through `CLAUDE_CODE_GIT_BASH_PATH`, a Git `bash` on your PATH (not the WSL `bash.exe` in System32), or Git's usual folders), else `powershell`. If you install or remove Git for Windows later, `init` calls the hooks outdated and offers the update (`status` doesn't notice this change, only a missing Node or script); run `workscribe init` again and accept it. A Claude Code version old enough to ignore the `shell` field runs the hook in its own default shell, which may not read the form `init` wrote: update Claude Code.
 - **Antigravity** starts a hook through `cmd.exe` on Windows, so its command is a plain quoted path to Node and to Workscribe. A path with a double quote in it (`"`), or a `%` in it, can't be written safely for `cmd.exe`, and a `$` or backtick in a path can't be for Git Bash; install Workscribe where the path has none.
 - **There is no `|| true` guard on Windows.** If Node or Workscribe has moved, the agent logs or shows a failing hook until you run `workscribe init` again; `workscribe status` names the missing file.
+- **Antigravity events stopped appearing:** run `workscribe status`. A failing hook shows nothing on Antigravity's screen (the failure is only in its log), so capture can stop without any sign.
 
 ## Commands aren't captured in Git Bash (Windows)
 
