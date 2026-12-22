@@ -7,7 +7,7 @@ import { defaultExecutableEnvironment, findExecutable } from '../../utils/find-e
 import { resolveWorkscribeBinary } from '../shell-hook'
 import { readJsonConfig, writeJsonConfig } from './config-file'
 import { healthOfCommands, isCommandCurrent, type HookHealth } from './hook-health'
-import { parseClaudeHook } from './claude-code-payload'
+import { EDIT_TOOLS, SHELL_TOOLS, parseClaudeHook } from './claude-code-payload'
 import { buildHookCommand, hookMarker, isWorkscribeHook, type HookShell } from './hook-command'
 
 const SOURCE = 'claude-code'
@@ -22,14 +22,14 @@ interface ExpectedHook {
   async: boolean
 }
 
-// Edits as well as commands: a finished Bash call, or a file the agent changed (WOR-136). Failures stay Bash-only,
-// because a failed edit changed nothing
-const TOOL_MATCHER = 'Bash|Edit|Write|MultiEdit|NotebookEdit'
-const FAILURE_MATCHER = 'Bash'
+// Edits as well as commands: a finished Bash or PowerShell call, or a file the agent changed (WOR-136). Failures are
+// for the shell tools only, because a failed edit changed nothing
+const FAILURE_MATCHER = SHELL_TOOLS.join('|')
+const TOOL_MATCHER = [...SHELL_TOOLS, ...EDIT_TOOLS].join('|')
 
 const EXPECTED_HOOKS: ExpectedHook[] = [
   { event: 'PostToolUse', matcher: TOOL_MATCHER, async: true },
-  // Failed Bash calls only fire this one, with the exit code in `error` — PostToolUse alone never sees a failure
+  // Failed shell calls only fire this one, with the exit code in `error` — PostToolUse alone never sees a failure
   { event: 'PostToolUseFailure', matcher: FAILURE_MATCHER, async: true },
   { event: 'UserPromptSubmit', async: false },
   // How a session ended, and the agent's own recaps when capture.agentMessages is on. An async SessionEnd hook still

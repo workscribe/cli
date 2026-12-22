@@ -1,6 +1,7 @@
 // The one shape every agent's hook payload is parsed into, so the handler that stores it knows nothing about any
 // agent's payload. Pure.
 import type { AgentMessageKind } from '../../db/agent-sessions'
+import type { ShellDialect } from '../shell-dialect'
 
 /**
  * How a command ended. `failed` is for a tool that says the command failed without giving a code — Cursor, Gemini CLI,
@@ -27,6 +28,8 @@ export type HookEvent =
       sessionId: string | null
       /** What the agent said the command is for, where its payload says (Claude Code's `description`); not redacted yet */
       intent?: string
+      /** The shell syntax the command is written in; absent means posix */
+      dialect?: ShellDialect
     }
   | {
       kind: 'edit'

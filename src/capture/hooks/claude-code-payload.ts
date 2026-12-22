@@ -4,6 +4,7 @@
 import { optionalLineCount, type EditCounts } from '../edit-counts'
 import { asRecord, parsePayloadRecord, stringOf, type Payload } from './payload'
 import type { AgentMessageKind } from '../../db/agent-sessions'
+import type { ShellDialect } from '../shell-dialect'
 import type { HookEvent, Outcome } from './event'
 
 /** The edit tools the hook matches. 2.1.319 has no MultiEdit, so its shape isn't pinned by a fixture. */
@@ -139,7 +140,15 @@ export function parseSessionEventPayload(raw: string, event: SessionEvent): Agen
   }
 }
 
-/** The Claude Code events that report a finished Bash command — the success and the failure halves. */
+/** Claude Code's shell tools: `Bash`, and `PowerShell`, which it has on Windows. */
+const POWERSHELL_TOOL = 'PowerShell'
+export const SHELL_TOOLS = ['Bash', POWERSHELL_TOOL] as const
+
+function isShellTool(toolName: unknown): boolean {
+  return (SHELL_TOOLS as readonly unknown[]).includes(toolName)
+}
+
+/** The Claude Code events that report a finished shell command — the success and the failure halves. */
 export const TOOL_EVENTS = ['PostToolUse', 'PostToolUseFailure'] as const
 export type ToolEvent = (typeof TOOL_EVENTS)[number]
 
@@ -157,15 +166,18 @@ export interface HookCommand {
   sessionId: string | null
   /** The description Claude Code writes for the command ("Run the retention tests"). Null if not sent or not text */
   description: string | null
+  /** Set for the PowerShell tool only, whose commands are read by PowerShell's syntax */
+  dialect?: ShellDialect
 }
 
-// PostToolUseFailure's `error` starts with this for a Bash command that ran and exited
+// PostToolUseFailure's `error` starts with this for a shell command that ran and exited
 const EXIT_CODE_LINE = /^Exit code (\d+)/
 
 /**
- * The exit code an event implies. Claude Code fires PostToolUse only when a Bash call succeeds and
+ * The exit code an event implies. Claude Code fires PostToolUse only when a shell call succeeds and
  * PostToolUseFailure only when it fails (checked against Claude Code 2.1.311 — see
- * tests/fixtures/claude-code-hooks/). Only the first line of `error` is read; its output never is.
+ * tests/fixtures/claude-code-hooks/; PowerShell calls against 2.1.355). Only the first line of `error` is read; its
+ * output never is.
  */
 function exitCodeOfToolEvent(event: ToolEvent, payload: Payload): number | null {
   if (event === 'PostToolUse') return 0
@@ -178,8 +190,9 @@ function exitCodeOfToolEvent(event: ToolEvent, payload: Payload): number | null 
 export function parseHookPayload(raw: string, event: ToolEvent = 'PostToolUse'): HookCommand | null {
   if (!raw.trim()) return null
   const payload = JSON.parse(raw) as Payload
-  // The hook's matcher is `Bash`, but settings can be edited: exit codes only mean something for shell commands
-  if (payload.tool_name !== undefined && payload.tool_name !== 'Bash') return null
+  // The hook's matcher names the shell tools, but settings can be edited: exit codes only mean something for them
+  const toolName = payload.tool_name
+  if (toolName !== undefined && !isShellTool(toolName)) return null
   const toolInput = payload.tool_input as Payload | undefined
   const command = typeof toolInput?.command === 'string' ? toolInput.command : null
   const cwd = typeof payload.cwd === 'string' ? payload.cwd : null
@@ -187,7 +200,9 @@ export function parseHookPayload(raw: string, event: ToolEvent = 'PostToolUse'):
   const durationMs = typeof payload.duration_ms === 'number' ? payload.duration_ms : null
   const sessionId = typeof payload.session_id === 'string' && payload.session_id !== '' ? payload.session_id : null
   const description = typeof toolInput?.description === 'string' ? toolInput.description : null
-  return { command, cwd, exitCode: exitCodeOfToolEvent(event, payload), durationMs, sessionId, description }
+  const exitCode = exitCodeOfToolEvent(event, payload)
+  const dialect = toolName === POWERSHELL_TOOL ? { dialect: 'pwsh' as const } : {}
+  return { command, cwd, exitCode, durationMs, sessionId, description, ...dialect }
 }
 
 interface UserPromptPayload {
@@ -214,7 +229,7 @@ function outcomeOfExitCode(exitCode: number | null): Outcome {
 }
 
 function parseToolEvent(raw: string, event: ToolEvent): HookEvent | null {
-  // A failure is always a Bash command: the failure hook matches nothing else, and a failed edit changed nothing
+  // A failure is always a shell command: the failure hook matches nothing else, and a failed edit changed nothing
   const edit = event === 'PostToolUse' ? parseEditPayload(raw) : null
   if (edit) {
     const { file, cwd, linesAdded, linesRemoved, sessionId, isNew } = edit

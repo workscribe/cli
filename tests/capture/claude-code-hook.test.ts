@@ -109,7 +109,7 @@ const SETTINGS_FROM_3_2 = JSON.stringify({
   },
 })
 
-const TOOL_MATCHER = 'Bash|Edit|Write|MultiEdit|NotebookEdit'
+const TOOL_MATCHER = 'Bash|PowerShell|Edit|Write|MultiEdit|NotebookEdit'
 const sessionHook = (event: string) => ({
   hooks: [{ type: 'command', command: guarded(`_hook --source claude-code --event ${event}`), async: true }],
 })
@@ -124,7 +124,7 @@ const SETTINGS_WITH_CURRENT_HOOKS = JSON.stringify({
     ],
     PostToolUseFailure: [
       {
-        matcher: 'Bash',
+        matcher: 'Bash|PowerShell',
         hooks: [
           { type: 'command', command: guarded('_hook --source claude-code --event PostToolUseFailure'), async: true },
         ],
@@ -304,7 +304,7 @@ describe('claudeCodeIntegration.install', () => {
     claudeCodeIntegration.install()
     const written = JSON.parse(mockFs.writeFileSync.mock.calls[0][1] as string)
     expect(written.hooks.PostToolUse[0].matcher).toBe(TOOL_MATCHER)
-    expect(written.hooks.PostToolUseFailure[0].matcher).toBe('Bash')
+    expect(written.hooks.PostToolUseFailure[0].matcher).toBe('Bash|PowerShell')
   })
 })
 
@@ -521,14 +521,14 @@ describe('claudeCodeIntegration — the failure hook (WOR-127)', () => {
   const writtenSettings = () =>
     JSON.parse(mockFs.writeFileSync.mock.calls.at(-1)?.[1] as string) as { hooks: Record<string, unknown[]> }
 
-  it('installs PostToolUseFailure for Bash, async, so failed commands record their exit code', () => {
+  it('installs PostToolUseFailure for both shell tools, async, so failed commands record their exit code', () => {
     mockFs.existsSync.mockReturnValue(false)
 
     claudeCodeIntegration.install()
 
     expect(writtenSettings().hooks.PostToolUseFailure).toEqual([
       {
-        matcher: 'Bash',
+        matcher: 'Bash|PowerShell',
         hooks: [
           { type: 'command', command: guarded('_hook --source claude-code --event PostToolUseFailure'), async: true },
         ],
