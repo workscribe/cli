@@ -623,7 +623,7 @@ It finds today's work too, without running `workscribe summary` first: if the da
   ],
   "file": {                                  // with --file only; null if the thread has no saves of the file
     "path": "/Users/me/api/src/auth.ts",
-    "relativePath": "src/auth.ts",           // relative to the repo root, or just the file name
+    "relativePath": "src/auth.ts",           // relative to the repo root with / between folders on every system, or just the file name
     "firstSavedAt": "2026-08-20T10:05:00.000Z",
     "lastSavedAt": "2026-08-20T11:40:00.000Z", // the latest edit, including ones added onto an earlier save — up to 30 s after the thread's endedAt
     "saveCount": 6,                          // changes recorded, by you or a coding agent: one per file, folder and source per 30 seconds at most

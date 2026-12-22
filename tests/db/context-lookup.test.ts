@@ -176,31 +176,36 @@ describe('findLatestFileSave: what counts as a save (WOR-175)', () => {
   })
 })
 
-describe('findLatestFileSave through a project file on Windows (WOR-250)', () => {
-  function savedAs(relativePath: string, storedPath: string): { db: DatabaseSync; save: number } {
-    const db = database('C:\\Code\\Cli')
-    const save = insertEvent(db, '2026-10-28T10:00:00.000Z', { filePath: storedPath, projectId: 1 })
-    db.prepare('INSERT INTO file (project_id, relative_path) VALUES (1, ?)').run(relativePath)
+describe('findLatestFileSave through a project file, read by Windows rules (WOR-250)', () => {
+  /**
+   * A save stored under a symlink to the checkout, linked to the project file `storedRelativePath`, and the real path
+   * asked about. The two paths differ, so only the project-file lookup can connect them. `win32` makes the lookup
+   * read the paths by Windows rules, which spell the path inside the root with a backslash.
+   */
+  function savedThroughLink(storedRelativePath: string): { db: DatabaseSync; save: number; asked: string } {
+    const { root, link } = checkouts()
+    fs.mkdirSync(path.join(root, 'src'))
+    fs.writeFileSync(path.join(root, 'src', 'a.ts'), '')
+    const db = database(root)
+    const save = insertEvent(db, '2026-10-28T10:00:00.000Z', { filePath: path.join(link, 'src', 'a.ts'), projectId: 1 })
+    db.prepare('INSERT INTO file (project_id, relative_path) VALUES (1, ?)').run(storedRelativePath)
     db.prepare("INSERT INTO event_file (event_id, file_id, action) VALUES (?, 1, 'save')").run(save)
-    return { db, save }
+    const asked = path.join(root, 'src', 'a.ts')
+    // Without this the tests could pass through the direct-path lookup, and prove nothing about the project file
+    expect(db.prepare('SELECT id FROM events WHERE file_path = ?').get(asked)).toBeUndefined()
+    return { db, save, asked }
   }
 
-  it('finds a file stored with / between folders', () => {
-    const { db, save } = savedAs('src/a.ts', 'C:\\Code\\Cli\\src\\a.ts')
+  it('finds a file stored through a symlink with / between folders', () => {
+    const { db, save, asked } = savedThroughLink('src/a.ts')
 
-    expect(findLatestFileSave(db, 'C:\\Code\\Cli\\src\\a.ts', 'win32')).toEqual({
-      id: save,
-      capturedAt: '2026-10-28T10:00:00.000Z',
-    })
+    expect(findLatestFileSave(db, asked, 'win32')).toEqual({ id: save, capturedAt: '2026-10-28T10:00:00.000Z' })
   })
 
-  it('still finds a file stored before then, with \\', () => {
-    const { db, save } = savedAs('src\\a.ts', 'C:\\Code\\Cli\\src\\a.ts')
+  it('still finds a file stored through a symlink before then, with \\', () => {
+    const { db, save, asked } = savedThroughLink('src\\a.ts')
 
-    expect(findLatestFileSave(db, 'C:\\Code\\Cli\\src\\a.ts', 'win32')).toEqual({
-      id: save,
-      capturedAt: '2026-10-28T10:00:00.000Z',
-    })
+    expect(findLatestFileSave(db, asked, 'win32')).toEqual({ id: save, capturedAt: '2026-10-28T10:00:00.000Z' })
   })
 })
 

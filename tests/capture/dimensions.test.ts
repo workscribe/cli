@@ -103,7 +103,7 @@ describe('fileEventDimensions', () => {
       config: createTestConfig(),
     })
 
-    expect(dimensions.files).toEqual([{ relativePath: path.join('src', 'index.ts'), action: 'save' }])
+    expect(dimensions.files).toEqual([{ relativePath: 'src/index.ts', action: 'save' }])
   })
 
   /** An open repo with a submodule inside it, and the submodule's own repo context. */
@@ -131,7 +131,7 @@ describe('fileEventDimensions', () => {
     expect(dimensions).toMatchObject({
       project: { identity: 'remote:github.com/acme/site' },
       branch: null,
-      files: [{ relativePath: path.join('src', 'x.ts') }],
+      files: [{ relativePath: 'src/x.ts' }],
     })
   })
 

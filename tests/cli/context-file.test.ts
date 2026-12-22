@@ -63,7 +63,7 @@ describe('getFileDetails — a repo opened through a symlink', () => {
       path: linkedFile,
       relativePath: 'README.md',
       commits: [{ hash: 'a1b2c3d', subject: 'docs', committedAt: '2026-10-25T09:20:00+01:00' }],
-      editedAlongside: { files: [path.join('src', 'a.ts')], total: 1 },
+      editedAlongside: { files: ['src/a.ts'], total: 1 },
     })
   })
 })
