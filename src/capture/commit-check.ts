@@ -8,7 +8,7 @@ export function commitSubjectOf(message: string): string {
 }
 
 interface CommitCheck {
-  /** The code the hook reported: only a command with none is checked */
+  /** The code the hook reported: a command with none, or a 0 that may cover only part of the call, is checked */
   exitCode: number | null
   category: string
   metadata: Record<string, unknown>
@@ -17,12 +17,14 @@ interface CommitCheck {
 }
 
 /**
- * The exit code to store for a commit that reported none: `FAILED_EXIT_CODE` when `HEAD` isn't the commit the command named, so
- * a rejected commit (a hook, nothing staged) doesn't read as "Committed:". A commit that landed, one with no message
- * to compare (`--amend --no-edit`) and one git couldn't be asked about stay unknown. Never changes a known code.
+ * The exit code to store for a commit that reported none, or a 0: `FAILED_EXIT_CODE` when `HEAD` isn't the commit the
+ * command named, so a rejected commit (a hook, nothing staged) doesn't read as "Committed:". A 0 is checked too, since
+ * a call that reports one code for several steps (`git commit …; echo done`) can exit 0 with its commit rejected. A
+ * commit that landed, one with no message to compare (`--amend --no-edit`) and one git couldn't be asked about keep
+ * the code they had. Never changes a non-zero code.
  */
 export function exitCodeAfterCommitCheck({ exitCode, category, metadata, headSubject }: CommitCheck): number | null {
-  if (exitCode !== null || category !== 'shipping' || headSubject === null) return exitCode
+  if ((exitCode !== null && exitCode !== 0) || category !== 'shipping' || headSubject === null) return exitCode
   const message = metadata.message
   if (typeof message !== 'string' || commitSubjectOf(message) === '') return exitCode
   return commitSubjectOf(message) === commitSubjectOf(headSubject) ? exitCode : FAILED_EXIT_CODE

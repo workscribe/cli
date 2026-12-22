@@ -859,6 +859,22 @@ describe('captureCommand — the commit check, for a source that reports no fail
     expect(mockInsertEvent.mock.calls[0][0].exit_code).toBeNull()
   })
 
+  it('checks a reported 0 as well, since it may cover a call whose commit was rejected', () => {
+    vi.mocked(latestCommitSubject).mockReturnValue('an earlier commit')
+
+    captureCommand({ ...commit, exitCode: 0, verifyCommit: true })
+
+    expect(mockInsertEvent.mock.calls[0][0].exit_code).toBe(-1)
+  })
+
+  it('keeps a reported 0 for a commit that landed', () => {
+    vi.mocked(latestCommitSubject).mockReturnValue('fix: bug')
+
+    captureCommand({ ...commit, exitCode: 0, verifyCommit: true })
+
+    expect(mockInsertEvent.mock.calls[0][0].exit_code).toBe(0)
+  })
+
   it('never asks git for a source that did not turn it on', () => {
     captureCommand(commit)
 
