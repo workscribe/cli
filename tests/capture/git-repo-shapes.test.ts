@@ -4,6 +4,7 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import { getRepoContext, probeDirectory } from '../../src/capture/git'
+import { pathKey } from '../../src/utils/path-key'
 import { createTestConfig } from '../helpers/config'
 import { isolatedGitEnv } from '../helpers/git-env'
 
@@ -39,9 +40,20 @@ function git(folder: string, ...args: string[]): string {
   }).trim()
 }
 
+/** Git writes a folder its own way (`C:/Users/…` on Windows), so folders are compared as the product compares paths. */
+function expectSameFolder(actual: string | null | undefined, expected: string): void {
+  expect(pathKey(actual ?? '')).toBe(pathKey(expected))
+}
+
+/** The repo root a probe found, or null when it found none. */
+function probedRoot(folder: string): string | null {
+  const probe = probeDirectory(folder)
+  return probe.outcome === 'repo' ? probe.root : null
+}
+
 /** A new temp folder, resolved: on macOS the temp folder is behind a symlink and git reports it resolved. */
 function makeFolder(name: string): string {
-  const parent = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'workscribe-shapes-')))
+  const parent = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'workscribe-shapes-')))
   createdFolders.push(parent)
   const folder = path.join(parent, name)
   fs.mkdirSync(folder)
@@ -67,7 +79,7 @@ describe('getRepoContext — every repo shape agrees with git', () => {
 
     for (const folder of [repo, path.join(repo, 'src', 'deep')]) {
       const context = getRepoContext(folder, config)
-      expect(context.root).toBe(repo)
+      expectSameFolder(context.root, repo)
       expect(context.branch).toBe(branchOf(folder))
       expect(context.branch).toBe('main')
     }
@@ -78,9 +90,9 @@ describe('getRepoContext — every repo shape agrees with git', () => {
 
     const context = getRepoContext(repo, config)
 
-    expect(context.root).toBe(repo)
+    expectSameFolder(context.root, repo)
     expect(context.branch).toBe('trunk')
-    expect(probeDirectory(repo)).toMatchObject({ outcome: 'repo', root: repo })
+    expectSameFolder(probedRoot(repo), repo)
   })
 
   it('reads a detached HEAD as no branch', () => {
@@ -106,17 +118,16 @@ describe('getRepoContext — every repo shape agrees with git', () => {
     const mainContext = getRepoContext(main, config)
     const worktreeContext = getRepoContext(worktree, config)
 
-    expect(worktreeContext.root).toBe(worktree)
+    expectSameFolder(worktreeContext.root, worktree)
     expect(worktreeContext.branch).toBe('wt-branch')
     expect(mainContext.branch).toBe('main')
     // No remote: both are the one shared git folder
     expect(worktreeContext.project).toEqual(mainContext.project)
-    expect(mainContext.project).toEqual({ identity: `local:${path.join(main, '.git')}`, kind: 'local' })
-    expect(probeDirectory(worktree)).toMatchObject({
-      outcome: 'repo',
-      root: worktree,
-      commonDir: path.join(main, '.git'),
-    })
+    expect(mainContext.project?.kind).toBe('local')
+    expectSameFolder(mainContext.project?.identity.replace(/^local:/, ''), path.join(main, '.git'))
+    expectSameFolder(probedRoot(worktree), worktree)
+    const worktreeProbe = probeDirectory(worktree)
+    expectSameFolder(worktreeProbe.outcome === 'repo' ? worktreeProbe.commonDir : null, path.join(main, '.git'))
   })
 
   it('reads a submodule as its own repo', () => {
@@ -127,7 +138,7 @@ describe('getRepoContext — every repo shape agrees with git', () => {
 
     const context = getRepoContext(submodule, config)
 
-    expect(context.root).toBe(submodule)
+    expectSameFolder(context.root, submodule)
     expect(context.branch).toBe(branchOf(submodule))
   })
 
@@ -152,8 +163,10 @@ describe('getRepoContext — every repo shape agrees with git', () => {
     fs.mkdirSync(path.join(repo, 'src'))
 
     for (const folder of [repo, path.join(repo, 'src')]) {
-      expect(getRepoContext(folder, config)).toMatchObject({ root: repo, branch: 'main' })
-      expect(probeDirectory(folder)).toMatchObject({ outcome: 'repo', root: repo })
+      const context = getRepoContext(folder, config)
+      expectSameFolder(context.root, repo)
+      expect(context.branch).toBe('main')
+      expectSameFolder(probedRoot(folder), repo)
     }
   })
 
