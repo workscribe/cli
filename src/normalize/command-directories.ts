@@ -8,6 +8,12 @@ import { parseGitInvocation } from './git-invocation'
 import { DEFAULT_DIALECT, isPowerShell, type ShellDialect } from '../capture/shell-dialect'
 import { pathModuleOf } from '../utils/path-key'
 
+/** What a path is read against: what `~` stands for, and whose rules say what a path is */
+interface FolderReading {
+  home: string
+  pathRules: path.PlatformPath
+}
+
 // What the shell expands before `cd` sees it: none of these can be followed from the text
 export const NOT_LITERAL = /[$`*?{}()[\]<>|;&]/
 
@@ -15,7 +21,7 @@ export const NOT_LITERAL = /[$`*?{}()[\]<>|;&]/
  * A path as a folder: absolute, or `~` and `~/…` read against `home`. Null for anything else — a relative path (where
  * the shell stood is not known: a hook may report the folder after the command), `~user`, `-`, or an expansion.
  */
-function folderOf(target: string, home: string, pathRules: path.PlatformPath): string | null {
+function folderOf(target: string, { home, pathRules }: FolderReading): string | null {
   if (target === '' || NOT_LITERAL.test(target)) return null
   if (target === '~') return home
   if (target.startsWith('~/')) return pathRules.join(home, target.slice(2))
@@ -26,16 +32,16 @@ function folderOf(target: string, home: string, pathRules: path.PlatformPath): s
  * The folder a `cd` step goes to, or null when it can't be followed. `cd` alone and `cd -` go where only the shell knows.
  * Options (`-P`, `-L`, `-e`) and the `--` that ends them are not the folder; a lone `-` is, and `folderOf` refuses it.
  */
-function cdFolder(words: string[], home: string, pathRules: path.PlatformPath): string | null {
+function cdFolder(words: string[], reading: FolderReading): string | null {
   const arguments_ = words.slice(1).filter((word) => word === '-' || !word.startsWith('-') || word === '--')
   const folders = arguments_.filter((word) => word !== '--')
-  return folders.length === 1 ? folderOf(folders[0], home, pathRules) : null
+  return folders.length === 1 ? folderOf(folders[0], reading) : null
 }
 
 /** A later `-C` is read from the one before it, unless it names a folder of its own (`~/…`). */
-function nextFolder(current: string, next: string, home: string, pathRules: path.PlatformPath): string | null {
-  if (next.startsWith('~')) return folderOf(next, home, pathRules)
-  return NOT_LITERAL.test(next) ? null : pathRules.resolve(current, next)
+function nextFolder(current: string, next: string, reading: FolderReading): string | null {
+  if (next.startsWith('~')) return folderOf(next, reading)
+  return NOT_LITERAL.test(next) ? null : reading.pathRules.resolve(current, next)
 }
 
 /**
@@ -43,20 +49,18 @@ function nextFolder(current: string, next: string, home: string, pathRules: path
  * undefined when the step isn't a git command that changes folder. A `--git-dir` with no work tree points git at another
  * repo than the folder, so the folder says nothing of where it worked.
  */
-function gitFolder(step: string, home: string, pathRules: path.PlatformPath): string | null | undefined {
+function gitFolder(step: string, reading: FolderReading): string | null | undefined {
   const invocation = parseGitInvocation(step)
   if (invocation === null) return undefined
   const { directories, workTree, gitDir } = invocation
-  if (workTree !== null) return folderOf(workTree, home, pathRules)
+  if (workTree !== null) return folderOf(workTree, reading)
   if (gitDir !== null) return null
   if (directories.length === 0) return undefined
-  const first = folderOf(directories[0], home, pathRules)
+  const first = folderOf(directories[0], reading)
   if (first === null) return null
   return directories
     .slice(1)
-    .reduce<
-      string | null
-    >((current, next) => (current === null ? null : nextFolder(current, next, home, pathRules)), first)
+    .reduce<string | null>((current, next) => (current === null ? null : nextFolder(current, next, reading)), first)
 }
 
 // The shell commands that move it somewhere without being a `cd` to follow: nothing after them can be placed
@@ -93,13 +97,13 @@ export function directoriesOfCommand({
   platform = process.platform,
 }: CommandDirectoriesInput): string[] | null {
   if (isPowerShell(dialect)) return null
-  const pathRules = pathModuleOf(platform)
+  const reading = { home, pathRules: pathModuleOf(platform) }
   const visited: string[] = []
   for (const step of commandSteps(command)) {
     const simple = simpleCommandOf(step)
     const words = shellWords(simple).map(({ word }) => word)
     if (movesUnfollowably(step, words)) return null
-    const folder = words[0] === 'cd' ? cdFolder(words, home, pathRules) : gitFolder(simple, home, pathRules)
+    const folder = words[0] === 'cd' ? cdFolder(words, reading) : gitFolder(simple, reading)
     if (folder === null) return null
     if (folder !== undefined) visited.push(folder)
   }
