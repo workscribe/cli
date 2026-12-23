@@ -11,6 +11,7 @@ import {
   pinnedBinaryPath,
   pinnedNodePath,
 } from '../../src/capture/hooks/hook-command'
+import { findExecutable } from '../../src/utils/find-executable'
 
 const PINNED = buildHookCommand({
   nodePath: '/opt/node/bin/node',
@@ -90,6 +91,9 @@ describe('pinnedBinaryPath', () => {
 
 // Claude Code runs hook commands through the shell; with the binary gone they must exit 0 and print nothing
 describe('the guarded commands in a real shell', () => {
+  // By its full path, since PATH is emptied below. Git for Windows has no /bin/sh the host can start
+  const SH = findExecutable('sh') ?? '/bin/sh'
+
   it.each([
     [
       'pinned, binary removed',
@@ -115,7 +119,7 @@ describe('the guarded commands in a real shell', () => {
   })
 
   it('bare, workscribe not on PATH: exits 0 silently', () => {
-    const result = spawnSync('/bin/sh', ['-c', BARE], { encoding: 'utf-8', env: { PATH: '/nonexistent' } })
+    const result = spawnSync(SH, ['-c', BARE], { encoding: 'utf-8', env: { PATH: '/nonexistent' } })
     expect(result.status).toBe(0)
     expect(result.stdout).toBe('')
     expect(result.stderr).toBe('')

@@ -55,7 +55,11 @@ describe('healthOfCommands', () => {
   })
 
   it('says the Node.js a pinned hook runs is gone', () => {
+    // POSIX asks whether it may run (access), Windows whether it is a file (stat)
     mockAccess.mockImplementation(() => {
+      throw new Error('ENOENT')
+    })
+    mockStat.mockImplementation(() => {
       throw new Error('ENOENT')
     })
 

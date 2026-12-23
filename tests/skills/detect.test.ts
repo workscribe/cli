@@ -1,4 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
+import path from 'path'
 import { detectAgents, type DetectionEnvironment } from '../../src/skills/detect'
 
 const HOME = '/Users/dev'
@@ -6,12 +7,13 @@ const HOME = '/Users/dev'
 function machine(
   options: { folders?: string[]; commands?: string[]; extensions?: string[] } = {}
 ): DetectionEnvironment & { isCommandInstalled: ReturnType<typeof vi.fn> } {
-  const folders = new Set((options.folders ?? []).map((folder) => `${HOME}/${folder}`))
+  const folders = new Set((options.folders ?? []).map((folder) => path.join(HOME, folder)))
   return {
     homeDir: HOME,
     isCommandInstalled: vi.fn((command: string) => (options.commands ?? []).includes(command)),
     pathExists: (absolutePath) => folders.has(absolutePath),
-    listDirectory: (absolutePath) => (absolutePath === `${HOME}/.vscode/extensions` ? (options.extensions ?? []) : []),
+    listDirectory: (absolutePath) =>
+      absolutePath === path.join(HOME, '.vscode', 'extensions') ? (options.extensions ?? []) : [],
   }
 }
 

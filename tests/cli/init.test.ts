@@ -90,6 +90,7 @@ vi.mock('../../src/skills/installer', () => ({ installSkill: vi.fn(), readInstal
 vi.mock('../../src/skills/package-path', () => ({ resolvePackagedSkillDir: vi.fn(() => '/pkg/skills/workscribe') }))
 
 import fs from 'fs'
+import path from 'path'
 import { Command } from 'commander'
 import prompts from 'prompts'
 import { readConfig } from '../../src/config'
@@ -504,7 +505,7 @@ describe('workscribe init — agent skill step', () => {
 
   it('offers an update for an outdated copy and leaves a folder it does not own alone', async () => {
     vi.mocked(readInstallState).mockImplementation((folder: string) =>
-      folder.endsWith('.claude/skills') ? { kind: 'outdated', version: '1.9.0' } : { kind: 'not-ours' }
+      folder.endsWith(path.join('.claude', 'skills')) ? { kind: 'outdated', version: '1.9.0' } : { kind: 'not-ours' }
     )
     mockPromptAnswers({ installSkill: [true] })
 

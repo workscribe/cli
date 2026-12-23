@@ -76,6 +76,7 @@ vi.mock('../../src/skills/installer', () => ({
 }))
 
 import fs from 'fs'
+import path from 'path'
 import { Command } from 'commander'
 import { detectAgents } from '../../src/skills/detect'
 import { readInstallState } from '../../src/skills/installer'
@@ -426,12 +427,14 @@ describe('workscribe status — agent skill', () => {
   const skillLines = () =>
     mockLog.plain.mock.calls
       .map(([line]: unknown[]) => String(line))
-      .filter((line) => line.includes('~/.claude/skills') || line.includes('~/.cursor/skills'))
+      .filter((line) => ['.claude', '.cursor'].some((folder) => line.includes(path.join('~', folder, 'skills'))))
 
   it('shows one line per detected agent with its state and the fix', async () => {
     vi.mocked(detectAgents).mockReturnValue([agent('claude-code'), agent('cursor')])
     vi.mocked(readInstallState).mockImplementation((folder: string) =>
-      folder.endsWith('.claude/skills') ? { kind: 'installed', version: '0.0.0-test' } : { kind: 'not-installed' }
+      folder.endsWith(path.join('.claude', 'skills'))
+        ? { kind: 'installed', version: '0.0.0-test' }
+        : { kind: 'not-installed' }
     )
 
     await makeProgram().parseAsync(['status'], { from: 'user' })

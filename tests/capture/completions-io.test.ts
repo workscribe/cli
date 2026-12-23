@@ -33,7 +33,7 @@ describe('updateCompletions on a real rc file', () => {
 
     const content = fs.readFileSync(rcFile, 'utf-8')
     expect(content.startsWith(OWN_LINES)).toBe(true)
-    expect(content).toContain(`if [ -f "${WORKSCRIBE_DIR}/completion.zsh" ]; then`)
+    expect(content).toContain(`if [ -f "${path.join(WORKSCRIBE_DIR, 'completion.zsh')}" ]; then`)
     expect(content).not.toMatch(/^autoload -Uz compinit/m)
     expect(isCompletionsOutdated(shell)).toBe(false)
     const backups = backupsIn(directory)

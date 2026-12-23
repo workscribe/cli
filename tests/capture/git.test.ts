@@ -9,6 +9,7 @@ import fs from 'fs'
 import path from 'path'
 import { getRepoContext, probeDirectory } from '../../src/capture/git'
 import { createTestConfig } from '../helpers/config'
+import { hostPath } from '../helpers/host-path'
 
 const mockExecFileSync = execFileSync as ReturnType<typeof vi.fn>
 const mockReadFileSync = fs.readFileSync as ReturnType<typeof vi.fn>
@@ -43,7 +44,7 @@ function fakeRepo(repo: FakeRepo) {
     throw new Error(`unexpected: ${command}`)
   })
   mockReadFileSync.mockImplementation((file: string) => {
-    if (file !== path.join(gitDir, 'HEAD')) throw new Error('no package.json')
+    if (path.resolve(file) !== path.resolve(gitDir, 'HEAD')) throw new Error('no package.json')
     if (repo.head === null) throw new Error('unreadable')
     return repo.head ?? `ref: refs/heads/${branch}\n`
   })
@@ -239,7 +240,7 @@ describe('getRepoContext — the project identity', () => {
     mockRealpathSync.mockImplementation((target: string) => target)
 
     expect(getRepoContext(ROOT, createTestConfig()).project).toEqual({
-      identity: 'local:/home/user/main/.git',
+      identity: `local:${hostPath('/home/user/main/.git')}`,
       kind: 'local',
     })
   })
@@ -269,7 +270,7 @@ describe('probeDirectory', () => {
     expect(probeDirectory('/repo/src')).toEqual({
       outcome: 'repo',
       root: '/repo',
-      commonDir: '/repo/.git',
+      commonDir: hostPath('/repo/.git'),
       remoteUrl: 'git@github.com:acme/api.git',
     })
   })
@@ -300,7 +301,7 @@ describe('getRepoContext — how many times git is asked (WOR-225)', () => {
     const { project } = getRepoContext(ROOT, createTestConfig())
 
     expect(gitCalls()).toEqual([REPO_FACTS, 'remote get-url origin'])
-    expect(project).toEqual({ identity: 'local:/home/user/main/.git', kind: 'local' })
+    expect(project).toEqual({ identity: `local:${hostPath('/home/user/main/.git')}`, kind: 'local' })
   })
 
   it('starts git itself, never through a shell', () => {

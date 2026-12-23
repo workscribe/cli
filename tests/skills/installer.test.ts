@@ -126,6 +126,8 @@ describe('resolvePackagedSkillDir', () => {
   })
 
   it('checks the bundle location before the source location', () => {
-    expect(packagedSkillCandidates('/pkg/dist')).toEqual(['/pkg/skills/workscribe', '/skills/workscribe'])
+    expect(packagedSkillCandidates('/pkg/dist')).toEqual(
+      ['/pkg/skills/workscribe', '/skills/workscribe'].map((folder) => path.normalize(folder))
+    )
   })
 })
