@@ -64,9 +64,16 @@ describe('assertNodeVersion', () => {
 
   it('shows nvm upgrade command when NVM_DIR is set', () => {
     vi.stubEnv('NVM_DIR', '/home/user/.nvm')
-    assertNodeVersion('20.0.0')
+    assertNodeVersion('20.0.0', 'linux')
     const output = (process.stderr.write as ReturnType<typeof vi.fn>).mock.calls[0][0] as string
     expect(output).toContain('nvm install 22 && nvm use 22')
+  })
+
+  it('joins the steps with ; on Windows, where PowerShell 5.1 has no &&', () => {
+    vi.stubEnv('NVM_HOME', 'C:\\nvm')
+    assertNodeVersion('20.0.0', 'win32')
+    const output = (process.stderr.write as ReturnType<typeof vi.fn>).mock.calls[0][0] as string
+    expect(output).toContain('nvm install 22; nvm use 22')
   })
 
   it('shows volta upgrade command when VOLTA_HOME is set', () => {
@@ -78,7 +85,7 @@ describe('assertNodeVersion', () => {
 
   it('shows fnm upgrade command when FNM_DIR is set', () => {
     vi.stubEnv('FNM_DIR', '/home/user/.fnm')
-    assertNodeVersion('20.0.0')
+    assertNodeVersion('20.0.0', 'linux')
     const output = (process.stderr.write as ReturnType<typeof vi.fn>).mock.calls[0][0] as string
     expect(output).toContain('fnm install 22 && fnm use 22')
   })
@@ -99,21 +106,21 @@ describe('assertNodeVersion', () => {
 
   it('shows asdf upgrade command when ASDF_DIR is set', () => {
     vi.stubEnv('ASDF_DIR', '/home/user/.asdf')
-    assertNodeVersion('20.0.0')
+    assertNodeVersion('20.0.0', 'linux')
     const output = (process.stderr.write as ReturnType<typeof vi.fn>).mock.calls[0][0] as string
     expect(output).toContain('asdf install nodejs 22 && asdf global nodejs 22')
   })
 
   it('shows asdf upgrade command when ASDF_DATA_DIR is set', () => {
     vi.stubEnv('ASDF_DATA_DIR', '/home/user/.asdf')
-    assertNodeVersion('20.0.0')
+    assertNodeVersion('20.0.0', 'linux')
     const output = (process.stderr.write as ReturnType<typeof vi.fn>).mock.calls[0][0] as string
     expect(output).toContain('asdf install nodejs 22 && asdf global nodejs 22')
   })
 
   it('shows nodenv upgrade command when NODENV_ROOT is set', () => {
     vi.stubEnv('NODENV_ROOT', '/home/user/.nodenv')
-    assertNodeVersion('20.0.0')
+    assertNodeVersion('20.0.0', 'linux')
     const output = (process.stderr.write as ReturnType<typeof vi.fn>).mock.calls[0][0] as string
     expect(output).toContain('nodenv install 22 && nodenv global 22')
   })

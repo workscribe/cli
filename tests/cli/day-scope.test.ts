@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from 'vitest'
 import { DatabaseSync } from 'node:sqlite'
 import { chooseDayScope, summaryScopeSetting } from '../../src/cli/day-scope'
 import { addProject, projectsDatabase } from '../helpers/projects-db'
+import { hostPath } from '../helpers/host-path'
 
 // Migration 006 normalises stored events using the user's config — keep it off the real one
 vi.mock('../../src/config', () => ({ readConfig: vi.fn(() => ({ capture: { aiTools: true } })) }))
@@ -117,10 +118,12 @@ describe('chooseDayScope', () => {
       "INSERT INTO events (captured_at, command, cwd, exit_code, category) VALUES ('2026-11-16T10:00:00.000Z', 'ls', '/srv/x', 0, 'other')"
     ).run()
 
-    const choice = ask(db, { directory: '/', home: '/Users/dev' })
+    const root = hostPath('/')
 
-    // `/` holds every project, so it is a scope of its own, named by the path itself
-    expect(choice).toMatchObject({ ok: true, label: '/' })
+    const choice = ask(db, { directory: root, home: '/Users/dev' })
+
+    // The root holds every project, so it is a scope of its own, named by the path itself
+    expect(choice).toMatchObject({ ok: true, label: root })
   })
 
   it('names every project `--project` could mean, by its full name', () => {

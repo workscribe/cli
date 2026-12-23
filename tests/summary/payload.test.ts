@@ -1,4 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
+import path from 'path'
 
 vi.mock('../../src/utils/format', () => ({
   formatDate: vi.fn((isoString: string) => `time:${isoString}`),
@@ -364,7 +365,7 @@ describe('sessionLocation', () => {
       events: [makeEvent({ repo_name: null, cwd: '/Users/dev/Downloads/scripts' })],
     })
 
-    expect(sessionLocation(session, NO_OVERRIDES)).toBe('~/Downloads/scripts')
+    expect(sessionLocation(session, NO_OVERRIDES)).toBe(path.join('~', 'Downloads', 'scripts'))
   })
 
   it('shows the home directory itself as ~', () => {
@@ -389,7 +390,7 @@ describe('sessionLocation', () => {
       ],
     })
 
-    expect(sessionLocation(session, NO_OVERRIDES)).toBe('~/scripts')
+    expect(sessionLocation(session, NO_OVERRIDES)).toBe(path.join('~', 'scripts'))
   })
 
   it('prefers a config.projects display name for that directory', () => {
@@ -414,7 +415,7 @@ describe('sessionLocation', () => {
   it('names a directory under a home with a trailing slash, and leaves a path alone when the home is the root', () => {
     const session = makeSpan({ repoName: null, events: [makeEvent({ repo_name: null, cwd: '/Users/dev/scripts' })] })
 
-    expect(sessionLocation(session, { projects: {}, homeDir: '/Users/dev/' })).toBe('~/scripts')
+    expect(sessionLocation(session, { projects: {}, homeDir: '/Users/dev/' })).toBe(path.join('~', 'scripts'))
     expect(sessionLocation(session, { projects: {}, homeDir: '/' })).toBe('/Users/dev/scripts')
   })
 
@@ -425,7 +426,7 @@ describe('sessionLocation', () => {
   it('becomes the payload project', () => {
     const session = makeSpan({ repoName: null, events: [makeEvent({ repo_name: null, cwd: '/Users/dev/scripts' })] })
 
-    expect(spanToPayload(session, '2026-08-17', { context: NO_OVERRIDES }).project).toBe('~/scripts')
+    expect(spanToPayload(session, '2026-08-17', { context: NO_OVERRIDES }).project).toBe(path.join('~', 'scripts'))
   })
 })
 
