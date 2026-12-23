@@ -4,7 +4,7 @@ import type { DirectoryProbe } from '../../capture/git'
 import { projectIdentity, type ProjectIdentity } from '../../capture/project-identity'
 import { withImmediateTransaction, withReadTransaction } from '../transaction'
 import { fileActionOfEvent, linkEventFile, upsertBranch, upsertFile, upsertProject } from '../dimensions'
-import { relativeInside } from '../../utils/working-directory'
+import { relativeInside, repoPath } from '../../utils/working-directory'
 import { deleteMetaValue, getMetaValue, setMetaValue } from './store'
 import { foldersToProbe, loadProbes, saveProbe } from './directory-probes'
 import {
@@ -122,7 +122,7 @@ function locateFile(
   const identity = projectIdentity(probe)
   const relativePath = relativeInside(probe.root, filePath)
   if (identity === null || !relativePath) return null
-  return { identity, root: probe.root, relativePath }
+  return { identity, root: probe.root, relativePath: repoPath(relativePath) }
 }
 
 function placeFile(

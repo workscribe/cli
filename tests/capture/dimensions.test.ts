@@ -103,10 +103,11 @@ describe('fileEventDimensions', () => {
       config: createTestConfig(),
     })
 
-    expect(dimensions.files).toEqual([{ relativePath: path.join('src', 'index.ts'), action: 'save' }])
+    expect(dimensions.files).toEqual([{ relativePath: 'src/index.ts', action: 'save' }])
   })
 
-  it('takes the nested repo or submodule a save is in, not the open repo around it', () => {
+  /** An open repo with a submodule inside it, and the submodule's own repo context. */
+  function repoWithSubmodule() {
     const directory = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'workscribe-nested-')))
     onTestFinished(() => fs.rmSync(directory, { recursive: true, force: true }))
     const outer = path.join(directory, 'api')
@@ -114,6 +115,11 @@ describe('fileEventDimensions', () => {
     fs.mkdirSync(path.join(inner, 'src'), { recursive: true })
     fs.writeFileSync(path.join(inner, '.git'), 'gitdir: ../../.git/modules/lib\n')
     mockGetRepoContext.mockReturnValue({ ...SITE, root: inner })
+    return { outer, inner }
+  }
+
+  it('takes the nested repo or submodule a save is in, not the open repo around it', () => {
+    const { outer, inner } = repoWithSubmodule()
 
     const dimensions = fileEventDimensions({
       context: { ...API, root: outer },
@@ -125,7 +131,22 @@ describe('fileEventDimensions', () => {
     expect(dimensions).toMatchObject({
       project: { identity: 'remote:github.com/acme/site' },
       branch: null,
-      files: [{ relativePath: path.join('src', 'x.ts') }],
+      files: [{ relativePath: 'src/x.ts' }],
     })
+  })
+
+  it('still finds the nested repo when the OS separator is not the / the stored path uses (Windows)', () => {
+    const { outer, inner } = repoWithSubmodule()
+    const separator = Object.getOwnPropertyDescriptor(path, 'sep')!
+    Object.defineProperty(path, 'sep', { ...separator, value: '\\' })
+    onTestFinished(() => Object.defineProperty(path, 'sep', separator))
+
+    const dimensions = fileEventDimensions({
+      context: { ...API, root: outer },
+      filePath: path.join(inner, 'src', 'x.ts'),
+      config: createTestConfig(),
+    })
+
+    expect(dimensions.project).toMatchObject({ identity: 'remote:github.com/acme/site' })
   })
 })

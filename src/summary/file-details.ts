@@ -8,6 +8,7 @@ import { parseMetadata } from './event-metadata'
 import { agentNameOf } from '../ai/engines/template/agents'
 import { addKnown, knownCount, sumKnown } from '../ai/engines/template/changes'
 import type { AgentSessionInfo } from '../db/agent-sessions'
+import { repoPath } from '../utils/working-directory'
 
 // How many of the session's other files to name; the rest are only counted
 const EDITED_ALONGSIDE_LIMIT = 5
@@ -52,12 +53,17 @@ export interface FileAgentSession {
 }
 
 /** A file relative to its repo root when it's inside it, else its name. Pass resolved paths on both sides. */
-export function displayPath(absoluteFilePath: string, repoRoot: string | null): string {
+export function displayPath(
+  absoluteFilePath: string,
+  repoRoot: string | null,
+  platform: NodeJS.Platform = process.platform
+): string {
+  const pathRules = platform === 'win32' ? path.win32 : path.posix
   if (repoRoot) {
-    const relative = path.relative(repoRoot, absoluteFilePath)
-    if (relative && !relative.startsWith('..') && !path.isAbsolute(relative)) return relative
+    const relative = pathRules.relative(repoRoot, absoluteFilePath)
+    if (relative && !relative.startsWith('..') && !pathRules.isAbsolute(relative)) return repoPath(relative, platform)
   }
-  return path.basename(absoluteFilePath)
+  return pathRules.basename(absoluteFilePath)
 }
 
 /** When an edit event last changed its file: a merged event's latest edit, else when it was captured. */

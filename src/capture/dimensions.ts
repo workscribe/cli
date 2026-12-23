@@ -27,7 +27,7 @@ export function eventDimensions(context: RepoContext): EventDimensions {
  * submodule, which owns the file instead. The root itself isn't checked.
  */
 function isInNestedRepo(filePath: string, relativePath: string): boolean {
-  const foldersBelowRoot = relativePath.split(path.sep).length - 1
+  const foldersBelowRoot = relativePath.split('/').length - 1
   let folder = path.dirname(filePath)
   for (let level = 0; level < foldersBelowRoot; level++) {
     if (fs.existsSync(path.join(folder, '.git'))) return true
