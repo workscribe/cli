@@ -7,6 +7,7 @@ import { getRepoContext, probeDirectory } from '../../src/capture/git'
 import { pathKey } from '../../src/utils/path-key'
 import { createTestConfig } from '../helpers/config'
 import { isolatedGitEnv } from '../helpers/git-env'
+import { itPosixOnly } from '../helpers/posix-only'
 
 // Real git in temp repos of every shape the capture meets. Each answer is compared with what git itself says, so a
 // repo that git reads one way and Workscribe another shows here.
@@ -155,10 +156,7 @@ describe('getRepoContext — every repo shape agrees with git', () => {
     }
   })
 
-  it.each([
-    ['a space', 'my repo'],
-    ['a newline', 'line\nbreak'],
-  ])('reads a repo whose folder name has %s', (_name, folderName) => {
+  function expectsRepoNamed(folderName: string): void {
     const repo = makeRepo(folderName)
     fs.mkdirSync(path.join(repo, 'src'))
 
@@ -168,7 +166,19 @@ describe('getRepoContext — every repo shape agrees with git', () => {
       expect(context.branch).toBe('main')
       expectSameFolder(probedRoot(folder), repo)
     }
+  }
+
+  it('reads a repo whose folder name has a space', () => {
+    expectsRepoNamed('my repo')
   })
+
+  itPosixOnly(
+    'WOR-253: Windows folder names cannot hold a newline',
+    'reads a repo whose folder name has a newline',
+    () => {
+      expectsRepoNamed('line\nbreak')
+    }
+  )
 
   it('is not a repo for a bare repo, or a folder outside any repo', () => {
     const bare = makeFolder('bare.git')
