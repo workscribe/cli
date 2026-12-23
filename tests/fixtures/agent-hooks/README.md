@@ -127,8 +127,8 @@ Git 2.56.1 with Git Bash, Windows PowerShell 5.1 (PowerShell 7 not installed) an
 
 | Agent | Shell on Windows | What Workscribe writes | Measured |
 |---|---|---|---|
-| Claude Code | A command hook's `shell` field is `bash` or `powershell`; the default is bash (Git Bash), or PowerShell when Git Bash isn't installed. The field is ignored when `args` is set | `shell: "bash"` and `"<node>" "<script>" _hook …` with forward slashes when Git Bash is found (`CLAUDE_CODE_GIT_BASH_PATH`, a `bash` on PATH other than WSL's launcher in System32, or Git's usual folders), else `shell: "powershell"` and `& '<node>' '<script>' _hook …` | The bash form captured commands and edits. A `shell: "powershell"` hook ran with spaces in the paths. The field existed by 2.1.309 (the changelog doesn't say which version added it) and both values work on 2.1.355 |
-| Antigravity | Through `cmd.exe`; no `shell` field | `"<node>" "<script>" _hook --source antigravity`, backslashes as given (four quotes) | The command ran on `agy` 1.6.2 with spaces in both paths. How `agy` starts `cmd.exe` was not observed |
+| Claude Code | A command hook's `shell` field is `bash` or `powershell`; the default is bash (Git Bash), or PowerShell when Git Bash isn't installed. The field is ignored when `args` is set | `shell: "bash"` and `"<node>" "<script>" _hook …` with forward slashes when Git Bash is found (`CLAUDE_CODE_GIT_BASH_PATH`, a `bash` on PATH other than WSL's launcher in System32, or Git's usual folders), else `shell: "powershell"` and `& '<node>' '<script>' _hook …` | The bash form captured commands and edits. A `shell: "powershell"` hook ran, with spaced paths as the run reports them (see below). The field existed by 2.1.309 (the changelog doesn't say which version added it) and both values work on 2.1.355 |
+| Antigravity | Through `cmd.exe`; no `shell` field | `"<node>" "<script>" _hook --source antigravity`, backslashes as given (four quotes) | The command ran on `agy` 1.6.2 with spaced paths as the run reports them (see below). How `agy` starts `cmd.exe` was not observed |
 
 There is no POSIX guard (`test -x … || true`) on Windows: none of these shells reads it, and the CLI is the guard.
 
@@ -146,13 +146,18 @@ There is no POSIX guard (`test -x … || true`) on Windows: none of these shells
   covered by unit tests only.
 - **A machine without Git Bash.** Git Bash was not hidden, so `init` choosing `shell: "powershell"` is covered by unit
   tests only; a `shell: "powershell"` hook did run with spaced paths.
-- **PowerShell 7** (not installed). Node itself was in `C:\nvm4w\nodejs`, a folder with no space; the run reports hook
-  commands with spaces in their paths working in both agents.
+- **PowerShell 7** (not installed).
+- **Which paths had a space.** The run reports hook commands with spaced paths working in both agents but doesn't say
+  which. Node itself was in `C:\nvm4w\nodejs`, which has none, so a Node folder with a space (the usual
+  `C:\Program Files\nodejs`) is unconfirmed.
 
-To repeat the run, install both agents, run `workscribe init`, read `%USERPROFILE%\.claude\settings.json` and
+To repeat the run, install both agents, run `workscribe init` and answer yes to both session-hook prompts (they default
+to no, and with the defaults neither hook is installed), then read `%USERPROFILE%\.claude\settings.json` and
 `%USERPROFILE%\.gemini\config\hooks.json`, run each agent once with a command and an edit in a folder whose path has a
-space, then `workscribe summary`: a row from each agent means its hook ran. To see whether Antigravity runs a command
-through `cmd.exe`, point its hook at `scripts/agent-capture/record-hook.js` with `WORKSCRIBE_CAPTURE_DIR` set.
+space, then `workscribe summary`: a row from each agent means its hook ran. Pointing a hook at
+`scripts/agent-capture/record-hook.js` (with `WORKSCRIBE_CAPTURE_DIR` set) shows whether a command form runs and what
+the payload holds, but not what started it: the recorder keeps no parent process or launch command, so whether
+Antigravity uses `cmd.exe` needs process-level evidence (a process monitor, or the parent process of the hook).
 
 ## Summary for later tickets
 
