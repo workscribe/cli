@@ -3,6 +3,7 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import { isExcluded, isSameExcludedPath, toExcludedPath } from '../../src/capture/excluded-paths'
+import { hostPath } from '../helpers/host-path'
 
 const HOME = '/Users/dev'
 const EXCLUDED = ['/Users/dev/work/client']
@@ -77,7 +78,7 @@ describe('isExcluded: through a symlink', () => {
   let linkFolder: string
 
   beforeAll(() => {
-    temporary = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'excluded-paths-')))
+    temporary = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'excluded-paths-')))
     realFolder = path.join(temporary, 'real-client')
     linkFolder = path.join(temporary, 'link-client')
     fs.mkdirSync(path.join(realFolder, 'src'), { recursive: true })
@@ -117,7 +118,7 @@ describe('isExcluded: a folder with a space in its name behind a symlink', () =>
   let temporary: string
 
   beforeAll(() => {
-    temporary = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'excluded-paths-space-')))
+    temporary = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'excluded-paths-space-')))
     fs.mkdirSync(path.join(temporary, 'My Client', 'src'), { recursive: true })
     fs.symlinkSync(path.join(temporary, 'My Client'), path.join(temporary, 'link'))
   })
@@ -138,7 +139,7 @@ describe('isExcluded: capitals on a case-insensitive disk', () => {
   let isCaseInsensitive = false
 
   beforeAll(() => {
-    temporary = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'excluded-paths-case-')))
+    temporary = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'excluded-paths-case-')))
     fs.mkdirSync(path.join(temporary, 'Client', 'Src'), { recursive: true })
     isCaseInsensitive = fs.existsSync(path.join(temporary, 'client'))
   })
@@ -170,10 +171,10 @@ describe('isExcluded: capitals on a case-insensitive disk', () => {
 describe('toExcludedPath', () => {
   it('makes a relative path absolute, expands ~ and drops a trailing slash', () => {
     expect(toExcludedPath('client/', { baseDirectory: '/Users/dev/work', homeDirectory: HOME })).toBe(
-      '/Users/dev/work/client'
+      hostPath('/Users/dev/work/client')
     )
     expect(toExcludedPath('~/work/client', { baseDirectory: '/tmp', homeDirectory: HOME })).toBe(
-      '/Users/dev/work/client'
+      hostPath('/Users/dev/work/client')
     )
   })
 })

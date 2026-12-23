@@ -3,6 +3,7 @@ import { describe, it, expect, vi } from 'vitest'
 vi.mock('fs', () => ({ default: { readFileSync: vi.fn() } }))
 
 import fs from 'fs'
+import path from 'path'
 import { readLastAiderPrompt } from '../../src/capture/aider'
 
 const mockReadFileSync = fs.readFileSync as ReturnType<typeof vi.fn>
@@ -70,6 +71,6 @@ describe('readLastAiderPrompt', () => {
   it('reads from the correct path within cwd', () => {
     mockReadFileSync.mockReturnValue('#### fix the bug')
     readLastAiderPrompt('/home/user/myproject')
-    expect(mockReadFileSync).toHaveBeenCalledWith('/home/user/myproject/.aider.chat.history.md', 'utf-8')
+    expect(mockReadFileSync).toHaveBeenCalledWith(path.join('/home/user/myproject', '.aider.chat.history.md'), 'utf-8')
   })
 })

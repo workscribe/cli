@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { effectiveDirectory } from '../../src/normalize/git-directory'
 
 describe('effectiveDirectory', () => {
-  const at = (matchedStep: string) => effectiveDirectory({ matchedStep, cwd: '/r/api' })
+  const at = (matchedStep: string) => effectiveDirectory({ matchedStep, cwd: '/r/api', platform: 'linux' })
 
   it.each([
     ['git -C /other commit -m x', '/other'],
@@ -21,15 +21,22 @@ describe('effectiveDirectory', () => {
 
   it("never follows a `cd` — every source's cwd is already where the shell ended up", () => {
     // The matched step is the commit; the cd before it is shell glue, already reflected in cwd
-    expect(effectiveDirectory({ matchedStep: 'git commit -m y', cwd: '/r/web' })).toBe('/r/web')
+    expect(effectiveDirectory({ matchedStep: 'git commit -m y', cwd: '/r/web', platform: 'linux' })).toBe('/r/web')
   })
 })
 
 describe('effectiveDirectory and the dialect', () => {
   it('reads `git.exe -C` in PowerShell only, as the rules do', () => {
-    expect(effectiveDirectory({ matchedStep: 'git.exe -C ../web status', cwd: '/work/app', dialect: 'pwsh' })).toBe(
-      '/work/web'
+    expect(
+      effectiveDirectory({
+        matchedStep: 'git.exe -C ../web status',
+        cwd: '/work/app',
+        dialect: 'pwsh',
+        platform: 'linux',
+      })
+    ).toBe('/work/web')
+    expect(effectiveDirectory({ matchedStep: 'git.exe -C ../web status', cwd: '/work/app', platform: 'linux' })).toBe(
+      '/work/app'
     )
-    expect(effectiveDirectory({ matchedStep: 'git.exe -C ../web status', cwd: '/work/app' })).toBe('/work/app')
   })
 })

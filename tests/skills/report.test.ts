@@ -56,8 +56,12 @@ describe('failure messages', () => {
   })
 
   it('gives the reason and a copy-paste way to remove it by hand', () => {
-    expect(describeUninstallFailure({ ...target, error: 'busy' }).text).toBe(
+    expect(describeUninstallFailure({ ...target, error: 'busy', platform: 'linux' }).text).toBe(
       "Couldn't remove the Workscribe skill for Claude Code (busy). Delete it yourself: rm -rf ~/'.claude/skills/workscribe'"
     )
+  })
+
+  it('gives a PowerShell command to remove it by hand on Windows', () => {
+    expect(describeUninstallFailure({ ...target, error: 'busy', platform: 'win32' }).text).toContain('Remove-Item')
   })
 })

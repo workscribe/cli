@@ -20,7 +20,7 @@ import type { GitCommit } from './git-commits'
 import type { DayBlock, DayThread } from '../db/day-threads'
 import { minutesBetween } from '../sessions/grouper'
 import { toActiveMinutes } from '../sessions/blocks'
-import { isFilesystemRoot, isInsideFolder, isSamePath, lookupByPath } from '../utils/path-key'
+import { isFilesystemRoot, isInsideFolder, isSamePath, lookupByPath, pathModuleOf } from '../utils/path-key'
 import { relativeInside } from '../utils/working-directory'
 import { UNKNOWN_LOCATION } from './heading'
 import { payloadLabelFields, projectLabelFields } from './project-label'
@@ -29,6 +29,8 @@ import { payloadLabelFields, projectLabelFields } from './project-label'
 export interface LocationContext {
   projects: Record<string, string>
   homeDir: string
+  /** Whose paths are read: by default this machine's; a test names one to read the Windows form on any system */
+  platform?: NodeJS.Platform
   /** Whether stored agent recaps go into the payload: only while `capture.agentMessages` is on */
   showAgentRecaps?: boolean
   /** The person's corrections of a project's kind of work and languages (`projectStack` in config.json), read through `projectStackOverride` */
@@ -202,12 +204,12 @@ export function threadRepoCwd({ events, projectPaths = [] }: ThreadFolders): str
   return mostFrequentCwdOf(events.filter((event) => event.repo_name !== null)) ?? mostFrequentCwdOf(events)
 }
 
-function homeRelative(directory: string, homeDir: string): string {
-  if (isSamePath(directory, homeDir)) return '~'
+function homeRelative(directory: string, homeDir: string, platform: NodeJS.Platform): string {
+  if (isSamePath(directory, homeDir, platform)) return '~'
   // A home that is a root (`HOME=/` in a container) holds nothing in particular: every path would read as `~…`
-  if (isFilesystemRoot(homeDir)) return directory
-  const relative = relativeInside(homeDir, directory)
-  return relative ? `~${path.sep}${relative}` : directory
+  if (isFilesystemRoot(homeDir, platform)) return directory
+  const relative = relativeInside(homeDir, directory, platform)
+  return relative ? `~${pathModuleOf(platform).sep}${relative}` : directory
 }
 
 /**
@@ -219,7 +221,8 @@ export function sessionLocation(work: WorkEvents, context: LocationContext = DEF
   if (work.repoName) return work.repoName
   const cwd = mostFrequentCwd(work)
   if (!cwd) return null
-  return lookupByPath(context.projects, cwd) ?? homeRelative(cwd, context.homeDir)
+  const platform = context.platform ?? process.platform
+  return lookupByPath(context.projects, cwd, platform) ?? homeRelative(cwd, context.homeDir, platform)
 }
 
 export interface SessionPayloadOptions {

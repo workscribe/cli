@@ -15,6 +15,7 @@ import { readConfig, writeConfig } from '../../src/config'
 import { countEventsUnderFolder } from '../../src/db/path-events'
 import { log } from '../../src/utils/logger'
 import { createTestConfig } from '../helpers/config'
+import { hostPath } from '../helpers/host-path'
 import { registerExclude } from '../../src/cli/exclude'
 
 const mockReadConfig = readConfig as ReturnType<typeof vi.fn>
@@ -47,8 +48,8 @@ describe('workscribe exclude <path>', () => {
   it('stores the absolute path, relative to where you are', async () => {
     await run('client')
 
-    expect(savedExcludePaths()).toEqual(['/Users/dev/work/client'])
-    expect(mockLog.success).toHaveBeenCalledWith(expect.stringContaining('/Users/dev/work/client'))
+    expect(savedExcludePaths()).toEqual([hostPath('/Users/dev/work/client')])
+    expect(mockLog.success).toHaveBeenCalledWith(expect.stringContaining(hostPath('/Users/dev/work/client')))
   })
 
   it('keeps the folders already excluded', async () => {
@@ -56,11 +57,11 @@ describe('workscribe exclude <path>', () => {
 
     await run('client')
 
-    expect(savedExcludePaths()).toEqual(['/Users/dev/other', '/Users/dev/work/client'])
+    expect(savedExcludePaths()).toEqual(['/Users/dev/other', hostPath('/Users/dev/work/client')])
   })
 
   it('says so, and writes nothing, when the folder is already excluded', async () => {
-    mockReadConfig.mockReturnValue(configExcluding(['/Users/dev/work/client']))
+    mockReadConfig.mockReturnValue(configExcluding([hostPath('/Users/dev/work/client')]))
 
     await run('client/')
 

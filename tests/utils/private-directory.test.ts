@@ -3,6 +3,7 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import { ensurePrivateDirectory } from '../../src/utils/private-directory'
+import { itPosixOnly } from '../helpers/posix-only'
 
 const ACCESS_BITS = 0o777
 
@@ -17,25 +18,33 @@ function modeOf(directory: string): number {
 }
 
 describe('ensurePrivateDirectory', () => {
-  it('creates the folder, and missing parents, readable only by you', () => {
-    const directory = path.join(tempFolder(), 'share', 'workscribe')
+  itPosixOnly(
+    'WOR-253: Windows has no file mode bits',
+    'creates the folder, and missing parents, readable only by you',
+    () => {
+      const directory = path.join(tempFolder(), 'share', 'workscribe')
 
-    ensurePrivateDirectory(directory)
+      ensurePrivateDirectory(directory)
 
-    expect(modeOf(directory)).toBe(0o700)
-    expect(modeOf(path.dirname(directory))).toBe(0o700)
-  })
+      expect(modeOf(directory)).toBe(0o700)
+      expect(modeOf(path.dirname(directory))).toBe(0o700)
+    }
+  )
 
-  it('tightens an existing folder that group or others can open', () => {
-    const directory = tempFolder()
-    fs.chmodSync(directory, 0o755)
+  itPosixOnly(
+    'WOR-253: Windows has no file mode bits',
+    'tightens an existing folder that group or others can open',
+    () => {
+      const directory = tempFolder()
+      fs.chmodSync(directory, 0o755)
 
-    ensurePrivateDirectory(directory)
+      ensurePrivateDirectory(directory)
 
-    expect(modeOf(directory)).toBe(0o700)
-  })
+      expect(modeOf(directory)).toBe(0o700)
+    }
+  )
 
-  it('leaves a private folder as it is', () => {
+  itPosixOnly('WOR-253: Windows has no file mode bits', 'leaves a private folder as it is', () => {
     const directory = tempFolder()
     fs.chmodSync(directory, 0o700)
     const before = fs.statSync(directory).ctimeMs

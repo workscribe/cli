@@ -48,7 +48,7 @@ describe('normalizeCommand for PowerShell', () => {
 
 describe('readers that fail closed for PowerShell', () => {
   it('finds no file deleted or renamed', () => {
-    const input = { command: 'rm a.ts', cwd: '/w', home: '/h', isDirectory: () => false }
+    const input = { command: 'rm a.ts', cwd: '/w', home: '/h', isDirectory: () => false, platform: 'linux' as const }
 
     expect(fileOperationsOf(input)).toEqual([{ action: 'delete', path: '/w/a.ts' }])
     expect(fileOperationsOf({ ...input, dialect: 'pwsh' })).toEqual([])
@@ -62,7 +62,7 @@ describe('readers that fail closed for PowerShell', () => {
   })
 
   it('cannot place the folders a command ran in', () => {
-    expect(directoriesOfCommand({ command: 'cd /a/b', home: '/h' })).toEqual(['/a/b'])
+    expect(directoriesOfCommand({ command: 'cd /a/b', home: '/h', platform: 'linux' })).toEqual(['/a/b'])
     expect(directoriesOfCommand({ command: 'cd /a/b', home: '/h', dialect: 'pwsh' })).toBeNull()
   })
 

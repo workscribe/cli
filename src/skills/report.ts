@@ -89,12 +89,17 @@ export function describeInstallFailure(input: { agents: string; location: string
   }
 }
 
-export function describeUninstallFailure(input: { agents: string; location: string; error: unknown }): Message {
+export function describeUninstallFailure(input: {
+  agents: string
+  location: string
+  error: unknown
+  platform?: NodeJS.Platform
+}): Message {
   return {
     level: 'warn',
     text:
       `Couldn't remove the Workscribe skill for ${input.agents} (${reasonOf(input.error)}). ` +
-      `Delete it yourself: ${removalCommand(input.location)}`,
+      `Delete it yourself: ${removalCommand(input.location, input.platform)}`,
   }
 }
 

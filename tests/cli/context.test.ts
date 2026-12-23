@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import path from 'path'
 
 // The db module would load node:sqlite; the thread path's I/O is tested in context-threads-database.test.ts
 vi.mock('../../src/db', () => ({}))
@@ -251,8 +252,9 @@ describe('workscribe context --file', () => {
 
     await makeProgram().parseAsync(['context', '--file', '/repo/README.md', '--json'], { from: 'user' })
 
+    // The command normalizes the path it was given, so on Windows the slashes turn
     expect(getFileDetails).toHaveBeenCalledWith(
-      '/repo/README.md',
+      path.normalize('/repo/README.md'),
       {
         events: [save],
         agentSessions: [],

@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest'
+import path from 'path'
 import {
   blockToJson,
   buildEventsJson,
@@ -267,7 +268,7 @@ describe('threadToJson', () => {
 
     expect(json).toMatchObject({
       key: '|2026-10-25T09:00:00.000Z',
-      project: '~/scripts',
+      project: path.join('~', 'scripts'),
       repoName: null,
       repoPath: null,
     })

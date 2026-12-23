@@ -2,12 +2,13 @@
 // one. Only what the text and a clean exit can show: a flag that hides whether the path existed or was a directory (`-f`,
 // `-r`), a glob, a variable, `touch`, a redirect, `cp` and `sed -i` all record nothing, since they can't say what happened
 // to the file and nothing is credited by guesswork. Pure: the one look at the disk is the `isDirectory` it is given.
-import path from 'path'
+import type path from 'path'
 import { commandSteps, simpleCommandOf } from '../capture/command-steps'
 import { shellWords, type ShellWord } from '../capture/shell-syntax'
 import { directoriesOfCommand, NOT_LITERAL } from './command-directories'
 import { parseGitInvocation } from './git-invocation'
 import { DEFAULT_DIALECT, isPowerShell, type ShellDialect } from '../capture/shell-dialect'
+import { pathModuleOf } from '../utils/path-key'
 
 export type FileOperation =
   | { action: 'delete'; path: string }
@@ -24,6 +25,8 @@ export interface FileOperationsInput {
   isDirectory: (target: string) => boolean
   /** The shell that wrote the command; PowerShell's deletes and renames aren't read yet, so it has none */
   dialect?: ShellDialect
+  /** Whose paths are read: by default this machine's; a test names one to read Windows paths on any system */
+  platform?: NodeJS.Platform
 }
 
 /** A word of the command, and whether it was quoted: a quoted `~` is not the home folder to the shell. */
@@ -35,6 +38,7 @@ interface Operand {
 interface PathReading {
   cwd: string
   home: string
+  pathRules: path.PlatformPath
   /** A relative path can be read: no `cd` or `-C` moved the shell, so the folder the hook reported is where it ran */
   canReadRelative: boolean
 }
@@ -72,11 +76,11 @@ function operandsOf(args: Operand[], allowed: ReadonlySet<string>): Operand[] | 
 }
 
 /** A path as a file: literal, and absolute, an unquoted `~/…`, or relative to where the command ran. Null for anything else. */
-function pathOf({ word, isQuoted }: Operand, { cwd, home, canReadRelative }: PathReading): string | null {
+function pathOf({ word, isQuoted }: Operand, { cwd, home, pathRules, canReadRelative }: PathReading): string | null {
   if (word === '' || NOT_LITERAL.test(word)) return null
-  if (word.startsWith('~')) return word.startsWith('~/') && !isQuoted ? path.join(home, word.slice(2)) : null
-  if (path.isAbsolute(word)) return path.normalize(word)
-  return canReadRelative ? path.resolve(cwd, word) : null
+  if (word.startsWith('~')) return word.startsWith('~/') && !isQuoted ? pathRules.join(home, word.slice(2)) : null
+  if (pathRules.isAbsolute(word)) return pathRules.normalize(word)
+  return canReadRelative ? pathRules.resolve(cwd, word) : null
 }
 
 function deletes(operands: Operand[], { paths }: Reading): FileOperation[] {
@@ -137,10 +141,16 @@ export function fileOperationsOf({
   home,
   isDirectory,
   dialect = DEFAULT_DIALECT,
+  platform = process.platform,
 }: FileOperationsInput): FileOperation[] {
   if (isPowerShell(dialect)) return []
-  const directories = directoriesOfCommand({ command, home })
-  const paths: PathReading = { cwd, home, canReadRelative: directories !== null && directories.length === 0 }
+  const directories = directoriesOfCommand({ command, home, platform })
+  const paths: PathReading = {
+    cwd,
+    home,
+    pathRules: pathModuleOf(platform),
+    canReadRelative: directories !== null && directories.length === 0,
+  }
   const operations = commandSteps(command).flatMap((step) => operationsOfStep(step, { paths, isDirectory }))
   const firstOfEachPath = new Map<string, FileOperation>()
   for (const operation of operations) {

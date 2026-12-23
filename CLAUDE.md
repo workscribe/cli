@@ -69,6 +69,8 @@ workscribe summary → work blocks & threads → template engine → markdown ou
 
 Tests import from these pure modules directly. Never import from `src/db/index.ts` in tests — it triggers the `node:sqlite` import on load and opens the real `~/.workscribe` database. The exceptions, such as `tests/sessions/threads-database.test.ts`, which checks a day's grouping on real SQLite, mock `src/utils/paths` to point `DB_PATH` at a temp folder before the module loads. Copy that setup if another test ever needs the real db module.
 
+**Tests that read paths run on Windows too (WOR-253)** — three helpers in `tests/helpers/`: `hostPath('/r/web')` spells a POSIX-style path as the machine resolves it (`D:\r\web` on Windows), for a test whose code resolves against the host; `isolatedGitEnv()` is the environment for a test that runs real git (an empty config file: git cannot open `os.devNull` on Windows, where it is `\\.\nul`); `itPosixOnly(reason, name, fn)` skips a test about file mode bits on Windows and shows the reason, which names the ticket. A function that builds a path or a command from the system takes an optional `platform` (default `process.platform`), so a test can read the Windows form on any system: `directoriesOfCommand`, `fileOperationsOf`, `effectiveDirectory`, `attributeCommand`, `assertNodeVersion`, `describeUninstallFailure`, `sessionLocation` (through `LocationContext.platform`). A POSIX command's text uses `/` even for a host path (`D:/r/web`): a `\` there is an escape to the shell. Use `fs.realpathSync.native` for a temp folder on Windows, since the plain one keeps the 8.3 name (`RUNNER~1`) git doesn't.
+
 ### Module map
 
 | Path | Responsibility |

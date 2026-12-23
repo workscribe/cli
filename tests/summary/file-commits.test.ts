@@ -4,10 +4,11 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import { getFileCommits } from '../../src/summary/git-commits'
+import { pathKey } from '../../src/utils/path-key'
 
 /** A real repo with commits by you and by someone else, to two files. Returns its resolved root. */
 function scratchRepo(): string {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'workscribe-file-commits-')))
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'workscribe-file-commits-')))
   onTestFinished(() => fs.rmSync(root, { recursive: true, force: true }))
   const git = (...args: string[]) => execFileSync('git', args, { cwd: root, stdio: 'ignore' })
   const commit = (file: string, subject: string, email = 'me@example.com') => {
@@ -36,7 +37,8 @@ describe('getFileCommits — a real repo', () => {
 
     const result = getFileCommits({ filePath: path.join(root, 'README.md'), ...windowAroundNow(), budgetMs: 2000 })
 
-    expect(result.repoRoot).toBe(root)
+    // Git spells the root its own way (`C:/Users/…` on Windows), so the roots are compared as the product compares paths
+    expect(pathKey(result.repoRoot ?? '')).toBe(pathKey(root))
     expect(result.commits.map((commit) => commit.subject)).toEqual(['first readme edit', 'tighten readme copy'])
     // Each carries git's committer date, in ISO 8601: an offset, or `Z` where git prints a zero offset (a UTC machine)
     for (const commit of result.commits) {
@@ -98,6 +100,7 @@ describe('getFileCommits — the time budget', () => {
 
     const result = getFileCommits({ filePath: path.join(root, 'README.md'), ...windowAroundNow(), budgetMs: 2000, now })
 
-    expect(result).toEqual({ repoRoot: root, commits: [] })
+    expect(pathKey(result.repoRoot ?? '')).toBe(pathKey(root))
+    expect(result.commits).toEqual([])
   })
 })

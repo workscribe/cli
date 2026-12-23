@@ -352,7 +352,7 @@ describe('branchesOf', () => {
 
 describe('sessionLocation', () => {
   const HOME = '/Users/dev'
-  const NO_OVERRIDES = { projects: {}, homeDir: HOME }
+  const NO_OVERRIDES = { projects: {}, homeDir: HOME, platform: 'linux' as const }
 
   it('uses the repo name for sessions in a git repo', () => {
     expect(sessionLocation(makeSpan(), NO_OVERRIDES)).toBe('my-app')
@@ -365,6 +365,16 @@ describe('sessionLocation', () => {
     })
 
     expect(sessionLocation(session, NO_OVERRIDES)).toBe('~/Downloads/scripts')
+  })
+
+  it('separates the folders with a backslash on Windows', () => {
+    const session = makeSpan({
+      repoName: null,
+      events: [makeEvent({ repo_name: null, cwd: 'C:\\Users\\dev\\Downloads\\scripts' })],
+    })
+    const context = { projects: {}, homeDir: 'C:\\Users\\dev', platform: 'win32' as const }
+
+    expect(sessionLocation(session, context)).toBe('~\\Downloads\\scripts')
   })
 
   it('shows the home directory itself as ~', () => {
@@ -414,7 +424,9 @@ describe('sessionLocation', () => {
   it('names a directory under a home with a trailing slash, and leaves a path alone when the home is the root', () => {
     const session = makeSpan({ repoName: null, events: [makeEvent({ repo_name: null, cwd: '/Users/dev/scripts' })] })
 
-    expect(sessionLocation(session, { projects: {}, homeDir: '/Users/dev/' })).toBe('~/scripts')
+    expect(sessionLocation(session, { projects: {}, homeDir: '/Users/dev/', platform: 'linux' as const })).toBe(
+      '~/scripts'
+    )
     expect(sessionLocation(session, { projects: {}, homeDir: '/' })).toBe('/Users/dev/scripts')
   })
 

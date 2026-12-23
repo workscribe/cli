@@ -25,12 +25,12 @@ export function upgradeCommand(manager: VersionManager, platform: NodeJS.Platfor
   return UPGRADE_STEPS[manager].join(platform === 'win32' ? '; ' : ' && ')
 }
 
-export function assertNodeVersion(nodeVersion: string): void {
+export function assertNodeVersion(nodeVersion: string, platform: NodeJS.Platform = process.platform): void {
   const major = Number(nodeVersion.split('.')[0])
   if (major < 22) {
     const manager = detectVersionManager()
     const upgradeHint = manager
-      ? `Upgrade with ${manager}:\n  ${upgradeCommand(manager)}`
+      ? `Upgrade with ${manager}:\n  ${upgradeCommand(manager, platform)}`
       : 'Download the latest version from https://nodejs.org'
     process.stderr.write(`workscribe requires Node.js 22 or later (you have v${nodeVersion}).\n\n${upgradeHint}\n`)
     process.exit(1)

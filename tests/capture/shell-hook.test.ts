@@ -15,6 +15,7 @@ vi.mock('fs', () => ({
 }))
 
 import fs from 'fs'
+import path from 'path'
 import {
   getInstalledHookBlock,
   isHookInstalled,
@@ -232,19 +233,19 @@ describe('resolveWorkscribeBinary', () => {
   it('pins the path as it was started, the bin symlink, not what it leads to', () => {
     mockFs.realpathSync.mockReturnValue(SCRIPT)
 
-    expect(resolveWorkscribeBinary('/usr/local/bin/workscribe')).toBe('/usr/local/bin/workscribe')
+    expect(resolveWorkscribeBinary('/usr/local/bin/workscribe')).toBe(path.resolve('/usr/local/bin/workscribe'))
   })
 
   it('pins the script itself when it was started directly', () => {
     mockFs.realpathSync.mockReturnValue(SCRIPT)
 
-    expect(resolveWorkscribeBinary(SCRIPT)).toBe(SCRIPT)
+    expect(resolveWorkscribeBinary(SCRIPT)).toBe(path.resolve(SCRIPT))
   })
 
   it.each(['.js', '.cjs', '.mjs'])('accepts a %s script', (extension) => {
     mockFs.realpathSync.mockReturnValue(`/opt/workscribe/index${extension}`)
 
-    expect(resolveWorkscribeBinary('/usr/local/bin/workscribe')).toBe('/usr/local/bin/workscribe')
+    expect(resolveWorkscribeBinary('/usr/local/bin/workscribe')).toBe(path.resolve('/usr/local/bin/workscribe'))
   })
 
   it("is null when the path doesn't lead to JavaScript: a .ts entry from tsx, or a pnpm or Volta shim", () => {
@@ -562,9 +563,20 @@ describe('shellHookHealth — a pinned file that is gone (WOR-227)', () => {
     mockFs.readFileSync.mockReturnValue(injectBinaryPath(ZSH_TEMPLATE, BIN, NODE))
   }
 
+  /** The files that are not there, for the check of the host system: Windows asks `statSync`, the rest `accessSync` */
+  const goneFiles = (gone: string[]) => {
+    mockFs.accessSync.mockImplementation((file: string) => {
+      if (gone.includes(file)) throw new Error('ENOENT')
+    })
+    mockFs.statSync.mockImplementation((file: string) => {
+      if (gone.includes(file)) throw new Error('ENOENT')
+      return { isFile: () => true }
+    })
+  }
+
   it('lists nothing when both files are there', () => {
     installPinned()
-    mockFs.accessSync.mockImplementation(() => undefined)
+    goneFiles([])
 
     expect(shellHookHealth(ZSH).missingPaths).toEqual([])
   })
@@ -574,18 +586,14 @@ describe('shellHookHealth — a pinned file that is gone (WOR-227)', () => {
     ['the Workscribe script', BIN],
   ])('lists %s when it is gone', (_name, gone) => {
     installPinned()
-    mockFs.accessSync.mockImplementation((file: string) => {
-      if (file === gone) throw new Error('ENOENT')
-    })
+    goneFiles([gone])
 
     expect(shellHookHealth(ZSH).missingPaths).toEqual([gone])
   })
 
   it('lists both when both are gone', () => {
     installPinned()
-    mockFs.accessSync.mockImplementation(() => {
-      throw new Error('ENOENT')
-    })
+    goneFiles([NODE, BIN])
 
     expect(shellHookHealth(ZSH).missingPaths).toEqual([NODE, BIN])
   })

@@ -19,6 +19,7 @@ function attribute(command: string, excluded: string[] = []) {
     home: HOME,
     projectAt: (directory) => REPOS[directory] ?? null,
     isExcludedFolder: (directory) => excluded.includes(directory),
+    platform: 'linux',
   })
 }
 

@@ -4,7 +4,7 @@ import { fileOperationsOf } from '../../src/normalize/file-operations'
 const HOME = '/Users/dev'
 const CWD = '/Users/dev/api'
 const operations = (command: string, isDirectory: (path: string) => boolean = () => false) =>
-  fileOperationsOf({ command, cwd: CWD, home: HOME, isDirectory })
+  fileOperationsOf({ command, cwd: CWD, home: HOME, isDirectory, platform: 'linux' })
 
 describe('fileOperationsOf: what a command shows it did to a file', () => {
   describe('rm', () => {

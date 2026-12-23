@@ -54,6 +54,7 @@ vi.mock('../../src/capture/hooks/overlaps', () => ({
 vi.mock('../../src/utils/paths', () => ({ PAUSE_FLAG_PATH: '/home/user/.workscribe/paused' }))
 
 import fs from 'fs'
+import path from 'path'
 import {
   insertEvent,
   getLastEvent,
@@ -73,6 +74,10 @@ import { getCommitsDuring, getCommitsSince, latestCommitSubject } from '../../sr
 import { readLastAiderPrompt } from '../../src/capture/aider'
 import { agentSourcesWith } from '../../src/capture/hooks/overlaps'
 import { captureCommand } from '../../src/capture'
+import { hostPath } from '../helpers/host-path'
+
+/** A host path written with `/`, for a command's text: to the shell a `\\` there is an escape */
+const inCommand = (posixPath: string) => hostPath(posixPath).replace(/\\/g, '/')
 
 const mockFs = fs as unknown as Record<string, ReturnType<typeof vi.fn>>
 const mockInsertEvent = insertEvent as ReturnType<typeof vi.fn>
@@ -711,7 +716,7 @@ describe('captureCommand — where the work happened', () => {
   }
 
   it('credits a `git -C` commit to that directory, and keeps the cwd the command ran in', () => {
-    expect(capturedWith('git -C ../web commit -m x', 'git -C ../web commit -m x')).toBe('/r/web')
+    expect(capturedWith('git -C ../web commit -m x', 'git -C ../web commit -m x')).toBe(hostPath('/r/web'))
     expect(mockInsertEvent).toHaveBeenCalledWith(expect.objectContaining({ cwd: '/r/api' }))
   })
 
@@ -730,7 +735,7 @@ describe('captureCommand — where the work happened', () => {
 
     captureCommand({ command: 'git -C ../web commit -F msg.txt', cwd: '/r/api', exitCode: 0, durationMs: 10 })
 
-    expect(readCommitMessageFile).toHaveBeenCalledWith('msg.txt', '/r/web')
+    expect(readCommitMessageFile).toHaveBeenCalledWith('msg.txt', hostPath('/r/web'))
     const stored = JSON.parse(vi.mocked(mockInsertEvent).mock.calls[0][0].metadata as string)
     expect(stored).toEqual({ message: 'feat: from a file' })
   })
@@ -892,14 +897,17 @@ describe('captureCommand — the commit check, for a source that reports no fail
 })
 
 describe('captureCommand — excluded folders', () => {
-  const excludedConfig = { ...BASE_CONFIG, capture: { ...BASE_CONFIG.capture, excludePaths: ['/work/client'] } }
+  const excludedConfig = {
+    ...BASE_CONFIG,
+    capture: { ...BASE_CONFIG.capture, excludePaths: [hostPath('/work/client')] },
+  }
 
   beforeEach(() => {
     mockReadConfig.mockReturnValue(excludedConfig)
   })
 
   it('stores nothing for a shell command run in an excluded folder', () => {
-    captureCommand({ command: 'npm test', cwd: '/work/client/src', exitCode: 0, durationMs: 50 })
+    captureCommand({ command: 'npm test', cwd: hostPath('/work/client/src'), exitCode: 0, durationMs: 50 })
 
     expect(mockInsertEvent).not.toHaveBeenCalled()
     expect(mockGetRepoContext).not.toHaveBeenCalled()
@@ -907,11 +915,11 @@ describe('captureCommand — excluded folders', () => {
 
   it('stores nothing for an editor save in an excluded folder', () => {
     captureCommand({
-      cwd: '/work/client',
+      cwd: hostPath('/work/client'),
       exitCode: null,
       durationMs: null,
       type: 'code_edit',
-      file: '/work/client/a.ts',
+      file: hostPath('/work/client/a.ts'),
     })
 
     expect(mockInsertEvent).not.toHaveBeenCalled()
@@ -919,11 +927,11 @@ describe('captureCommand — excluded folders', () => {
 
   it('stores nothing for an agent edit to a file under an excluded folder, from another folder', () => {
     captureCommand({
-      cwd: '/work',
+      cwd: hostPath('/work'),
       exitCode: null,
       durationMs: null,
       type: 'code_edit',
-      file: '/work/client/a.ts',
+      file: hostPath('/work/client/a.ts'),
       source: 'claude-code',
       agentSession: { source: 'claude-code', sessionId: 'abc' },
     })
@@ -934,7 +942,7 @@ describe('captureCommand — excluded folders', () => {
   it('stores nothing for an agent command run in an excluded folder', () => {
     captureCommand({
       command: 'npm test',
-      cwd: '/work/client',
+      cwd: hostPath('/work/client'),
       exitCode: 0,
       durationMs: 50,
       source: 'claude-code',
@@ -954,7 +962,12 @@ describe('captureCommand — excluded folders', () => {
   })
 
   it('stores nothing for a command that names an excluded folder', () => {
-    captureCommand({ command: 'cd /work/client && npm test', cwd: '/work', exitCode: 0, durationMs: 50 })
+    captureCommand({
+      command: `cd ${inCommand('/work/client')} && npm test`,
+      cwd: hostPath('/work'),
+      exitCode: 0,
+      durationMs: 50,
+    })
 
     expect(mockInsertEvent).not.toHaveBeenCalled()
   })
@@ -986,11 +999,13 @@ describe('captureCommand — an agent command run from a folder above its repo',
   const CONVERSATION = { source: 'claude-code', sessionId: 'conversation-1' }
   const API = { identity: 'remote:github.com/acme/api', kind: 'remote' as const }
   const OUTSIDE = { repoName: null, branch: null, root: null, remote: null, project: null }
-  const inApi = { repoName: 'api', branch: 'main', root: '/Users/dev/api', remote: null, project: API }
+  const API_DIR = hostPath('/Users/dev/api')
+  const WEB_DIR = hostPath('/Users/dev/web')
+  const inApi = { repoName: 'api', branch: 'main', root: API_DIR, remote: null, project: API }
 
   /** Git knows `/Users/dev/api` and nothing else, as with a session started in `/Users/dev`. */
   function parentFolderWithOneRepo() {
-    mockGetRepoContext.mockImplementation((directory: string) => (directory === '/Users/dev/api' ? inApi : OUTSIDE))
+    mockGetRepoContext.mockImplementation((directory: string) => (directory === API_DIR ? inApi : OUTSIDE))
   }
   const run = (command: string, options: Record<string, unknown> = {}) =>
     captureCommand({ command, cwd: '/Users/dev', exitCode: 0, durationMs: 10, agentSession: CONVERSATION, ...options })
@@ -998,14 +1013,14 @@ describe('captureCommand — an agent command run from a folder above its repo',
   it("attributes the command to the repo it went into, and leaves the event's own links alone", () => {
     parentFolderWithOneRepo()
 
-    run('cd /Users/dev/api && npm test')
+    run(`cd ${inCommand('/Users/dev/api')} && npm test`)
 
     const [event] = mockInsertEvent.mock.calls[0]
     expect(event.attributedProject).toEqual({
       identity: API.identity,
       kind: 'remote',
       name: 'api',
-      root: '/Users/dev/api',
+      root: API_DIR,
     })
     expect(event).toMatchObject({ repo_name: null, branch: null, cwd: '/Users/dev' })
     expect(event.dimensions.project).toBeNull()
@@ -1015,7 +1030,7 @@ describe('captureCommand — an agent command run from a folder above its repo',
     parentFolderWithOneRepo()
     mockNormalize.mockReturnValue({ category: 'shipping', metadata: { message: 'WOR-9 tidy' } })
 
-    run('cd /Users/dev/api && git commit -m "WOR-9 tidy"')
+    run(`cd ${inCommand('/Users/dev/api')} && git commit -m "WOR-9 tidy"`)
 
     expect(mockInsertEvent.mock.calls[0][0].tickets).toEqual({ branch: [], commits: ['WOR-9'] })
   })
@@ -1023,22 +1038,22 @@ describe('captureCommand — an agent command run from a folder above its repo',
   it('asks git once for a folder the command goes into more than once', () => {
     parentFolderWithOneRepo()
 
-    run('cd /Users/dev/api && make && cd /Users/dev/api && make')
+    run(`cd ${inCommand('/Users/dev/api')} && make && cd ${inCommand('/Users/dev/api')} && make`)
 
-    const asked = mockGetRepoContext.mock.calls.filter(([directory]) => directory === '/Users/dev/api')
+    const asked = mockGetRepoContext.mock.calls.filter(([directory]) => directory === API_DIR)
     expect(asked).toHaveLength(1)
   })
 
   it('does not attribute a command that names two repos', () => {
     mockGetRepoContext.mockImplementation((directory: string) =>
-      directory === '/Users/dev/api'
+      directory === API_DIR
         ? inApi
-        : directory === '/Users/dev/web'
+        : directory === WEB_DIR
           ? { ...inApi, project: { ...API, identity: 'remote:github.com/acme/web' } }
           : OUTSIDE
     )
 
-    run('cd /Users/dev/api && make && cd /Users/dev/web && make')
+    run(`cd ${inCommand('/Users/dev/api')} && make && cd ${inCommand('/Users/dev/web')} && make`)
 
     expect(mockInsertEvent.mock.calls[0][0].attributedProject).toBeUndefined()
   })
@@ -1055,7 +1070,7 @@ describe('captureCommand — an agent command run from a folder above its repo',
   it('never attributes an event that is not an agent’s', () => {
     parentFolderWithOneRepo()
 
-    run('cd /Users/dev/api && npm test', { agentSession: undefined })
+    run(`cd ${inCommand('/Users/dev/api')} && npm test`, { agentSession: undefined })
 
     expect(mockInsertEvent.mock.calls[0][0].attributedProject).toBeUndefined()
   })
@@ -1063,7 +1078,7 @@ describe('captureCommand — an agent command run from a folder above its repo',
   it('leaves alone an event whose own folder is in a repo', () => {
     mockGetRepoContext.mockReturnValue(inApi)
 
-    run('cd /Users/dev/api && npm test', { cwd: '/Users/dev/api' })
+    run(`cd ${inCommand('/Users/dev/api')} && npm test`, { cwd: '/Users/dev/api' })
 
     expect(mockInsertEvent.mock.calls[0][0].attributedProject).toBeUndefined()
   })
@@ -1072,10 +1087,10 @@ describe('captureCommand — an agent command run from a folder above its repo',
     parentFolderWithOneRepo()
     mockReadConfig.mockReturnValue({
       ...BASE_CONFIG,
-      capture: { ...BASE_CONFIG.capture, excludePaths: ['/Users/dev/api'] },
+      capture: { ...BASE_CONFIG.capture, excludePaths: [API_DIR] },
     })
 
-    run('cd /Users/dev/api && npm test')
+    run(`cd ${inCommand('/Users/dev/api')} && npm test`)
 
     expect(mockInsertEvent).not.toHaveBeenCalled()
   })
@@ -1147,12 +1162,12 @@ describe('captureCommand — created, deleted and renamed files', () => {
   it('drops a rename whose old path, or whose new one, is in an excluded folder', () => {
     mockReadConfig.mockReturnValue({
       ...BASE_CONFIG,
-      capture: { ...BASE_CONFIG.capture, excludePaths: ['/repo/secret'] },
+      capture: { ...BASE_CONFIG.capture, excludePaths: [hostPath('/repo/secret')] },
     })
 
-    capture({ type: 'file_rename', file: '/repo/src/b.ts', from: '/repo/secret/a.ts' })
-    capture({ type: 'file_rename', file: '/repo/secret/b.ts', from: '/repo/src/a.ts' })
-    capture({ type: 'file_delete', file: '/repo/secret/a.ts' })
+    capture({ type: 'file_rename', file: hostPath('/repo/src/b.ts'), from: hostPath('/repo/secret/a.ts') })
+    capture({ type: 'file_rename', file: hostPath('/repo/secret/b.ts'), from: hostPath('/repo/src/a.ts') })
+    capture({ type: 'file_delete', file: hostPath('/repo/secret/a.ts') })
 
     expect(mockInsertEvent).not.toHaveBeenCalled()
   })
@@ -1172,16 +1187,18 @@ describe('captureCommand — created, deleted and renamed files', () => {
 })
 
 // WOR-175: the files a command deleted or renamed are linked to the command's own event, when its exit says it worked
+const REPO = hostPath('/repo')
+
 describe('captureCommand — files a command deleted or renamed', () => {
   const inRepo = {
     repoName: 'api',
     branch: 'main',
-    root: '/repo',
+    root: REPO,
     remote: null,
     project: { identity: 'remote:h/api', kind: 'remote' },
   }
   const run = (command: string, options: Record<string, unknown> = {}) =>
-    captureCommand({ command, cwd: '/repo', exitCode: 0, durationMs: 10, ...options })
+    captureCommand({ command, cwd: REPO, exitCode: 0, durationMs: 10, ...options })
   const linked = () => mockInsertEvent.mock.calls[0][0].dimensions.files
 
   beforeEach(() => {
@@ -1236,7 +1253,7 @@ describe('captureCommand — files a command deleted or renamed', () => {
   })
 
   it('links nothing for a file outside the repo of the command, or in a repo of its own inside it', () => {
-    mockFs.existsSync.mockImplementation((target: string) => target === '/repo/vendor/lib/.git')
+    mockFs.existsSync.mockImplementation((target: string) => target === path.join(REPO, 'vendor', 'lib', '.git'))
 
     run('rm /elsewhere/a.ts')
     run('rm vendor/lib/a.ts')
@@ -1255,7 +1272,7 @@ describe('captureCommand — files a command deleted or renamed', () => {
   it('does not link a path in an excluded folder, though the command is still stored', () => {
     mockReadConfig.mockReturnValue({
       ...BASE_CONFIG,
-      capture: { ...BASE_CONFIG.capture, excludePaths: ['/repo/secret'] },
+      capture: { ...BASE_CONFIG.capture, excludePaths: [hostPath('/repo/secret')] },
     })
 
     run('rm a.ts secret/b.ts')
@@ -1270,13 +1287,13 @@ describe('captureCommand — what a compound command’s exit says of its files'
   const inRepo = {
     repoName: 'api',
     branch: 'main',
-    root: '/repo',
+    root: REPO,
     remote: null,
     project: { identity: 'remote:h/api', kind: 'remote' },
   }
   const linkedBy = (command: string) => {
     mockInsertEvent.mockClear()
-    captureCommand({ command, cwd: '/repo', exitCode: 0, durationMs: 10 })
+    captureCommand({ command, cwd: REPO, exitCode: 0, durationMs: 10 })
     return mockInsertEvent.mock.calls[0][0].dimensions.files
   }
 
@@ -1351,18 +1368,18 @@ describe('captureCommand — the stack of the project (WOR-172)', () => {
   it('reads the stack of the project an agent command is attributed to, as well as its own', () => {
     const OUTSIDE = { repoName: null, branch: null, root: null, remote: null, project: null }
     mockGetRepoContext.mockImplementation((directory: string) =>
-      directory === '/Users/dev/web' ? { ...inApi, root: '/Users/dev/web', project: WEB } : OUTSIDE
+      directory === hostPath('/Users/dev/web') ? { ...inApi, root: hostPath('/Users/dev/web'), project: WEB } : OUTSIDE
     )
 
     captureCommand({
-      command: 'cd /Users/dev/web && npm test',
+      command: `cd ${inCommand('/Users/dev/web')} && npm test`,
       cwd: '/Users/dev',
       exitCode: 0,
       durationMs: 10,
       agentSession: { source: 'claude-code', sessionId: 'conversation-1' },
     })
 
-    expect(mockReadProjectFiles).toHaveBeenCalledWith('/Users/dev/web')
+    expect(mockReadProjectFiles).toHaveBeenCalledWith(hostPath('/Users/dev/web'))
     expect(mockSaveStoredStack).toHaveBeenCalledWith(8, GO_STACK, expect.any(String))
   })
 

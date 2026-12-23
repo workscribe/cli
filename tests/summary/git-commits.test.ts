@@ -14,6 +14,7 @@ import {
   getOthersSubjects,
   getFileCommits,
 } from '../../src/summary/git-commits'
+import { hostPath } from '../helpers/host-path'
 
 const mockExecFileSync = vi.mocked(execFileSync)
 
@@ -218,7 +219,7 @@ describe('getRepoRootOf', () => {
   it('walks up from the folder as it was given, not to the symlink-resolved toplevel', () => {
     gitOutput('../../\n')
 
-    expect(getRepoRootOf('/tmp/app/src/db')).toBe('/tmp/app')
+    expect(getRepoRootOf('/tmp/app/src/db')).toBe(hostPath('/tmp/app'))
     expect(mockExecFileSync).toHaveBeenCalledWith(
       'git',
       ['rev-parse', '--show-cdup'],
@@ -229,7 +230,7 @@ describe('getRepoRootOf', () => {
   it('is the folder itself at the top of the repository', () => {
     gitOutput('\n')
 
-    expect(getRepoRootOf('/tmp/app')).toBe('/tmp/app')
+    expect(getRepoRootOf('/tmp/app')).toBe(hostPath('/tmp/app'))
   })
 
   it('is null outside a repository, for a folder that is gone, or without git', () => {
