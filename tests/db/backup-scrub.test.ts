@@ -8,6 +8,7 @@ import { MIGRATIONS } from '../../src/db/migrations'
 import { scrubBackups, type BackupDatabase, type BackupScrubResult } from '../../src/db/jobs/backup-scrub'
 import { scrubSecretsJob } from '../../src/db/jobs/scrub-secrets'
 import { getMetaValue, setMetaValue } from '../../src/db/jobs/store'
+import { itPosixOnly } from '../helpers/posix-only'
 
 // Migration 006 normalises stored events using the user's config — keep it off the real one
 vi.mock('../../src/config', () => ({ readConfig: vi.fn(() => ({ capture: { aiTools: true } })) }))
@@ -208,19 +209,23 @@ describe('scrubBackups', () => {
     expect(holdsSecret(file)).toBe(true)
   })
 
-  it('keeps the file mode, which a copy made by hand may have set differently', () => {
-    const directory = temporaryDirectory()
-    const file = path.join(directory, 'manual-repair-2026-10-30T16-28-23Z.db')
-    writeBackup(file)
-    fs.chmodSync(file, 0o640)
-    const live = liveDatabase()
-    markScrubJobDone(live)
+  itPosixOnly(
+    'WOR-253: Windows has no file mode bits',
+    'keeps the file mode, which a copy made by hand may have set differently',
+    () => {
+      const directory = temporaryDirectory()
+      const file = path.join(directory, 'manual-repair-2026-10-30T16-28-23Z.db')
+      writeBackup(file)
+      fs.chmodSync(file, 0o640)
+      const live = liveDatabase()
+      markScrubJobDone(live)
 
-    scrub(live, directory)
+      scrub(live, directory)
 
-    expect(fs.statSync(file).mode & 0o777).toBe(0o640)
-    expect(holdsSecret(file)).toBe(false)
-  })
+      expect(fs.statSync(file).mode & 0o777).toBe(0o640)
+      expect(holdsSecret(file)).toBe(false)
+    }
+  )
 
   it('scrubs any .db file in the folder, and nothing outside it or without that name', () => {
     const directory = temporaryDirectory()

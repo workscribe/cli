@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
+import { itPosixOnly } from '../helpers/posix-only'
 
 // Use a temp dir so tests never touch ~/.workscribe
 const TEST_DIR = path.join(os.tmpdir(), `workscribe-pause-test-${process.pid}`)
@@ -75,7 +76,7 @@ describe('pause flag', () => {
     expect(fs.existsSync(PAUSE_FLAG)).toBe(false)
   })
 
-  it('flag file is created with owner-only permissions', () => {
+  itPosixOnly('WOR-253: Windows has no file mode bits', 'flag file is created with owner-only permissions', () => {
     pause(PAUSE_FLAG)
     const stat = fs.statSync(PAUSE_FLAG)
     // 0o100600 = regular file + owner rw only

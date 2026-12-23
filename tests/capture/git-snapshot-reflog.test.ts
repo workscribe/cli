@@ -4,6 +4,7 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import { getCommitsDuring } from '../../src/capture/git-snapshot'
+import { isolatedGitEnv } from '../helpers/git-env'
 
 // Real git in a temp repo. A reflog entry takes its time from GIT_COMMITTER_DATE, so each commit is dated and the
 // timeline the lookup reads is the same on every machine.
@@ -19,8 +20,7 @@ function runGit(repo: string, args: string[], time?: string): string {
     encoding: 'utf-8',
     env: {
       ...process.env,
-      GIT_CONFIG_GLOBAL: os.devNull,
-      GIT_CONFIG_NOSYSTEM: '1',
+      ...isolatedGitEnv(),
       ...(date ? { GIT_COMMITTER_DATE: date, GIT_AUTHOR_DATE: date } : {}),
     },
   }).trim()

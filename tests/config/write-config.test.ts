@@ -13,6 +13,7 @@ vi.mock('../../src/utils/paths', () => ({
 import { readConfig, writeConfig } from '../../src/config'
 import { createTestConfig } from '../helpers/config'
 import { readCaptureFilters } from '../../src/capture/capture-filters'
+import { itPosixOnly } from '../helpers/posix-only'
 
 const CONFIG_PATH = `${configFolder}/config.json`
 
@@ -58,10 +59,15 @@ describe('writeConfig', () => {
     expect(renameSpy).toHaveBeenCalledWith(writtenPath, CONFIG_PATH)
   })
 
-  it('leaves no temporary file behind, and keeps the config private', () => {
+  it('leaves no temporary file behind', () => {
     writeConfig(createTestConfig())
 
     expect(fs.readdirSync(configFolder)).toEqual(['config.json'])
+  })
+
+  itPosixOnly('WOR-253: Windows has no file mode bits', 'keeps the config private', () => {
+    writeConfig(createTestConfig())
+
     expect(fs.statSync(CONFIG_PATH).mode & 0o777).toBe(0o600)
   })
 

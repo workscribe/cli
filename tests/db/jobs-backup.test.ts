@@ -13,6 +13,7 @@ import {
   STALE_CLAIM_MS,
 } from '../../src/db/jobs/backup'
 import { getMetaValue, setMetaValue } from '../../src/db/jobs/store'
+import { itPosixOnly } from '../helpers/posix-only'
 
 vi.mock('../../src/config', () => ({ readConfig: vi.fn(() => ({ capture: { aiTools: true } })) }))
 
@@ -50,8 +51,6 @@ describe('ensureBackup', () => {
     const copy = new DatabaseSync(outcome.path, { readOnly: true })
     onTestFinished(() => copy.close())
     expect(copy.prepare('SELECT COUNT(*) AS count FROM events').get()).toEqual({ count: 1 })
-    expect(mode(backups)).toBe(0o700)
-    expect(mode(outcome.path)).toBe(0o600)
     expect(onCreate).toHaveBeenCalledTimes(1)
     expect(JSON.parse(getMetaValue(db, 'backup:2.2.0') ?? '{}')).toEqual(
       expect.objectContaining({ state: 'done', path: outcome.path })
@@ -80,14 +79,29 @@ describe('ensureBackup', () => {
     expect(fs.readdirSync(backups)).toHaveLength(1)
   })
 
-  it('tightens a backups folder that already exists with looser permissions', () => {
+  itPosixOnly('WOR-253: Windows has no file mode bits', 'makes the backups folder and the copy private', () => {
     const { db, backups } = liveDatabase()
-    fs.mkdirSync(backups, { mode: 0o755 })
 
-    ensureBackup(db, { cliVersion: '2.2.0', directory: backups, now: () => NOW })
+    const outcome = ensureBackup(db, { cliVersion: '2.2.0', directory: backups, now: () => NOW })
 
+    expect(outcome.status).toBe('created')
+    if (outcome.status !== 'created') return
     expect(mode(backups)).toBe(0o700)
+    expect(mode(outcome.path)).toBe(0o600)
   })
+
+  itPosixOnly(
+    'WOR-253: Windows has no file mode bits',
+    'tightens a backups folder that already exists with looser permissions',
+    () => {
+      const { db, backups } = liveDatabase()
+      fs.mkdirSync(backups, { mode: 0o755 })
+
+      ensureBackup(db, { cliVersion: '2.2.0', directory: backups, now: () => NOW })
+
+      expect(mode(backups)).toBe(0o700)
+    }
+  )
 
   it("works when the folder's path has a single quote in it", () => {
     const { db, directory } = liveDatabase("workscribe-o'brien-")

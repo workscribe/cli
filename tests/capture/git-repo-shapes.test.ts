@@ -5,6 +5,7 @@ import os from 'os'
 import path from 'path'
 import { getRepoContext, probeDirectory } from '../../src/capture/git'
 import { createTestConfig } from '../helpers/config'
+import { isolatedGitEnv } from '../helpers/git-env'
 
 // Real git in temp repos of every shape the capture meets. Each answer is compared with what git itself says, so a
 // repo that git reads one way and Workscribe another shows here.
@@ -28,8 +29,7 @@ function git(folder: string, ...args: string[]): string {
     encoding: 'utf-8',
     env: {
       ...process.env,
-      GIT_CONFIG_GLOBAL: os.devNull,
-      GIT_CONFIG_NOSYSTEM: '1',
+      ...isolatedGitEnv(),
       GIT_AUTHOR_NAME: 'Test',
       GIT_AUTHOR_EMAIL: 'test@example.com',
       GIT_COMMITTER_NAME: 'Test',
