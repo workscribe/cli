@@ -129,7 +129,7 @@ describe('the PowerShell hook template', () => {
 
   it('starts the marked block the other hooks start, with its version', () => {
     expect(TEMPLATE).toContain('# workscribe:hook:start')
-    expect(TEMPLATE).toMatch(/^# workscribe:hook-version 2$/m)
+    expect(TEMPLATE).toMatch(/^# workscribe:hook-version 3$/m)
     expect(TEMPLATE).toContain('# workscribe:hook:end')
   })
 })
