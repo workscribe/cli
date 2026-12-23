@@ -14,6 +14,8 @@ export interface AttributionInput {
   isExcludedFolder: (directory: string) => boolean
   /** The shell that wrote the command; PowerShell's folders aren't read yet, so it leads to none */
   dialect?: ShellDialect
+  /** Whose paths are read: by default this machine's */
+  platform?: NodeJS.Platform
 }
 
 /** `excluded`: a folder it ran in is left out of capture, so the event is too. */
@@ -26,8 +28,9 @@ export function attributeCommand({
   projectAt,
   isExcludedFolder,
   dialect = DEFAULT_DIALECT,
+  platform,
 }: AttributionInput): Attribution {
-  const directories = directoriesOfCommand({ command, home, dialect })
+  const directories = directoriesOfCommand({ command, home, dialect, platform })
   if (directories === null || directories.length === 0) return { kind: 'none' }
   if (directories.some(isExcludedFolder)) return { kind: 'excluded' }
   const projects = new Map(

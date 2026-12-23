@@ -63,7 +63,7 @@ describe('scopeOf: above projects', () => {
   it('is every project with a path under the directory', () => {
     expect(resolve('/Users/dev/sandbox/workscribe')).toEqual({
       kind: 'directory',
-      directory: '/Users/dev/sandbox/workscribe',
+      directory: asWritten('/Users/dev/sandbox/workscribe'),
       projectIds: [1, 2],
     })
   })
@@ -85,7 +85,7 @@ describe('scopeOf: with no project', () => {
   it('is the directory, for a folder with events under it', () => {
     expect(resolve('/Users/dev/scratch', PROJECTS, ['/Users/dev/scratch/deep'])).toEqual({
       kind: 'directory',
-      directory: '/Users/dev/scratch',
+      directory: asWritten('/Users/dev/scratch'),
       projectIds: [],
     })
   })

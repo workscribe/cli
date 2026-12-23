@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { directoriesOfCommand } from '../../src/normalize/command-directories'
 
 const HOME = '/Users/dev'
-const directories = (command: string) => directoriesOfCommand({ command, home: HOME })
+const directories = (command: string) => directoriesOfCommand({ command, home: HOME, platform: 'linux' })
 
 describe('directoriesOfCommand: the folders a command ran in', () => {
   it('has none for a command that never changes folder', () => {
@@ -93,5 +93,13 @@ describe('directoriesOfCommand: the folders a command ran in', () => {
   it('ignores a path that is only an argument, however absolute', () => {
     expect(directories('cat /Users/dev/api/README.md')).toEqual([])
     expect(directories('npm --prefix /Users/dev/api test')).toEqual([])
+  })
+})
+
+describe('directoriesOfCommand: Windows paths', () => {
+  const windows = (command: string) => directoriesOfCommand({ command, home: 'C:\\Users\\dev', platform: 'win32' })
+
+  it('follows a cd to a drive path, in either slash', () => {
+    expect(windows('cd C:/Users/dev/api && npm test')).toEqual(['C:\\Users\\dev\\api'])
   })
 })
