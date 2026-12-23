@@ -198,6 +198,8 @@ const realPlatform = Object.getOwnPropertyDescriptor(process, 'platform')!
 beforeEach(() => {
   // These tests are about the POSIX shells; a Windows runner would take the PowerShell path
   Object.defineProperty(process, 'platform', { value: 'linux' })
+  // Which shell init sets up comes from $SHELL, which a Windows runner or PowerShell doesn't set
+  vi.stubEnv('SHELL', '/bin/zsh')
 })
 afterEach(() => {
   Object.defineProperty(process, 'platform', realPlatform)

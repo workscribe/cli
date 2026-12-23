@@ -20,8 +20,8 @@ const PRIVATE_FILE_MODE = 0o600
 // More than the 500 rows a batch holds, so the copy takes several
 const MANY_EVENTS = 1200
 // The copy is rewritten in batches and vacuumed on disk: about 0.4 s on a laptop, over 5 s (vitest's default
-// timeout) on a slow shared CI runner, and far longer on a Windows one
-const MANY_EVENTS_TIMEOUT_MS = process.platform === 'win32' ? 90_000 : 30_000
+// timeout) on a slow shared CI runner
+const MANY_EVENTS_TIMEOUT_MS = 30_000
 
 function liveDatabase(): DatabaseSync {
   const db = new DatabaseSync(':memory:')
@@ -166,9 +166,12 @@ describe('scrubBackups', () => {
         `INSERT INTO events (captured_at, command, cwd, exit_code, repo_name, branch, category, metadata, source)
        VALUES ('2026-10-28T12:00:00.000Z', ?, '/code/cli', 0, 'cli', 'main', 'other', ?, 'zsh')`
       )
+      // One transaction: a write to disk for each row takes 20 s on Windows
+      db.exec('BEGIN')
       for (let index = 0; index < MANY_EVENTS; index++) {
         insertEvent.run(COMMAND_WITH_SECRET, JSON.stringify({ prompt: COMMAND_WITH_SECRET }))
       }
+      db.exec('COMMIT')
       db.close()
       const live = liveDatabase()
       markScrubJobDone(live)
