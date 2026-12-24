@@ -3,8 +3,8 @@ name: Test
 # Typecheck, lint, test and build on Linux, macOS and Windows. The Husky hooks run the tests and a lint of the staged
 # files on the committer's machine, but never `tsc`, and a hook can be skipped; this runs for every push.
 #
-# Linux and macOS block merges. Windows runs and reports without blocking until WOR-242 makes it required.
-# Require the `Tests` check in the repository's branch protection: it is red when any Linux or macOS leg is.
+# Every leg blocks, Windows included (WOR-242), and so does the install smoke test on Windows. Require the `Tests` check
+# in the repository's ruleset (Settings, Rules): it is red when any test leg or the smoke test is.
 
 on:
   pull_request:
@@ -24,7 +24,6 @@ jobs:
   test:
     name: Test (${{ matrix.os }}, Node ${{ matrix.node }})
     runs-on: ${{ matrix.os }}
-    continue-on-error: ${{ matrix.os == 'windows-latest' }}
     timeout-minutes: 15
     strategy:
       fail-fast: false
@@ -74,33 +73,49 @@ jobs:
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run build
 
-      - name: Say that Windows doesn't block yet
-        if: ${{ failure() && matrix.os == 'windows-latest' }}
-        shell: bash
-        run: |
-          {
-            echo "### Windows (Node ${{ matrix.node }}) failed, and doesn't block yet"
-            echo
-            echo "- typecheck: ${{ steps.typecheck.outcome }}"
-            echo "- lint: ${{ steps.lint.outcome }}"
-            echo "- test: ${{ steps.test.outcome }}"
-            echo "- build: ${{ steps.build.outcome }}"
-            echo
-            echo "Windows becomes required in WOR-242."
-          } >> "$GITHUB_STEP_SUMMARY"
+  # Install, capture, status and uninstall on Windows, through the real PowerShell hook (WOR-242, RFC section 8). The steps
+  # are in scripts/smoke/windows-install.ps1, which can also be run by hand on a Windows machine.
+  smoke-windows:
+    name: Smoke (windows-latest, install to uninstall)
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      # `npm ci` runs `prepare`, which installs the Husky git hooks; nothing here commits
+      HUSKY: 0
+    steps:
+      - uses: actions/checkout@v4
 
-  # The one check to require: it fails when a Linux or macOS leg fails. Windows legs are `continue-on-error`, so a
-  # Windows failure leaves the result of `test` green and this check green too. A cancelled run (a newer push to the
-  # PR) skips it instead of failing.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      # `npm pack` builds first (the `prepack` script)
+      - name: Install, capture and uninstall
+        shell: pwsh
+        run: ./scripts/smoke/windows-install.ps1
+
+  # The one check to require: it fails when a test leg or the Windows smoke test failed. A macOS job that no runner ever
+  # took (the hosted macOS pool is scarce) is reported as a warning, not a failure: `needs.test.result` can't tell that
+  # from a real failure, so the jobs are read one by one (scripts/ci/check-test-legs.sh). A cancelled run (a newer push
+  # to the PR) skips this job instead of failing it.
   required-checks:
     name: Tests
-    needs: test
+    needs: [test, smoke-windows]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
     steps:
+      - uses: actions/checkout@v4
+
       - name: Fail unless every blocking leg passed
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          if [ "${{ needs.test.result }}" != "success" ]; then
-            echo "::error::A Linux or macOS leg failed (test result: ${{ needs.test.result }})"
-            exit 1
-          fi
+          gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/jobs?filter=latest&per_page=100" --jq '.jobs' \
+            | ./scripts/ci/check-test-legs.sh

@@ -49,8 +49,8 @@ shell hook → capture → SQLite → session grouper → template engine → ma
 | Dependency | Version | Notes |
 |---|---|---|
 | Node.js | **22 or later** | Uses the built-in `node:sqlite` module introduced in Node 22.5 |
-| Shell | zsh, bash or fish | `workscribe init` appends the hook to `~/.zshrc` or `~/.bashrc`, or adds `~/.config/fish/conf.d/workscribe.fish` for fish |
-| OS | macOS or Linux | Windows is not supported — the shell hook requires zsh, bash or fish. WSL2 works. |
+| Shell | zsh, bash, fish, PowerShell 5.1 or 7, or Git Bash | `workscribe init` appends the hook to `~/.zshrc` or `~/.bashrc`, adds `~/.config/fish/conf.d/workscribe.fish` for fish, or adds a block to your PowerShell profile on Windows |
+| OS | macOS, Linux or Windows | On Windows, install with npm and run `workscribe init` in PowerShell or Git Bash. WSL2 runs the Linux build with its own, separate journal. |
 
 > Check your version: `node --version`
 
@@ -63,6 +63,8 @@ source ~/.zshrc   # or ~/.bashrc; in fish, open a new terminal
 ```
 
 > Use the global install flag for your package manager — e.g. `npm install -g`, `yarn global add`, `pnpm add -g`, or `bun add -g`.
+
+**On Windows**, `source` doesn't apply: open a new PowerShell window, which loads the hook from your profile (in Git Bash, `source ~/.bashrc` or open a new terminal). Commands run in the window you ran `init` in are not captured.
 
 `workscribe init` installs the shell hook, offers to install a session capture hook for each coding agent it detects (Claude Code, Antigravity), and offers to install the Workscribe skill into the coding agents it finds. Safe to re-run — updates outdated hooks and skips steps already complete.
 

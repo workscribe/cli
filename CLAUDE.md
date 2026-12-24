@@ -32,9 +32,13 @@ npm run build && workscribe status
 
 `scripts/measure/` measures what a capture costs (WOR-229, RFC §10): `pwsh -File scripts/measure/run.ps1`, or the manual "Measure capture on Windows" workflow. See `scripts/measure/README.md`; `measurements/` is git-ignored.
 
+### Windows smoke test
+
+`scripts/smoke/windows-install.ps1` is the install-to-uninstall smoke test (WOR-242, RFC §8), run by the `smoke-windows` job of `.github/workflows/test.yml`. It changes the machine it runs on (a global npm package, a line in the PowerShell profile that is put back at the end, and a full uninstall that deletes Workscribe's data), so it refuses outside CI unless `-Force` is passed and refuses on any machine that already has Workscribe data; `-Shell powershell` runs it for Windows PowerShell 5.1.
+
 ### CI
 
-`.github/workflows/test.yml` runs typecheck, lint, test and build on Linux, macOS and Windows for every PR and push to `main`; Windows reports without blocking until WOR-242, and the `Tests` check is the one to require. The Husky hooks run `npm test` and a lint of the staged files on commit and `npm run build` on push, but never `typecheck`, so CI is where types are checked.
+`.github/workflows/test.yml` runs typecheck, lint, test and build on Linux, macOS and Windows for every PR and push to `main`; every leg blocks, Windows included (WOR-242), and a `smoke-windows` job packs the CLI, installs it globally and runs `init`, a capture through the real PowerShell hook, `status` and the uninstalls (`scripts/smoke/windows-install.ps1`, which can also be run by hand with `-Force` on a machine you can change). The `Tests` check waits for all of it and is the one to require in the repository's ruleset (a setting, not a file). It reads the run's jobs one by one (`scripts/ci/check-test-legs.sh`): a job that failed fails it, but a macOS job that no runner ever took (cancelled, no runner, no step run) is a warning, since the hosted macOS pool often has none; a macOS job that started and was cancelled still fails it. The Husky hooks run `npm test` and a lint of the staged files on commit and `npm run build` on push, but never `typecheck`, so CI is where types are checked.
 
 ### Automated review
 

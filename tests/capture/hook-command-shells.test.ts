@@ -7,7 +7,7 @@ import { buildHookCommand, type HookShell } from '../../src/capture/hooks/hook-c
 
 // WOR-241, R8: the commands Workscribe writes for a Windows shell run in that shell with a space in a path. The
 // agents themselves are not run; what is checked is the quoting, in the real shells where they exist (cmd.exe only on
-// Windows, PowerShell and bash wherever they are installed). Windows CI reports these without blocking until WOR-242.
+// Windows, PowerShell and bash wherever they are installed). Windows CI runs these and blocks on them (WOR-242).
 
 const ARGUMENTS = '_hook --source claude-code'
 const IS_WINDOWS = process.platform === 'win32'
