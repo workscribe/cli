@@ -39,6 +39,17 @@ describe('check-test-legs.sh (WOR-242)', () => {
     expect(result.output).toContain('::warning::Test (macos-latest, Node 22) never got a runner')
   })
 
+  itPosixOnly(
+    WINDOWS_REASON,
+    'reads an empty runner name, which the API gives for a job no runner took, as no runner',
+    () => {
+      const emptyName: Job = { ...noRunner('Test (macos-latest, Node 22)'), runner_name: '' }
+      const result = check([...PASSING, emptyName])
+      expect(result.status).toBe(0)
+      expect(result.output).toContain('never got a runner')
+    }
+  )
+
   itPosixOnly(WINDOWS_REASON, 'fails when a macOS job ran and failed', () => {
     const result = check([...PASSING, failed('Test (macos-latest, Node 22)')])
     expect(result.status).toBe(1)
