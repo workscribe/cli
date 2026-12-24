@@ -4,8 +4,9 @@
 # hook, reads them back, checks `status`, and uninstalls: the hooks first, then everything, with a data file locked on
 # purpose (the EBUSY case), then the package. A PowerShell session that loaded the hook stays open the whole time.
 #
-# It changes the machine it runs on: it installs a global npm package and writes the PowerShell profile. CI runs it on a
-# fresh runner; anywhere else it refuses unless you pass -Force.
+# It changes the machine it runs on: it installs a global npm package, adds a line to the PowerShell profile (put back at
+# the end) and deletes Workscribe's data. CI runs it on a fresh runner; anywhere else it refuses unless you pass -Force, and
+# it refuses on any machine that already has Workscribe data, since the full uninstall step deletes it.
 #
 #   pwsh -File scripts/smoke/windows-install.ps1                 # CI
 #   pwsh -File scripts/smoke/windows-install.ps1 -Force          # a machine you can afford to change
@@ -49,6 +50,9 @@ New-Item -ItemType Directory -Path $temporaryRoot | Out-Null
 $shellExecutable = if ($Shell -eq 'pwsh') { 'pwsh' } else { 'powershell.exe' }
 $stopFile = Join-Path $temporaryRoot 'stop-session'
 $dataFolder = Join-Path $env:LOCALAPPDATA 'Workscribe'
+# Every place Workscribe keeps data on Windows: the Known Folders, the legacy folder and the XDG folders Git Bash users have
+$storeFolders = @($dataFolder, (Join-Path $env:APPDATA 'Workscribe'), (Join-Path $HOME '.workscribe')) +
+  @('.local\share\workscribe', '.config\workscribe', '.local\state\workscribe' | ForEach-Object { Join-Path $HOME $_ })
 $hookFile = Join-Path $dataFolder 'shell\hook.ps1'
 $blockStart = '# workscribe:hook:start'
 $profileMarker = '# smoke-test-marker: this line belongs to the user and must survive'
@@ -61,6 +65,9 @@ $script:nodeExecutable = $null
 $script:workscribeScript = $null
 $script:shimPath = $null
 $script:profileFile = $null
+$script:profileRecorded = $false
+$script:profileOriginal = $null
+$script:eventsProblem = ''
 $script:holdSession = $null
 $script:heldLock = $null
 $script:events = $null
@@ -117,14 +124,20 @@ function Assert-Exited($Result, [string]$What, [int]$ExpectedExitCode = 0) {
   Assert-That ($Result.ExitCode -eq $ExpectedExitCode) "$What exited $($Result.ExitCode), wanted ${ExpectedExitCode}: $($Result.Output) $($Result.ErrorOutput)"
 }
 
-# Checks the condition every few seconds until it is true or the time is up
+# Whole seconds before a deadline, at least one, for a call that has to end by then
+function Get-SecondsLeft([datetime]$Deadline) {
+  return [Math]::Max(1, [int][Math]::Ceiling(($Deadline - (Get-Date)).TotalSeconds))
+}
+
+# Checks the condition, given the deadline, every few seconds until it is true or the time is up. It is not checked again
+# once the deadline has passed
 function Wait-Until([scriptblock]$Condition, [int]$TimeoutSeconds, [int]$IntervalSeconds = 0) {
   $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
   while ((Get-Date) -lt $deadline) {
-    if (& $Condition) { return $true }
+    if (& $Condition $deadline) { return $true }
     if ($IntervalSeconds -gt 0) { Start-Sleep -Seconds $IntervalSeconds } else { Start-Sleep -Milliseconds 200 }
   }
-  return [bool](& $Condition)
+  return $false
 }
 
 function Invoke-Step([string]$Name, [scriptblock]$Body) {
@@ -153,6 +166,27 @@ function Write-StepSummary {
   $text = $lines -join "`n"
   Write-Host $text
   if ($env:GITHUB_STEP_SUMMARY) { Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value $text }
+}
+
+# The full uninstall step answers yes to deleting Workscribe's data: nothing of a real install may be there to lose
+function Assert-NoExistingStore {
+  $existing = @($storeFolders | Where-Object { Test-Path -LiteralPath $_ })
+  Assert-That ($existing.Count -eq 0) "Workscribe data is already on this machine and the smoke test would delete it: $($existing -join ', '). Run it on a machine without Workscribe data."
+}
+
+# The profile as it was, so the run can put it back
+function Save-Profile {
+  $script:profileRecorded = $true
+  if (Test-Path -LiteralPath $script:profileFile) { $script:profileOriginal = [IO.File]::ReadAllBytes($script:profileFile) }
+}
+
+function Restore-Profile {
+  if (-not $script:profileRecorded) { return }
+  if ($null -ne $script:profileOriginal) {
+    [IO.File]::WriteAllBytes($script:profileFile, $script:profileOriginal)
+  } elseif (Test-Path -LiteralPath $script:profileFile) {
+    Remove-Item -LiteralPath $script:profileFile -Force
+  }
 }
 
 function Install-Tarball {
@@ -197,7 +231,9 @@ function Find-ProfileFile {
 function Install-Hook {
   $profileFolder = Split-Path -Parent $script:profileFile
   if (-not (Test-Path -LiteralPath $profileFolder)) { New-Item -ItemType Directory -Path $profileFolder -Force | Out-Null }
-  Set-Content -LiteralPath $script:profileFile -Value $profileMarker -Encoding UTF8
+  Save-Profile
+  # Added to what is there, never over it: the uninstall must leave this line, and the run puts the profile back
+  Add-Content -LiteralPath $script:profileFile -Value $profileMarker -Encoding UTF8
   $initialised = Invoke-Workscribe @('init', '--shell', $Shell) -StdinText $DeclineKeypresses -TimeoutSeconds $InitTimeoutSeconds
   Assert-Exited $initialised 'init'
   # A prompt nobody answers ends `init` quietly with exit 0, so the end of its output is what shows it finished
@@ -242,15 +278,22 @@ function Invoke-CaptureSession {
 
   # The hook's own background import may have taken the file already, so the import is run here and the events asked for until they show
   $script:events = $null
+  $script:eventsProblem = ''
   $hasBoth = Wait-Until {
-    $null = Invoke-Workscribe @('_ingest')
-    $eventsRead = Invoke-Workscribe @('events', '--json')
+    param($deadline)
+    try {
+      $null = Invoke-Workscribe @('_ingest') -TimeoutSeconds (Get-SecondsLeft $deadline)
+      $eventsRead = Invoke-Workscribe @('events', '--json') -TimeoutSeconds (Get-SecondsLeft $deadline)
+    } catch {
+      $script:eventsProblem = $_.Exception.Message
+      return $false
+    }
     if ($eventsRead.ExitCode -eq 0 -and $eventsRead.Output.Trim().StartsWith('{')) { $script:events = $eventsRead.Output | ConvertFrom-Json }
     return ($null -ne $script:events -and $script:events.total -ge 2)
   } $EventsDeadlineSeconds $PollSeconds
   $count = if ($script:events) { $script:events.total } else { 'no' }
   $spool = Get-ChildItem -LiteralPath $dataFolder -Recurse -Filter '*.jsonl*' -ErrorAction SilentlyContinue | ForEach-Object Name
-  Assert-That $hasBoth "events --json held $count events, wanted 2. Spool files: $($spool -join ', ')"
+  Assert-That $hasBoth "events --json held $count events, wanted 2. $script:eventsProblem Spool files: $($spool -join ', ')"
   $categories = @($script:events.events | ForEach-Object { $_.category })
   Assert-That ($categories -contains 'testing') "No testing event for '$firstCommand'; categories: $($categories -join ', ')"
   Assert-That ($categories -contains 'other') "No other event for '$secondCommand'; categories: $($categories -join ', ')"
@@ -288,12 +331,15 @@ function Invoke-LockedUninstall {
   $removed = Invoke-Workscribe @('uninstall') -StdinText 'y' -TimeoutSeconds $InitTimeoutSeconds
   Assert-That ($removed.Output -notmatch 'Data kept') "The delete-data prompt was not answered: $($removed.Output)"
   Assert-Exited $removed 'uninstall with a locked file' 1
-  $removalCommand = [regex]::Match($removed.Output + $removed.ErrorOutput, "Remove-Item -LiteralPath '[^']+' -Recurse -Force")
-  Assert-That $removalCommand.Success "uninstall printed no Remove-Item command: $($removed.Output) $($removed.ErrorOutput)"
+  # Each folder that stays gets its own command; the locked one must be among them
+  $removalCommands = @([regex]::Matches($removed.Output + $removed.ErrorOutput, "Remove-Item -LiteralPath '[^']+' -Recurse -Force") | ForEach-Object Value)
+  Assert-That ($removalCommands.Count -gt 0) "uninstall printed no Remove-Item command: $($removed.Output) $($removed.ErrorOutput)"
+  Assert-That (@($removalCommands | Where-Object { $_.Contains($dataFolder) }).Count -gt 0) "uninstall printed no command for the locked folder $dataFolder`: $($removalCommands -join '; ')"
   $script:heldLock.Dispose()
   $script:heldLock = $null
-  Invoke-Expression $removalCommand.Value
-  Assert-That (-not (Test-Path -LiteralPath $dataFolder)) "The printed command left $dataFolder in place"
+  foreach ($removalCommand in $removalCommands) { Invoke-Expression $removalCommand }
+  $left = @($storeFolders | Where-Object { Test-Path -LiteralPath $_ })
+  Assert-That ($left.Count -eq 0) "The full uninstall and the printed commands left data in place: $($left -join ', ')"
 }
 
 function Invoke-PackageUninstall {
@@ -311,6 +357,7 @@ function Stop-HeldSession {
 }
 
 try {
+  Invoke-Step 'the machine has no Workscribe data to lose' { Assert-NoExistingStore }
   Invoke-Step 'pack and install the tarball' { Install-Tarball }
   Invoke-Step 'find the PowerShell profile' { Find-ProfileFile }
   Invoke-Step 'init installs the hook into the profile' { Install-Hook }
@@ -322,6 +369,7 @@ try {
   Invoke-Step 'npm uninstall -g removes the package' { Invoke-PackageUninstall }
 } finally {
   if ($script:heldLock) { $script:heldLock.Dispose() }
+  Restore-Profile
   if (-not $KeepOpen) {
     Stop-HeldSession
     Remove-Item -LiteralPath $temporaryRoot -Recurse -Force -ErrorAction SilentlyContinue

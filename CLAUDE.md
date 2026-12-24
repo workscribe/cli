@@ -34,7 +34,7 @@ npm run build && workscribe status
 
 ### Windows smoke test
 
-`scripts/smoke/windows-install.ps1` is the install-to-uninstall smoke test (WOR-242, RFC §8), run by the `smoke-windows` job of `.github/workflows/test.yml`. It changes the machine it runs on (a global npm package, the PowerShell profile), so it refuses outside CI unless `-Force` is passed; `-Shell powershell` runs it for Windows PowerShell 5.1.
+`scripts/smoke/windows-install.ps1` is the install-to-uninstall smoke test (WOR-242, RFC §8), run by the `smoke-windows` job of `.github/workflows/test.yml`. It changes the machine it runs on (a global npm package, a line in the PowerShell profile that is put back at the end, and a full uninstall that deletes Workscribe's data), so it refuses outside CI unless `-Force` is passed and refuses on any machine that already has Workscribe data; `-Shell powershell` runs it for Windows PowerShell 5.1.
 
 ### CI
 
