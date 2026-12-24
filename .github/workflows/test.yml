@@ -98,17 +98,24 @@ jobs:
         shell: pwsh
         run: ./scripts/smoke/windows-install.ps1
 
-  # The one check to require: it fails when any test leg or the Windows smoke test fails. A cancelled run (a newer push
-  # to the PR) skips it instead of failing.
+  # The one check to require: it fails when a test leg or the Windows smoke test failed. A macOS job that no runner ever
+  # took (the hosted macOS pool is scarce) is reported as a warning, not a failure: `needs.test.result` can't tell that
+  # from a real failure, so the jobs are read one by one (scripts/ci/check-test-legs.sh). A cancelled run (a newer push
+  # to the PR) skips this job instead of failing it.
   required-checks:
     name: Tests
     needs: [test, smoke-windows]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
     steps:
+      - uses: actions/checkout@v4
+
       - name: Fail unless every blocking leg passed
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          if [ "${{ needs.test.result }}" != "success" ] || [ "${{ needs.smoke-windows.result }}" != "success" ]; then
-            echo "::error::A test leg or the Windows smoke test failed (tests: ${{ needs.test.result }}, smoke: ${{ needs.smoke-windows.result }})"
-            exit 1
-          fi
+          gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/jobs?filter=latest&per_page=100" --jq '.jobs' \
+            | ./scripts/ci/check-test-legs.sh
