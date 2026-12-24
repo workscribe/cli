@@ -198,7 +198,10 @@ function Install-Tarball {
   } else {
     $packed = & npm pack --pack-destination $temporaryRoot --silent 2>&1
     Assert-That ($LASTEXITCODE -eq 0) "npm pack failed: $packed"
-    $tarballPath = Join-Path $temporaryRoot (($packed | Select-Object -Last 1).ToString().Trim())
+    # The file is looked for, not read from npm's output: a lifecycle script (husky) prints a line with no newline before it
+    $tarballs = @(Get-ChildItem -LiteralPath $temporaryRoot -Filter '*.tgz')
+    Assert-That ($tarballs.Count -eq 1) "npm pack left $($tarballs.Count) tarballs in $temporaryRoot, wanted 1: $packed"
+    $tarballPath = $tarballs[0].FullName
   }
   Assert-That (Test-Path -LiteralPath $tarballPath) "The tarball is not at $tarballPath"
   $installed = & npm install -g $tarballPath 2>&1
