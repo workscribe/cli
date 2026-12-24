@@ -10,8 +10,8 @@ description: Install Workscribe and start capturing your work in under two minut
 | Dependency | Version |
 |---|---|
 | Node.js | **22 or later** |
-| Shell | zsh, bash or fish |
-| OS | macOS or Linux (Windows not supported — WSL2 works) |
+| Shell | zsh, bash, fish, PowerShell 5.1 or 7, or Git Bash |
+| OS | macOS, Linux or Windows |
 
 Check your Node version:
 
@@ -27,6 +27,8 @@ node --version
 
 > Use the global install flag for your package manager — e.g. `npm install -g`, `yarn global add`, `pnpm add -g`, or `bun add -g`.
 
+**On Windows**, a package manager is the way to install: the `install.sh` script is for macOS and Linux only. Install Node.js 22 or later first (the installer from nodejs.org, or a version manager such as nvm-windows), then run the command above in PowerShell. In WSL2 you are running the Linux build, which keeps its own data: see [Windows and WSL](/troubleshooting#windows-and-wsl).
+
 ## Initialise
 
 ```bash
@@ -35,7 +37,7 @@ workscribe init
 
 `init` will:
 1. Create your data folder (`~/.workscribe/` or the XDG folders — see [Where your data lives](/troubleshooting#where-your-data-lives)) and initialise the local database
-2. Detect your shell (zsh, bash or fish) and install the capture hook
+2. Detect your shell (zsh, bash or fish; on Windows, PowerShell 5.1 and 7, whichever are installed, or Git Bash with `--shell bash`) and install the capture hook
 3. If the shell hook is outdated, prompt you to update it
 4. If it finds AI coding tools such as Claude Code or Antigravity, offer to install a session capture hook for each
 5. Offer to install the Workscribe skill into the coding agents it finds (Claude Code, Codex, GitHub Copilot, Cursor)

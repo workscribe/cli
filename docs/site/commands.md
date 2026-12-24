@@ -20,6 +20,8 @@ workscribe init --shell pwsh
 
 Safe to re-run at any time — installs missing hooks, updates outdated ones, and skips everything already up to date.
 
+On Windows, `init` supports PowerShell and Git Bash. WSL runs the Linux build with its own data: see [Windows and WSL](/troubleshooting#windows-and-wsl).
+
 **What it does:**
 - Creates `~/.workscribe/` with owner-only permissions. On Windows it creates `%LOCALAPPDATA%\Workscribe\` and `%APPDATA%\Workscribe\` instead, and stops with "… is inside OneDrive" if either, or the folder it leads to, is inside your OneDrive folder (see [troubleshooting](/troubleshooting#-is-inside-onedrive-when-running-workscribe-init-windows)); a Windows install that already keeps its data in `~\.workscribe\` or `~\.local\share\workscribe\` keeps using it
 - Initialises the SQLite database

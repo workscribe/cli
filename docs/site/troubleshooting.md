@@ -71,7 +71,13 @@ Re-running init is safe — it skips steps already completed and re-attempts the
 workscribe _capture --cmd "your command" --cwd "$PWD" --exit 0
 ```
 
-**Windows is not supported.** The shell hook requires zsh, bash or fish. If you're on Windows, use WSL2 with zsh or bash — Workscribe works normally inside WSL2.
+**On Windows**, `workscribe init` installs a hook for PowerShell (5.1 and 7) or, with `--shell bash`, for Git Bash. See the next sections if commands aren't captured there.
+
+---
+
+## Windows and WSL
+
+WSL2 runs the Linux build of your tools inside a Linux system with its own home folder, so Workscribe installed in WSL keeps its own database and settings. Workscribe installed on Windows keeps another: its data in `%LOCALAPPDATA%\Workscribe` and its settings in `%APPDATA%\Workscribe` (an install that already keeps its data in `~/.workscribe` or the XDG folders keeps it there). Work you do in a WSL terminal shows only in the WSL install's summary, and work in PowerShell or Git Bash only in the Windows one: they are two separate journals, and nothing merges them. Pointing both at one database over `/mnt/c` isn't supported, because SQLite's file locking isn't reliable there. Install and run `workscribe init` in each place you want captured.
 
 ---
 
