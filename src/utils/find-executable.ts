@@ -1,5 +1,5 @@
 import fs from 'fs'
-import path from 'path'
+import { pathModuleOf } from './path-key'
 
 // Finding a command on PATH without starting a process (`which` doesn't exist on Windows, and costs one process per
 // lookup everywhere else). The file-system and environment access is injected, so the rules are testable on any OS.
@@ -70,7 +70,7 @@ export function findExecutable(
   const names = candidateNames(command, environment)
   for (const directory of pathDirectories(environment.pathVariable, environment.platform)) {
     for (const name of names) {
-      const candidate = path.join(directory, name)
+      const candidate = pathModuleOf(environment.platform).join(directory, name)
       if (environment.isFile(candidate) && environment.isExecutable(candidate)) return candidate
     }
   }

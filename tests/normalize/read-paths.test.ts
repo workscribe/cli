@@ -184,8 +184,9 @@ describe('readPathsOf: a stored command that was cut', () => {
 })
 
 // These catch a regex that goes quadratic or never finishes, which takes many seconds on inputs this long. The bound
-// is well above what they take, so a loaded machine (a shared CI runner) doesn't fail them
-const MAX_SPEED_MS = 1000
+// is well above what they take, so a loaded machine (a shared CI runner, or Windows running the whole suite) doesn't
+// fail them
+const MAX_SPEED_MS = 3000
 
 describe('readPathsOf: speed', () => {
   it('reads a very long run of whitespace quickly', () => {

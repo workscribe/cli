@@ -14,7 +14,7 @@ export interface PowerShellTarget extends ShellTarget {
 }
 
 /** The version of the PowerShell hook, in the profile block and in the hook file (bump both templates with it) */
-export const POWERSHELL_HOOK_VERSION = 2
+export const POWERSHELL_HOOK_VERSION = 3
 
 /**
  * The version of the Git Bash hook (`shell/hook.gitbash`). It starts above `hook.bash`'s (3), which Git Bash users on

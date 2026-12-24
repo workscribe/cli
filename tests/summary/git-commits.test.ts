@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect, vi, onTestFinished } from 'vitest'
 
 vi.mock('child_process', () => ({ execFileSync: vi.fn() }))
 
@@ -282,6 +282,9 @@ describe('getCommitSizes', () => {
 
   it('passes only hashes to git, as arguments ending with --, with room for a large answer', () => {
     gitOutput(shown('a1b2c3d', 'p1', '1\t0\ta.ts'))
+    // The call gets what is left of the budget, so a millisecond passing would give git 499
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(0)
+    onTestFinished(() => clock.mockRestore())
 
     getCommitSizes('/repo', ['a1b2c3d', '--output=x', 'HEAD', 'e4f5a6b'], 500)
 

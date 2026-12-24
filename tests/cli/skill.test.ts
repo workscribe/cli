@@ -9,6 +9,7 @@ vi.mock('../../src/skills/installer', () => ({
 vi.mock('../../src/skills/package-path', () => ({ resolvePackagedSkillDir: vi.fn(() => '/pkg/skills/workscribe') }))
 
 import os from 'os'
+import path from 'path'
 import { Command } from 'commander'
 import { detectAgents } from '../../src/skills/detect'
 import { installSkill, readInstallState, uninstallSkill } from '../../src/skills/installer'
@@ -16,6 +17,11 @@ import { resolvePackagedSkillDir } from '../../src/skills/package-path'
 import { skillAgent as agent } from '../helpers/skill-agents'
 import { log } from '../../src/utils/logger'
 import { registerSkill } from '../../src/cli/skill'
+import { removalCommand } from '../../src/utils/locked-files'
+
+// Spelled the way this machine joins paths, so a home folder is recognised and shown as `~`
+const HOME = path.normalize('/Users/dev')
+const shown = (skillsFolder: string) => path.join('~', skillsFolder, 'workscribe')
 
 const mockLog = log as Record<string, ReturnType<typeof vi.fn>>
 
@@ -34,7 +40,7 @@ function stubExit() {
 }
 
 beforeEach(() => {
-  const homeSpy = vi.spyOn(os, 'homedir').mockReturnValue('/Users/dev')
+  const homeSpy = vi.spyOn(os, 'homedir').mockReturnValue(HOME)
   onTestFinished(() => homeSpy.mockRestore())
   vi.mocked(detectAgents).mockReturnValue([agent('claude-code'), agent('codex'), agent('copilot')])
   vi.mocked(installSkill).mockReturnValue('installed')
@@ -49,13 +55,15 @@ describe('workscribe skill install', () => {
     expect(installSkill).toHaveBeenCalledTimes(2)
     expect(installSkill).toHaveBeenCalledWith({
       sourceDir: '/pkg/skills/workscribe',
-      skillsFolder: '/Users/dev/.claude/skills',
+      skillsFolder: path.join(HOME, '.claude/skills'),
       version: '0.0.0-test',
       force: undefined,
     })
-    expect(installSkill).toHaveBeenCalledWith(expect.objectContaining({ skillsFolder: '/Users/dev/.agents/skills' }))
+    expect(installSkill).toHaveBeenCalledWith(
+      expect.objectContaining({ skillsFolder: path.join(HOME, '.agents/skills') })
+    )
     expect(mockLog.success).toHaveBeenCalledWith(
-      'Installed the Workscribe skill for Codex and GitHub Copilot (~/.agents/skills/workscribe)'
+      `Installed the Workscribe skill for Codex and GitHub Copilot (${shown('.agents/skills')})`
     )
   })
 
@@ -63,7 +71,9 @@ describe('workscribe skill install', () => {
     await run('install', '--agent', 'cursor')
 
     expect(installSkill).toHaveBeenCalledTimes(1)
-    expect(installSkill).toHaveBeenCalledWith(expect.objectContaining({ skillsFolder: '/Users/dev/.cursor/skills' }))
+    expect(installSkill).toHaveBeenCalledWith(
+      expect.objectContaining({ skillsFolder: path.join(HOME, '.cursor/skills') })
+    )
   })
 
   it('passes --force through and explains a skipped folder', async () => {
@@ -123,7 +133,9 @@ describe('workscribe skill install', () => {
 describe('workscribe skill status', () => {
   it('shows every supported agent, with the state and fix for detected ones', async () => {
     vi.mocked(readInstallState).mockImplementation((folder: string) =>
-      folder.endsWith('.claude/skills') ? { kind: 'outdated', version: '1.9.0' } : { kind: 'not-installed' }
+      folder.endsWith(path.join('.claude', 'skills'))
+        ? { kind: 'outdated', version: '1.9.0' }
+        : { kind: 'not-installed' }
     )
 
     await run('status')
@@ -141,7 +153,7 @@ describe('workscribe skill uninstall', () => {
 
     expect(uninstallSkill).toHaveBeenCalledTimes(3)
     expect(mockLog.success).toHaveBeenCalledWith(
-      'Removed the Workscribe skill from Claude Code (~/.claude/skills/workscribe)'
+      `Removed the Workscribe skill from Claude Code (${shown('.claude/skills')})`
     )
   })
 
@@ -151,7 +163,7 @@ describe('workscribe skill uninstall', () => {
     await run('uninstall', '--agent', 'cursor')
 
     expect(mockLog.warn).toHaveBeenCalledWith(
-      "Left ~/.cursor/skills/workscribe alone — that workscribe skill wasn't installed by Workscribe."
+      `Left ${shown('.cursor/skills')} alone — that workscribe skill wasn't installed by Workscribe.`
     )
   })
 })
@@ -161,7 +173,7 @@ describe('workscribe skill — shared skills folder', () => {
     await run('uninstall', '--agent', 'codex')
 
     expect(mockLog.success).toHaveBeenCalledWith(
-      'Removed the Workscribe skill from Codex (folder shared with GitHub Copilot) (~/.agents/skills/workscribe)'
+      `Removed the Workscribe skill from Codex (folder shared with GitHub Copilot) (${shown('.agents/skills')})`
     )
   })
 
@@ -172,7 +184,7 @@ describe('workscribe skill — shared skills folder', () => {
 
     await run('uninstall')
 
-    expect(mockLog.warn).toHaveBeenCalledWith(expect.stringContaining("rm -rf ~/'.claude/skills/workscribe'"))
+    expect(mockLog.warn).toHaveBeenCalledWith(expect.stringContaining(removalCommand(shown('.claude/skills'))))
     expect(uninstallSkill).toHaveBeenCalledTimes(3)
   })
 })

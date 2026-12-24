@@ -61,7 +61,7 @@ describe('powerShellProfileBlock', () => {
         '# Workscribe — developer work journal',
         '# Do not edit this block manually. Managed by `workscribe init`.',
         '# workscribe:hook:start',
-        '# workscribe:hook-version 2',
+        '# workscribe:hook-version 3',
         `if (Test-Path -LiteralPath '${HOOK_FILE}') { . '${HOOK_FILE}' }`,
         '# workscribe:hook:end',
       ].join('\n')
@@ -140,7 +140,7 @@ describe('installIntoProfile', () => {
   })
 
   it('replaces a block that differs, keeping everything around it, after asking', async () => {
-    const old = powerShellProfileBlock('C:\\old\\hook.ps1').replace('hook-version 2', 'hook-version 0')
+    const old = powerShellProfileBlock('C:\\old\\hook.ps1').replace('hook-version 3', 'hook-version 0')
     const files = memoryFiles({ [target().rcFile]: profileOf(`a\n\n${old}\nb\n`) })
     const asked: string[] = []
 

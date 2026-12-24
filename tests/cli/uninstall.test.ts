@@ -66,6 +66,8 @@ vi.mock('../../src/skills/installer', () => ({
 import fs from 'fs'
 import prompts from 'prompts'
 import os from 'os'
+import path from 'path'
+import { removalCommand } from '../../src/utils/locked-files'
 import { uninstallSkill } from '../../src/skills/installer'
 import { log } from '../../src/utils/logger'
 import {
@@ -80,6 +82,9 @@ import { Command } from 'commander'
 import { registerUninstall } from '../../src/cli/uninstall'
 import { findPowerShellTargets } from '../../src/capture/powershell-profile'
 import { removeFromProfile, removeHookFile } from '../../src/capture/powershell-install'
+
+// Spelled the way this machine joins paths, as os.homedir() would be
+const HOME = path.normalize('/Users/dev')
 
 const mockFs = fs as unknown as Record<string, ReturnType<typeof vi.fn>>
 const mockPrompts = prompts as ReturnType<typeof vi.fn>
@@ -174,7 +179,9 @@ describe('workscribe uninstall', () => {
 
       expect(mockFs.rmSync).toHaveBeenCalledTimes(3) // the other folders are still deleted
       expect(log.warn).toHaveBeenCalledWith(expect.stringContaining('EBUSY'))
-      expect(log.warn).toHaveBeenCalledWith(expect.stringContaining("rm -rf '/home/user/.local/share/workscribe'"))
+      expect(log.warn).toHaveBeenCalledWith(
+        expect.stringContaining(removalCommand('/home/user/.local/share/workscribe'))
+      )
       expect(process.exitCode).toBe(1)
     })
 
@@ -221,7 +228,7 @@ describe('workscribe uninstall — agent skills', () => {
   const mockLog = log as Record<string, ReturnType<typeof vi.fn>>
 
   function prepare() {
-    const homeSpy = vi.spyOn(os, 'homedir').mockReturnValue('/Users/dev')
+    const homeSpy = vi.spyOn(os, 'homedir').mockReturnValue(HOME)
     onTestFinished(() => homeSpy.mockRestore())
     mockFs.existsSync.mockReturnValue(false)
     mockIsHookInstalled.mockReturnValue(false)
@@ -231,18 +238,16 @@ describe('workscribe uninstall — agent skills', () => {
   it('removes Workscribe-installed skills from every skills folder on a full uninstall', async () => {
     prepare()
     vi.mocked(uninstallSkill).mockImplementation((folder: string) =>
-      folder.endsWith('.claude/skills') ? 'removed' : 'not-installed'
+      folder.endsWith(path.join('.claude', 'skills')) ? 'removed' : 'not-installed'
     )
 
     await makeProgram().parseAsync(['uninstall'], { from: 'user' })
 
     expect(vi.mocked(uninstallSkill).mock.calls.map(([folder]) => folder)).toEqual([
-      '/Users/dev/.claude/skills',
-      '/Users/dev/.agents/skills',
-      '/Users/dev/.cursor/skills',
+      ...['.claude/skills', '.agents/skills', '.cursor/skills'].map((folder) => path.join(HOME, folder)),
     ])
     expect(mockLog.success).toHaveBeenCalledWith(
-      'Removed the Workscribe skill from Claude Code (~/.claude/skills/workscribe)'
+      `Removed the Workscribe skill from Claude Code (${path.join('~', '.claude/skills/workscribe')})`
     )
     // folders that never had the skill stay quiet
     expect(mockLog.info).not.toHaveBeenCalledWith(expect.stringContaining("isn't installed"))
@@ -274,7 +279,7 @@ describe('workscribe uninstall — completions and the Claude Code hook (WOR-120
   const mockLog = log as Record<string, ReturnType<typeof vi.fn>>
 
   function prepare() {
-    const homeSpy = vi.spyOn(os, 'homedir').mockReturnValue('/Users/dev')
+    const homeSpy = vi.spyOn(os, 'homedir').mockReturnValue(HOME)
     onTestFinished(() => homeSpy.mockRestore())
     mockFs.existsSync.mockReturnValue(false)
     mockIsHookInstalled.mockReturnValue(false)
@@ -291,10 +296,10 @@ describe('workscribe uninstall — completions and the Claude Code hook (WOR-120
     await makeProgram().parseAsync(['uninstall'], { from: 'user' })
 
     expect(vi.mocked(removeChronicleHook).mock.calls.map(([rcFile]) => rcFile)).toEqual([
-      '/Users/dev/.zshrc',
-      '/Users/dev/.bashrc',
+      path.join(HOME, '.zshrc'),
+      path.join(HOME, '.bashrc'),
     ])
-    expect(mockLog.success).toHaveBeenCalledWith('Old Chronicle hook removed from /Users/dev/.zshrc')
+    expect(mockLog.success).toHaveBeenCalledWith(`Old Chronicle hook removed from ${path.join(HOME, '.zshrc')}`)
   })
 
   it('removes the completions block from every rc file that has one, even without the shell hook', async () => {
@@ -304,11 +309,11 @@ describe('workscribe uninstall — completions and the Claude Code hook (WOR-120
     await makeProgram().parseAsync(['uninstall'], { from: 'user' })
 
     expect(vi.mocked(removeCompletions).mock.calls.map(([rcFile]) => rcFile)).toEqual([
-      '/Users/dev/.zshrc',
-      '/Users/dev/.bashrc',
-      '/Users/dev/.bash_profile',
+      path.join(HOME, '.zshrc'),
+      path.join(HOME, '.bashrc'),
+      path.join(HOME, '.bash_profile'),
     ])
-    expect(mockLog.success).toHaveBeenCalledWith('Shell completions removed from /Users/dev/.bashrc')
+    expect(mockLog.success).toHaveBeenCalledWith(`Shell completions removed from ${path.join(HOME, '.bashrc')}`)
     expect(removeFishCompletions).toHaveBeenCalled()
   })
 

@@ -15,3 +15,16 @@ vi.mock('../src/utils/logger', () => ({
   },
   debugLog: vi.fn(),
 }))
+
+// A git hook (the pre-commit one runs this suite) sets variables that point git at this repository, which the git
+// commands a test runs in its own temporary repository would inherit
+for (const name of [
+  'GIT_DIR',
+  'GIT_WORK_TREE',
+  'GIT_INDEX_FILE',
+  'GIT_COMMON_DIR',
+  'GIT_OBJECT_DIRECTORY',
+  'GIT_PREFIX',
+]) {
+  delete process.env[name]
+}

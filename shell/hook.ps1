@@ -1,7 +1,7 @@
 # Workscribe — developer work journal
 # Do not edit this block manually. Managed by `workscribe init`.
 # workscribe:hook:start
-# workscribe:hook-version 2
+# workscribe:hook-version 3
 # The PowerShell capture hook (RFC §4). It wraps `prompt`, and for each command writes one DPAPI-encrypted line to this
 # shell's spool file; `workscribe _ingest` turns the lines into events later. No process is started per prompt.
 # `workscribe init` writes this file with the settings below filled in and Protect-SpoolRecord (spool-crypto.ps1)
@@ -169,14 +169,14 @@ function global:Add-WorkscribeSpoolLine([string]$Line) {
   # The cap is on the file as it is now: the import renames a file it claims, and the next append starts a new one, which
   # must not be charged for the bytes of the file before it
   $currentBytes = 0
-  if ([System.IO.File]::Exists($state.SpoolFile)) { $currentBytes = (New-Object System.IO.FileInfo $state.SpoolFile).Length }
+  if ([System.IO.File]::Exists($state.SpoolFile)) { $currentBytes = ([System.IO.FileInfo]$state.SpoolFile).Length }
   # Base64 is ASCII, so a character is a byte, and the newline is one more
   $size = $Line.Length + 1
   if ($currentBytes + $size -gt $state.FileCapBytes) {
     Add-WorkscribeDroppedRecord
     return $false
   }
-  [System.IO.File]::AppendAllText($state.SpoolFile, $Line + "`n", (New-Object System.Text.UTF8Encoding $false))
+  [System.IO.File]::AppendAllText($state.SpoolFile, $Line + "`n")
   return $true
 }
 

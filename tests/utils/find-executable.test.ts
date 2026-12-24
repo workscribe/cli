@@ -73,9 +73,9 @@ describe('findExecutable on Windows', () => {
   const windows = (files: string[], pathExtVariable?: string, pathVariable = 'C:\\tools;C:\\Users\\dev\\npm') =>
     machine({ platform: 'win32', pathVariable, pathExtVariable, files })
 
-  const toolsClaudeExe = path.join('C:\\tools', 'claude.exe')
-  const npmClaudeCmd = path.join('C:\\Users\\dev\\npm', 'claude.cmd')
-  const npmCodexCmd = path.join('C:\\Users\\dev\\npm', 'codex.cmd')
+  const toolsClaudeExe = path.win32.join('C:\\tools', 'claude.exe')
+  const npmClaudeCmd = path.win32.join('C:\\Users\\dev\\npm', 'claude.cmd')
+  const npmCodexCmd = path.win32.join('C:\\Users\\dev\\npm', 'codex.cmd')
 
   it('finds a native claude.exe', () => {
     expect(findExecutable('claude', windows([toolsClaudeExe]))).toBe(toolsClaudeExe)
@@ -91,12 +91,12 @@ describe('findExecutable on Windows', () => {
   it('finds a command asked for with its extension', () => {
     expect(findExecutable('claude.exe', windows([toolsClaudeExe]))).toBe(toolsClaudeExe)
     // The extension is recognized in any case, so `.exe` isn't added a second time
-    const upper = path.join('C:\\tools', 'CLAUDE.EXE')
+    const upper = path.win32.join('C:\\tools', 'CLAUDE.EXE')
     expect(findExecutable('CLAUDE.EXE', windows([upper]))).toBe(upper)
   })
 
   it('tries PATHEXT in its order, inside the first folder that has one', () => {
-    const cmd = path.join('C:\\tools', 'claude.cmd')
+    const cmd = path.win32.join('C:\\tools', 'claude.cmd')
     const environment = windows([cmd, toolsClaudeExe], '.CMD;.EXE')
 
     expect(findExecutable('claude', environment)).toBe(cmd)
@@ -109,17 +109,17 @@ describe('findExecutable on Windows', () => {
   })
 
   it('uses .COM;.EXE;.BAT;.CMD when PATHEXT is not set', () => {
-    const bat = path.join('C:\\tools', 'claude.bat')
+    const bat = path.win32.join('C:\\tools', 'claude.bat')
 
     expect(findExecutable('claude', windows([bat]))).toBe(bat)
   })
 
   it('does not count an extensionless file, which Windows cannot run', () => {
-    expect(findExecutable('claude', windows([path.join('C:\\tools', 'claude')]))).toBeNull()
+    expect(findExecutable('claude', windows([path.win32.join('C:\\tools', 'claude')]))).toBeNull()
   })
 
   it('does not count a .ps1 script that PATHEXT leaves out', () => {
-    expect(findExecutable('claude', windows([path.join('C:\\tools', 'claude.ps1')]))).toBeNull()
+    expect(findExecutable('claude', windows([path.win32.join('C:\\tools', 'claude.ps1')]))).toBeNull()
   })
 
   it('reads PATH entries in quotes', () => {

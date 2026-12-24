@@ -90,6 +90,7 @@ vi.mock('../../src/skills/installer', () => ({ installSkill: vi.fn(), readInstal
 vi.mock('../../src/skills/package-path', () => ({ resolvePackagedSkillDir: vi.fn(() => '/pkg/skills/workscribe') }))
 
 import fs from 'fs'
+import path from 'path'
 import { Command } from 'commander'
 import prompts from 'prompts'
 import { readConfig } from '../../src/config'
@@ -197,6 +198,8 @@ const realPlatform = Object.getOwnPropertyDescriptor(process, 'platform')!
 beforeEach(() => {
   // These tests are about the POSIX shells; a Windows runner would take the PowerShell path
   Object.defineProperty(process, 'platform', { value: 'linux' })
+  // Which shell init sets up comes from $SHELL, which a Windows runner or PowerShell doesn't set
+  vi.stubEnv('SHELL', '/bin/zsh')
 })
 afterEach(() => {
   Object.defineProperty(process, 'platform', realPlatform)
@@ -504,7 +507,7 @@ describe('workscribe init — agent skill step', () => {
 
   it('offers an update for an outdated copy and leaves a folder it does not own alone', async () => {
     vi.mocked(readInstallState).mockImplementation((folder: string) =>
-      folder.endsWith('.claude/skills') ? { kind: 'outdated', version: '1.9.0' } : { kind: 'not-ours' }
+      folder.endsWith(path.join('.claude', 'skills')) ? { kind: 'outdated', version: '1.9.0' } : { kind: 'not-ours' }
     )
     mockPromptAnswers({ installSkill: [true] })
 

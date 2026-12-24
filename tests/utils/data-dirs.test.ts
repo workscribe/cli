@@ -16,7 +16,7 @@ const LEGACY = {
 }
 
 function dirsWith(files: string[], env = {}) {
-  return resolveDataDirs({ homeDir: HOME, env, exists: (filePath) => files.includes(filePath) })
+  return resolveDataDirs({ homeDir: HOME, env, exists: (filePath) => files.includes(filePath), platform: 'linux' })
 }
 
 describe('resolveDataDirs', () => {

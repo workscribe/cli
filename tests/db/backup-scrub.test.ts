@@ -166,9 +166,12 @@ describe('scrubBackups', () => {
         `INSERT INTO events (captured_at, command, cwd, exit_code, repo_name, branch, category, metadata, source)
        VALUES ('2026-10-28T12:00:00.000Z', ?, '/code/cli', 0, 'cli', 'main', 'other', ?, 'zsh')`
       )
+      // One transaction: a write to disk for each row takes 20 s on Windows
+      db.exec('BEGIN')
       for (let index = 0; index < MANY_EVENTS; index++) {
         insertEvent.run(COMMAND_WITH_SECRET, JSON.stringify({ prompt: COMMAND_WITH_SECRET }))
       }
+      db.exec('COMMIT')
       db.close()
       const live = liveDatabase()
       markScrubJobDone(live)
