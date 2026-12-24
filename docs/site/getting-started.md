@@ -52,6 +52,8 @@ After init, activate the hook without restarting your terminal:
 source ~/.zshrc   # or ~/.bashrc; in fish, open a new terminal
 ```
 
+**On Windows**, open a new PowerShell window: PowerShell loads the hook from your profile when it starts, so commands typed in the window you ran `init` in are not captured. In Git Bash, `source ~/.bashrc` or open a new terminal.
+
 ## Verify it's working
 
 ```bash

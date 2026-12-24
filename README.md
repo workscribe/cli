@@ -64,6 +64,8 @@ source ~/.zshrc   # or ~/.bashrc; in fish, open a new terminal
 
 > Use the global install flag for your package manager — e.g. `npm install -g`, `yarn global add`, `pnpm add -g`, or `bun add -g`.
 
+**On Windows**, `source` doesn't apply: open a new PowerShell window, which loads the hook from your profile (in Git Bash, `source ~/.bashrc` or open a new terminal). Commands run in the window you ran `init` in are not captured.
+
 `workscribe init` installs the shell hook, offers to install a session capture hook for each coding agent it detects (Claude Code, Antigravity), and offers to install the Workscribe skill into the coding agents it finds. Safe to re-run — updates outdated hooks and skips steps already complete.
 
 ## Also capturing in your editor?
