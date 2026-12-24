@@ -13,6 +13,7 @@ const SETTING_TOKENS = {
   spoolDirectory: '__WORKSCRIBE_SPOOL_DIR__',
   filtersFile: '__WORKSCRIBE_FILTERS_FILE__',
   pauseFlag: '__WORKSCRIBE_PAUSE_FLAG__',
+  uninstalledFlag: '__WORKSCRIBE_UNINSTALLED_FLAG__',
 } as const
 const INGEST_SECONDS_TOKEN = '__WORKSCRIBE_INGEST_SECONDS__'
 const ANY_TOKEN = /__WORKSCRIBE_[A-Z_]+__/
@@ -25,6 +26,8 @@ export interface GitBashHookSettings {
   spoolDirectory: string
   filtersFile: string
   pauseFlag: string
+  /** The file `uninstall` leaves: while it is there a shell that is still open records nothing */
+  uninstalledFlag: string
   ingestSeconds?: number
 }
 
@@ -47,6 +50,7 @@ export function composeGitBashHook(template: string, settings: GitBashHookSettin
     [SETTING_TOKENS.spoolDirectory, toMsysPath(settings.spoolDirectory)],
     [SETTING_TOKENS.filtersFile, toMsysPath(settings.filtersFile)],
     [SETTING_TOKENS.pauseFlag, toMsysPath(settings.pauseFlag)],
+    [SETTING_TOKENS.uninstalledFlag, toMsysPath(settings.uninstalledFlag)],
   ]
   // A function replaces, so a `$` in a path is never read as a replacement pattern
   const withSettings = replacements.reduce(

@@ -70,6 +70,7 @@ import path from 'path'
 import { removalCommand } from '../../src/utils/locked-files'
 import { uninstallSkill } from '../../src/skills/installer'
 import { log } from '../../src/utils/logger'
+import { markUninstalled } from '../../src/utils/uninstalled'
 import {
   isHookInstalled,
   removeChronicleHook,
@@ -388,7 +389,7 @@ describe('workscribe uninstall — the PowerShell hook', () => {
     expect(removeFromProfile).toHaveBeenCalledWith(edition)
     expect(removeHookFile).toHaveBeenCalledWith('/home/user/.local/share/workscribe/shell/hook.ps1')
     expect(vi.mocked(log.success)).toHaveBeenCalledWith(`PowerShell hook removed from ${edition.rcFile}`)
-    expect(vi.mocked(log.plain)).toHaveBeenCalledWith(expect.stringContaining('already open keep capturing'))
+    expect(vi.mocked(log.plain)).toHaveBeenCalledWith(expect.stringContaining('already open have stopped capturing'))
   })
 
   it('reports a profile it could not change and still deletes the hook file', async () => {
@@ -408,5 +409,32 @@ describe('workscribe uninstall — the PowerShell hook', () => {
 
     expect(findPowerShellTargets).not.toHaveBeenCalled()
     expect(removeHookFile).not.toHaveBeenCalled()
+  })
+})
+
+describe('workscribe uninstall — what is already running', () => {
+  it.each([[['uninstall']], [['uninstall', '--hooks-only']]])(
+    '%s turns capture off before removing anything',
+    async (args) => {
+      vi.mocked(isHookInstalled).mockReturnValue(true)
+      mockFs.existsSync.mockImplementation((file: unknown) => String(file).endsWith('.zshrc'))
+      mockPrompts.mockResolvedValue({ deleteData: false })
+
+      await makeProgram().parseAsync(args, { from: 'user' })
+
+      const marked = vi.mocked(markUninstalled).mock.invocationCallOrder[0]!
+      expect(marked).toBeLessThan(vi.mocked(removeHook).mock.invocationCallOrder[0]!)
+    }
+  )
+
+  it('says so, and carries on, when the marker cannot be written', async () => {
+    vi.mocked(markUninstalled).mockImplementationOnce(() => {
+      throw new Error('EPERM')
+    })
+    mockFs.existsSync.mockReturnValue(false)
+
+    await makeProgram().parseAsync(['uninstall'], { from: 'user' })
+
+    expect(log.warn).toHaveBeenCalledWith(expect.stringContaining('close open terminals'))
   })
 })

@@ -2,7 +2,8 @@
 #
 # It packs the CLI, installs it globally from the tarball, runs `init`, captures two commands through the real PowerShell
 # hook, reads them back, checks `status`, and uninstalls: the hooks first, then everything, with a data file locked on
-# purpose (the EBUSY case), then the package. A PowerShell session that loaded the hook stays open the whole time.
+# purpose (the EBUSY case), then the package. A PowerShell session that loaded the hook stays open the whole time, and runs
+# a command after the uninstall: nothing may come back.
 #
 # It changes the machine it runs on: it installs a global npm package, adds a line to the PowerShell profile (put back at
 # the end) and deletes Workscribe's data. CI runs it on a fresh runner; anywhere else it refuses unless you pass -Force, and
@@ -41,14 +42,19 @@ $EventsDeadlineSeconds = 60
 $PollSeconds = 2
 $SessionStopMilliseconds = 15000
 $SummaryDetailLimit = 300
-# One keypress declines one `init` prompt, but the keys of one chunk reach only the first prompt that is listening, so this
-# is a best effort for a prompt or two: the "Setup complete!" check says whether `init` got to the end
-$DeclineKeypresses = 'n' * 30
+# One keypress declines one `init` prompt, and only a prompt that is already listening gets it, so a key is sent over and
+# over until `init` says it is done: a machine with coding agents installed asks more questions than a CI runner. The input is
+# then closed, since `init` doesn't exit while it is open
+$DeclineEveryMilliseconds = 400
 
 $temporaryRoot = Join-Path ([IO.Path]::GetTempPath()) ('workscribe-smoke-' + [Guid]::NewGuid().ToString('N').Substring(0, 8))
 New-Item -ItemType Directory -Path $temporaryRoot | Out-Null
 $shellExecutable = if ($Shell -eq 'pwsh') { 'pwsh' } else { 'powershell.exe' }
 $stopFile = Join-Path $temporaryRoot 'stop-session'
+$runAgainFile = Join-Path $temporaryRoot 'run-again'
+$ranAgainFile = Join-Path $temporaryRoot 'ran-again'
+$uninstalledFlag = Join-Path $HOME '.workscribe-uninstalled'
+$hadUninstalledFlag = Test-Path -LiteralPath $uninstalledFlag
 $dataFolder = Join-Path $env:LOCALAPPDATA 'Workscribe'
 # Every place Workscribe keeps data on Windows: the Known Folders, the legacy folder and the XDG folders Git Bash users have
 $storeFolders = @($dataFolder, (Join-Path $env:APPDATA 'Workscribe'), (Join-Path $HOME '.workscribe')) +
@@ -86,7 +92,9 @@ function ConvertTo-PowerShellLiteral([string]$Value) {
 
 # Runs a program with its input and output redirected: the exit code and both outputs come back
 function Invoke-Process {
-  param([string]$File, [string[]]$Arguments = @(), [string]$StdinText = '', [int]$TimeoutSeconds = $ProcessTimeoutSeconds)
+  param([string]$File, [string[]]$Arguments = @(), [string]$StdinText = '', [int]$TimeoutSeconds = $ProcessTimeoutSeconds,
+    # Answer every question with "no" until this shows in the output
+    [string]$DeclinePromptsUntil = '')
   $startInfo = New-Object System.Diagnostics.ProcessStartInfo
   $startInfo.FileName = $File
   $startInfo.Arguments = (($Arguments | ForEach-Object { ConvertTo-Argument $_ }) -join ' ')
@@ -98,21 +106,43 @@ function Invoke-Process {
   $startInfo.StandardOutputEncoding = [Text.Encoding]::UTF8
   $startInfo.StandardErrorEncoding = [Text.Encoding]::UTF8
   $process = [System.Diagnostics.Process]::Start($startInfo)
-  $outputTask = $process.StandardOutput.ReadToEndAsync()
+  $output = New-Object System.Text.StringBuilder
+  $buffer = New-Object char[] 4096
+  $readTask = $null
   $errorTask = $process.StandardError.ReadToEndAsync()
   if ($StdinText.Length -gt 0) { $process.StandardInput.Write($StdinText) }
-  $process.StandardInput.Close()
+  if ($DeclinePromptsUntil) {
+    $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
+    while (-not $output.ToString().Contains($DeclinePromptsUntil) -and (Get-Date) -lt $deadline) {
+      if (-not $readTask) { $readTask = $process.StandardOutput.ReadAsync($buffer, 0, $buffer.Length) }
+      if ($readTask.Wait($DeclineEveryMilliseconds)) {
+        if ($readTask.Result -eq 0) { break }
+        [void]$output.Append($buffer, 0, $readTask.Result)
+        $readTask = $null
+      } else {
+        # Quiet: a question may be waiting. The process may end between the check and the write
+        try { $process.StandardInput.Write('n'); $process.StandardInput.Flush() } catch { }
+      }
+    }
+  }
+  try { $process.StandardInput.Close() } catch { }
+  # Only one read of the output may be under way at a time
+  if ($readTask) {
+    if (-not $readTask.Wait($TimeoutSeconds * 1000)) { $process.Kill() }
+    [void]$output.Append($buffer, 0, $readTask.Result)
+  }
+  $outputTask = $process.StandardOutput.ReadToEndAsync()
   if (-not $process.WaitForExit($TimeoutSeconds * 1000)) {
     $process.Kill()
     throw "$File $($startInfo.Arguments) did not finish in $TimeoutSeconds seconds"
   }
   $process.WaitForExit()
-  return [pscustomobject]@{ ExitCode = $process.ExitCode; Output = $outputTask.Result; ErrorOutput = $errorTask.Result }
+  return [pscustomobject]@{ ExitCode = $process.ExitCode; Output = $output.ToString() + $outputTask.Result; ErrorOutput = $errorTask.Result }
 }
 
 function Invoke-Workscribe {
-  param([string[]]$Arguments, [string]$StdinText = '', [int]$TimeoutSeconds = $ProcessTimeoutSeconds)
-  return Invoke-Process -File $script:nodeExecutable -Arguments (@($script:workscribeScript) + $Arguments) -StdinText $StdinText -TimeoutSeconds $TimeoutSeconds
+  param([string[]]$Arguments, [string]$StdinText = '', [int]$TimeoutSeconds = $ProcessTimeoutSeconds, [string]$DeclinePromptsUntil = '')
+  return Invoke-Process -File $script:nodeExecutable -Arguments (@($script:workscribeScript) + $Arguments) -StdinText $StdinText -TimeoutSeconds $TimeoutSeconds -DeclinePromptsUntil $DeclinePromptsUntil
 }
 
 function Assert-That([bool]$Condition, [string]$Message) {
@@ -237,7 +267,7 @@ function Install-Hook {
   Save-Profile
   # Added to what is there, never over it: the uninstall must leave this line, and the run puts the profile back
   Add-Content -LiteralPath $script:profileFile -Value $profileMarker -Encoding UTF8
-  $initialised = Invoke-Workscribe @('init', '--shell', $Shell) -StdinText $DeclineKeypresses -TimeoutSeconds $InitTimeoutSeconds
+  $initialised = Invoke-Workscribe @('init', '--shell', $Shell) -DeclinePromptsUntil 'Setup complete!' -TimeoutSeconds $InitTimeoutSeconds
   Assert-Exited $initialised 'init'
   # A prompt nobody answers ends `init` quietly with exit 0, so the end of its output is what shows it finished
   Assert-That ($initialised.Output.Contains('Setup complete!')) "init stopped before the end, probably at a prompt: $($initialised.Output)"
@@ -254,10 +284,19 @@ function Start-HeldSession {
   $profileLiteral = ConvertTo-PowerShellLiteral $script:profileFile
   $readyLiteral = ConvertTo-PowerShellLiteral $readyFile
   $stopLiteral = ConvertTo-PowerShellLiteral $stopFile
+  $runAgainLiteral = ConvertTo-PowerShellLiteral $runAgainFile
+  $ranAgainLiteral = ConvertTo-PowerShellLiteral $ranAgainFile
   Set-Content -LiteralPath $holdScript -Encoding UTF8 -Value @(
     ". $profileLiteral",
     "Set-Content -LiteralPath $readyLiteral -Value ready",
-    "while (-not (Test-Path -LiteralPath $stopLiteral)) { Start-Sleep -Milliseconds 200 }")
+    "while (-not (Test-Path -LiteralPath $stopLiteral)) {",
+    "  if ((Test-Path -LiteralPath $runAgainLiteral) -and -not (Test-Path -LiteralPath $ranAgainLiteral)) {",
+    "    Add-History -InputObject ([pscustomobject]@{ CommandLine = 'after-uninstall'; ExecutionStatus = 'Completed'; StartExecutionTime = [DateTime]::Now.AddSeconds(-2); EndExecutionTime = [DateTime]::Now })",
+    '    $null = prompt',
+    "    Set-Content -LiteralPath $ranAgainLiteral -Value done",
+    "  }",
+    "  Start-Sleep -Milliseconds 200",
+    "}")
   $script:holdSession = Start-Process -FilePath $shellExecutable -PassThru -WindowStyle Hidden -ArgumentList @(
     '-NoLogo', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$holdScript`"")
   $isReady = Wait-Until { (Test-Path -LiteralPath $readyFile) -or $script:holdSession.HasExited } $SessionReadySeconds
@@ -345,6 +384,16 @@ function Invoke-LockedUninstall {
   Assert-That ($left.Count -eq 0) "The full uninstall and the printed commands left data in place: $($left -join ', ')"
 }
 
+# The hook the held session loaded is still in its memory: its next command must leave nothing behind
+function Test-OpenSessionAfterUninstall {
+  Assert-That (-not $script:holdSession.HasExited) 'The open session ended before it could run a command'
+  Assert-That (Test-Path -LiteralPath $uninstalledFlag) "uninstall left no $uninstalledFlag"
+  Set-Content -LiteralPath $runAgainFile -Value run
+  Assert-That (Wait-Until { Test-Path -LiteralPath $ranAgainFile } $SessionReadySeconds) 'The open session never ran the command'
+  $left = @($storeFolders | Where-Object { Test-Path -LiteralPath $_ })
+  Assert-That ($left.Count -eq 0) "A command in the open session brought data back: $($left -join ', ')"
+}
+
 function Invoke-PackageUninstall {
   $ErrorActionPreference = 'Continue'
   $uninstalled = & npm uninstall -g '@workscribe/cli' 2>&1
@@ -369,10 +418,13 @@ try {
   Invoke-Step 'status names no problem with the hook' { Test-StatusReport }
   Invoke-Step 'uninstall --hooks-only, with the session still open' { Invoke-HooksOnlyUninstall }
   Invoke-Step 'a full uninstall reports a folder that stays locked, and its command works' { Invoke-LockedUninstall }
+  Invoke-Step 'a command in the open session brings nothing back' { Test-OpenSessionAfterUninstall }
   Invoke-Step 'npm uninstall -g removes the package' { Invoke-PackageUninstall }
 } finally {
   if ($script:heldLock) { $script:heldLock.Dispose() }
   Restore-Profile
+  # Left by this run's own uninstall: a machine that didn't have it is left without it
+  if (-not $hadUninstalledFlag -and (Test-Path -LiteralPath $uninstalledFlag)) { Remove-Item -LiteralPath $uninstalledFlag -Force }
   if (-not $KeepOpen) {
     Stop-HeldSession
     Remove-Item -LiteralPath $temporaryRoot -Recurse -Force -ErrorAction SilentlyContinue

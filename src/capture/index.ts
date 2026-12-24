@@ -26,6 +26,7 @@ import type { HookOverlaps } from './hooks/types'
 import { boundedCommand } from './command-steps'
 import { IDE_DEDUP_WINDOW_MS, TASK_RUN_DEDUP_WINDOW_MS } from './ide'
 import { PAUSE_FLAG_PATH } from '../utils/paths'
+import { isUninstalled } from '../utils/uninstalled'
 import { loadAIToolRegistry } from '../config/registry'
 import { effectiveDirectory } from '../normalize/git-directory'
 import { readCommitMessageFile } from './commit-message-file'
@@ -193,7 +194,7 @@ export function captureCommand(opts: {
   repoContext?: (directory: string) => RepoContext
 }): CaptureOutcome {
   // Check pause flag before any I/O
-  if (fs.existsSync(PAUSE_FLAG_PATH)) return 'paused'
+  if (isUninstalled() || fs.existsSync(PAUSE_FLAG_PATH)) return 'paused'
 
   const config = readConfig()
   const { cwd, exitCode, durationMs } = opts

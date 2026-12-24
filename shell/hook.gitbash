@@ -1,7 +1,7 @@
 # Workscribe — developer work journal
 # Do not edit this block manually. Managed by `workscribe init`.
 # workscribe:hook:start
-# workscribe:hook-version 4
+# workscribe:hook-version 5
 # The Git Bash capture hook (RFC §5). For each command it appends one line of JSON to this shell's spool file, with bash
 # builtins only: starting a process from Git Bash is slow, so nothing is started per prompt. `workscribe _ingest`
 # turns the lines into events later, at most once per interval and in the background. The lines are NOT encrypted:
@@ -13,6 +13,7 @@ _workscribe_script='__WORKSCRIBE_SCRIPT__'
 _workscribe_spool_dir='__WORKSCRIBE_SPOOL_DIR__'
 _workscribe_filters_file='__WORKSCRIBE_FILTERS_FILE__'
 _workscribe_pause_flag='__WORKSCRIBE_PAUSE_FLAG__'
+_workscribe_uninstalled_flag='__WORKSCRIBE_UNINSTALLED_FLAG__'
 _workscribe_ingest_seconds=__WORKSCRIBE_INGEST_SECONDS__
 
 # A spool file stops growing here (SPOOL_FILE_CAP_BYTES); a command is cut at this many characters, and again if its
@@ -215,7 +216,8 @@ _workscribe_maybe_ingest() {
 # Writes the record for a command that finished: $1 the command, $2 its exit code, $3 when it started (ms, or nothing).
 _workscribe_record() {
   local typed=$1 exit_code=$2 started=$3
-  [[ -e $_workscribe_pause_flag ]] && return 0
+  # Uninstalled while this shell stayed open: nothing may be written, or the data folders would come back
+  [[ -e $_workscribe_pause_flag || -e $_workscribe_uninstalled_flag ]] && return 0
   local directory=$PWD
   _workscribe_excluded "$directory" && return 0
   _workscribe_now_ms

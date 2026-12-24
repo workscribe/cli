@@ -157,6 +157,10 @@ Ollama was supported in 1.x for offline AI-written summaries; it was removed in 
 
 ---
 
+## After uninstalling
+
+`workscribe uninstall` leaves one empty file, `~/.workscribe-uninstalled`. While it is there, nothing is stored, including from terminals, coding agents and editors that were already open, so data you deleted doesn't come back. `workscribe init` removes it. See [uninstall](/commands#workscribe-uninstall) for the one exception, windows opened with an older version.
+
 ## Pausing capture
 
 To temporarily stop capturing — for example, when working with sensitive data or sharing your screen:

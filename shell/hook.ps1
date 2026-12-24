@@ -1,7 +1,7 @@
 # Workscribe — developer work journal
 # Do not edit this block manually. Managed by `workscribe init`.
 # workscribe:hook:start
-# workscribe:hook-version 3
+# workscribe:hook-version 4
 # The PowerShell capture hook (RFC §4). It wraps `prompt`, and for each command writes one DPAPI-encrypted line to this
 # shell's spool file; `workscribe _ingest` turns the lines into events later. No process is started per prompt.
 # `workscribe init` writes this file with the settings below filled in and Protect-SpoolRecord (spool-crypto.ps1)
@@ -17,6 +17,7 @@ $workscribeSettings = @{
   SpoolDir      = '__WORKSCRIBE_SPOOL_DIR__'
   FiltersFile   = '__WORKSCRIBE_FILTERS_FILE__'
   PauseFlag     = '__WORKSCRIBE_PAUSE_FLAG__'
+  Uninstalled   = '__WORKSCRIBE_UNINSTALLED_FLAG__'
   AlertsFile    = '__WORKSCRIBE_ALERTS_FILE__'
   StateDir      = '__WORKSCRIBE_STATE_DIR__'
   IngestSeconds = __WORKSCRIBE_INGEST_SECONDS__
@@ -220,6 +221,8 @@ function global:Invoke-WorkscribeCapture([bool]$Succeeded, $Code) {
   $command = [string]$entry.CommandLine
   if ([string]::IsNullOrWhiteSpace($command)) { return }
   if ([System.IO.File]::Exists($state.Settings.PauseFlag)) { return }
+  # Uninstalled while this window stayed open: nothing may be written, or the data folders would come back
+  if ([System.IO.File]::Exists($state.Settings.Uninstalled)) { return }
 
   $location = $PWD
   $isFileSystem = $location.Provider.Name -eq 'FileSystem'

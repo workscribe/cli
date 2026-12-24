@@ -46,6 +46,7 @@ describe.skipIf(!HAS_BASH || !HAS_CLOCK)('the Git Bash hook overhead', () => {
         spoolDirectory: path.join(root, 'spool'),
         filtersFile,
         pauseFlag: path.join(root, 'paused'),
+        uninstalledFlag: path.join(root, 'uninstalled'),
       })
     )
     // The microseconds each precmd takes, one per line; the trap is off so the loop's own commands aren't recorded

@@ -18,6 +18,7 @@ import { AI_HOOK_INTEGRATIONS } from '../capture/hooks'
 import { log } from '../utils/logger'
 import { removalCommand, removeFolder } from '../utils/locked-files'
 import { errorMessage } from '../utils/error-message'
+import { markUninstalled } from '../utils/uninstalled'
 import { SKILL_AGENTS } from '../skills/agents'
 import { removeSkills } from '../skills/actions'
 
@@ -87,9 +88,20 @@ function removePowerShellHooks(): boolean {
     log.warn(`Couldn't delete ${hookFile}: ${errorMessage(error)}`)
   }
   if (removedAny) {
-    log.plain(`  ${chalk.dim('PowerShell windows that are already open keep capturing until you close them')}`)
+    log.plain(`  ${chalk.dim('PowerShell windows that are already open have stopped capturing')}`)
   }
   return removedAny
+}
+
+/** Turns capture off for shells, agents and editors that are already running and keep the hooks they loaded. */
+function stopRunningCapture(): void {
+  try {
+    markUninstalled()
+  } catch (error) {
+    log.warn(
+      `Couldn't turn capture off for what is already running (${errorMessage(error)}): close open terminals, coding agents and editors`
+    )
+  }
 }
 
 /** Deletes one data folder; one that stays locked is reported with how to remove it, and the rest still go. */
@@ -137,6 +149,9 @@ export function registerUninstall(program: Command): void {
     )
     .action(async (options) => {
       log.plain(chalk.bold('\n  Workscribe — Uninstall\n'))
+
+      // First, so nothing already running captures while the rest is removed
+      stopRunningCapture()
 
       // 1. Remove shell hooks from any rc files that have them
       const hooked = detectShellRcFiles()

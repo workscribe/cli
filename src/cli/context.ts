@@ -6,6 +6,7 @@ import { currentDirectory } from '../utils/working-directory'
 import { readConfig } from '../config'
 import { formatDuration, timeAgo } from '../utils/format'
 import { log } from '../utils/logger'
+import { isUninstalled } from '../utils/uninstalled'
 import { getFileDetails, type FileSpan } from './context-file'
 import { lookUpFileThread, lookUpProjectThread } from './context-threads'
 import { threadViewOf, type ContextView, type WorkSpan } from './context-view'
@@ -138,6 +139,12 @@ export function registerContext(program: Command): void {
     .option('--json', 'output as JSON instead of formatted text — null when nothing is found')
     .action((opts) => {
       const run = { isJson: Boolean(opts.json), isAgent: Boolean(opts.agent) }
+      // The editor calls this on its own, so it must not create the database again
+      if (isUninstalled()) {
+        if (run.isJson) console.log('null')
+        else log.info('Workscribe is uninstalled. Run workscribe init to set it up again')
+        return
+      }
       if (opts.file) runFileContext(opts.file, run)
       else runRepoContext(run)
     })

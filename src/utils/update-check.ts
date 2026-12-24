@@ -1,6 +1,7 @@
 import fs from 'fs'
 import { UPDATE_CHECK_PATH } from './paths'
 import { isNewer } from './version'
+import { isUninstalled } from './uninstalled'
 
 declare const __WORKSCRIBE_VERSION__: string
 
@@ -31,6 +32,9 @@ function writeCache(updates: Partial<UpdateCache>): void {
 }
 
 export function checkForUpdate(): void {
+  // Its cache lives in a data folder, and the hooks' `alerts --check` gets here too
+  if (isUninstalled()) return
+
   const current = __WORKSCRIBE_VERSION__
   const cache = readCache()
 

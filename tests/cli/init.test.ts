@@ -92,6 +92,7 @@ vi.mock('../../src/skills/package-path', () => ({ resolvePackagedSkillDir: vi.fn
 import fs from 'fs'
 import path from 'path'
 import { Command } from 'commander'
+import { clearUninstalled } from '../../src/utils/uninstalled'
 import prompts from 'prompts'
 import { readConfig } from '../../src/config'
 import {
@@ -737,5 +738,13 @@ describe('workscribe init — data folder in OneDrive (WOR-233)', () => {
 
     expect(mockFs.existsSync).toHaveBeenCalled()
     vi.mocked(isInOneDrive).mockReturnValue(false)
+  })
+})
+
+describe('workscribe init after an uninstall', () => {
+  it('turns capture back on', async () => {
+    await makeProgram().parseAsync(['init'], { from: 'user' })
+
+    expect(clearUninstalled).toHaveBeenCalled()
   })
 })

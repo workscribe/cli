@@ -826,7 +826,7 @@ workscribe uninstall --hooks-only
 
 **What it does:**
 - Detects and removes the Workscribe hook block from `~/.zshrc`, `~/.bashrc`, and `~/.bash_profile`
-- On Windows, removes the block from the profile of each PowerShell edition and deletes `hook.ps1`, leaving the rest of the profile as it was (in its own encoding and line endings; the profile is backed up first). PowerShell windows that are already open keep capturing until you close them
+- On Windows, removes the block from the profile of each PowerShell edition and deletes `hook.ps1`, leaving the rest of the profile as it was (in its own encoding and line endings; the profile is backed up first). PowerShell windows that are already open stop capturing
 - Removes the shell completions block from those files, and the fish completion file
 - Removes the session hook of each coding agent (`~/.claude/settings.json` for Claude Code, `~/.gemini/config/hooks.json` for Antigravity), leaving your other hooks and settings untouched (each edited file is backed up first)
 - Removes the agent skill Workscribe installed (never a `workscribe` skill you added yourself)
@@ -834,6 +834,10 @@ workscribe uninstall --hooks-only
 - Prints the command to remove the CLI itself (`npm uninstall -g @workscribe/cli`)
 
 **After running:**
+
+Shells, coding agents and editors that are already open keep the hooks they loaded, but nothing they run is stored: `uninstall` (with or without `--hooks-only`, and whether or not you delete your data) leaves an empty file, `~/.workscribe-uninstalled`, and Workscribe records nothing while it is there. `workscribe init` removes it.
+
+A PowerShell or Git Bash window opened with Workscribe 4.0.0 or earlier doesn't check for that file, so it can still write to the spool folder (encrypted in PowerShell, not in Git Bash). Nothing imports it. Close those windows.
 
 The hook is removed from your rc file but remains active in your current shell session. Either restart your terminal or run:
 

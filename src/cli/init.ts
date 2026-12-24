@@ -20,6 +20,7 @@ import { readConfig, writeConfig, WorkscribeConfig } from '../config'
 import { syncCaptureFilters } from '../capture/capture-filters'
 import { getDb } from '../db'
 import { log } from '../utils/logger'
+import { clearUninstalled, uninstalledFlagPath } from '../utils/uninstalled'
 import { loadAIToolRegistry } from '../config/registry'
 import { DEFAULT_RETENTION_DAYS } from '../config/retention'
 import {
@@ -159,6 +160,7 @@ async function runPowerShellStep(edition: string | null, program: Command): Prom
       spoolDirectory: SPOOL_DIR,
       filtersFile: CAPTURE_FILTERS_PATH,
       pauseFlag: PAUSE_FLAG_PATH,
+      uninstalledFlag: uninstalledFlagPath(),
       alertsFile: ALERTS_PENDING_PATH,
       stateDirectory: path.dirname(CAPTURE_FILTERS_PATH),
       completions: powerShellCompletion(getCompletionTree(program)),
@@ -193,6 +195,7 @@ function hookFor(shell: Shell, template: string, binaryPath: string | null): str
     spoolDirectory: SPOOL_DIR,
     filtersFile: CAPTURE_FILTERS_PATH,
     pauseFlag: PAUSE_FLAG_PATH,
+    uninstalledFlag: uninstalledFlagPath(),
   })
 }
 
@@ -460,6 +463,8 @@ export function registerInit(program: Command): void {
       })
       if (requestedShell.error) fail(requestedShell.error)
 
+      // Setting up again turns capture back on, for the hooks an earlier uninstall switched off too
+      clearUninstalled()
       runDataDirectoriesStep()
       const config = await initDatabaseAndConfig()
       // A spooling hook reads this file from its first prompt, so it is there before the hook is: a setup stopped half way
