@@ -20,7 +20,8 @@ import { readConfig, writeConfig, WorkscribeConfig } from '../config'
 import { syncCaptureFilters } from '../capture/capture-filters'
 import { getDb } from '../db'
 import { log } from '../utils/logger'
-import { clearUninstalled, uninstalledFlagPath } from '../utils/uninstalled'
+import { clearUninstalled, isUninstalled, uninstalledFlagPath } from '../utils/uninstalled'
+import { discardSpoolFiles, nodeSpoolFileSystem } from '../capture/spool/files'
 import { loadAIToolRegistry } from '../config/registry'
 import { DEFAULT_RETENTION_DAYS } from '../config/retention'
 import {
@@ -463,13 +464,15 @@ export function registerInit(program: Command): void {
       })
       if (requestedShell.error) fail(requestedShell.error)
 
-      // Setting up again turns capture back on, for the hooks an earlier uninstall switched off too
-      clearUninstalled()
       runDataDirectoriesStep()
       const config = await initDatabaseAndConfig()
       // A spooling hook reads this file from its first prompt, so it is there before the hook is: a setup stopped half way
       // never leaves a hook that writes a folder the user excluded
       syncCaptureFilters(readConfig().capture.excludePaths)
+      // Setting up again turns capture back on, for the hooks an earlier uninstall switched off too. Only now, so a setup
+      // that was refused leaves it off, and hooks still loaded find the excluded folders when they start again
+      if (isUninstalled()) discardSpoolFiles(nodeSpoolFileSystem, SPOOL_DIR)
+      clearUninstalled()
       const shells = await runShellHookStep(program, options.shell ?? null)
       await runAIToolsStep()
       await runAgentSkillStep()

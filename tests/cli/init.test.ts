@@ -82,6 +82,7 @@ vi.mock('../../src/config/registry', () => ({
 }))
 
 vi.mock('../../src/capture/capture-filters', () => ({ syncCaptureFilters: vi.fn() }))
+vi.mock('../../src/capture/spool/files', () => ({ discardSpoolFiles: vi.fn(), nodeSpoolFileSystem: {} }))
 vi.mock('prompts', () => ({ default: vi.fn() }))
 
 // fs is mocked above, so the skill modules must be too — by default no coding agents are detected
@@ -92,7 +93,8 @@ vi.mock('../../src/skills/package-path', () => ({ resolvePackagedSkillDir: vi.fn
 import fs from 'fs'
 import path from 'path'
 import { Command } from 'commander'
-import { clearUninstalled } from '../../src/utils/uninstalled'
+import { clearUninstalled, isUninstalled } from '../../src/utils/uninstalled'
+import { discardSpoolFiles } from '../../src/capture/spool/files'
 import prompts from 'prompts'
 import { readConfig } from '../../src/config'
 import {
@@ -746,5 +748,27 @@ describe('workscribe init after an uninstall', () => {
     await makeProgram().parseAsync(['init'], { from: 'user' })
 
     expect(clearUninstalled).toHaveBeenCalled()
+  })
+
+  it('turns it on only once the folders and the excluded list are in place', async () => {
+    await makeProgram().parseAsync(['init'], { from: 'user' })
+
+    const [cleared] = vi.mocked(clearUninstalled).mock.invocationCallOrder
+    expect(vi.mocked(syncCaptureFilters).mock.invocationCallOrder[0]).toBeLessThan(cleared!)
+  })
+
+  it('deletes what older hooks spooled meanwhile, before capture is on again', async () => {
+    vi.mocked(isUninstalled).mockReturnValueOnce(true)
+
+    await makeProgram().parseAsync(['init'], { from: 'user' })
+
+    const [discarded] = vi.mocked(discardSpoolFiles).mock.invocationCallOrder
+    expect(discarded).toBeLessThan(vi.mocked(clearUninstalled).mock.invocationCallOrder[0]!)
+  })
+
+  it('leaves the spool alone when there was no uninstall', async () => {
+    await makeProgram().parseAsync(['init'], { from: 'user' })
+
+    expect(discardSpoolFiles).not.toHaveBeenCalled()
   })
 })

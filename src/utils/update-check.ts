@@ -50,7 +50,8 @@ export function checkForUpdate(): void {
       .then((response) => response.json())
       .then((data: unknown) => {
         const latest = (data as { version?: string }).version
-        if (latest) writeCache({ lastChecked: now, latestVersion: latest })
+        // Asked again: an uninstall may have run while the registry was answering, and the cache is in a data folder
+        if (latest && !isUninstalled()) writeCache({ lastChecked: now, latestVersion: latest })
       })
       .catch(() => {
         // Network unavailable — will retry next run

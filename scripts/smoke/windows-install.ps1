@@ -423,8 +423,9 @@ try {
 } finally {
   if ($script:heldLock) { $script:heldLock.Dispose() }
   Restore-Profile
-  # Left by this run's own uninstall: a machine that didn't have it is left without it
+  # The marker as it was: this run's uninstall leaves one, and its `init` removes one that was there
   if (-not $hadUninstalledFlag -and (Test-Path -LiteralPath $uninstalledFlag)) { Remove-Item -LiteralPath $uninstalledFlag -Force }
+  if ($hadUninstalledFlag -and -not (Test-Path -LiteralPath $uninstalledFlag)) { New-Item -ItemType File -Path $uninstalledFlag | Out-Null }
   if (-not $KeepOpen) {
     Stop-HeldSession
     Remove-Item -LiteralPath $temporaryRoot -Recurse -Force -ErrorAction SilentlyContinue

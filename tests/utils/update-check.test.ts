@@ -7,6 +7,7 @@ vi.mock('../../src/utils/paths', () => ({ UPDATE_CHECK_PATH: '/home/user/.worksc
 
 import fs from 'fs'
 import { checkForUpdate } from '../../src/utils/update-check'
+import { isUninstalled } from '../../src/utils/uninstalled'
 
 const mockFs = fs as unknown as Record<string, ReturnType<typeof vi.fn>>
 const mockFetch = vi.fn()
@@ -43,6 +44,15 @@ beforeEach(() => {
 })
 
 describe('checkForUpdate', () => {
+  it('writes no cache when an uninstall happened while the registry was answering', async () => {
+    vi.mocked(isUninstalled).mockReturnValueOnce(false).mockReturnValueOnce(true)
+
+    checkForUpdate()
+    await settle()
+
+    expect(mockFs.writeFileSync).not.toHaveBeenCalled()
+  })
+
   it('tells the user about a newer version already in the cache', () => {
     const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true)
     onTestFinished(() => stderr.mockRestore())

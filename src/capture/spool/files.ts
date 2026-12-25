@@ -221,6 +221,16 @@ export function readUnreadLines(
   return { lines, reachedEnd: offset + bytes.length >= info.size }
 }
 
+/**
+ * Deletes every file waiting to be imported, unread. For `init` after an `uninstall`: a shell whose hook is too old to
+ * see the marker went on writing, and those commands were run while capture was off.
+ */
+export function discardSpoolFiles(fileSystem: SpoolFileSystem, directory: string): void {
+  for (const name of fileSystem.list(directory)) {
+    if (SPOOL_FILE_NAME.test(name) || CLAIMED_FILE_NAME.test(name)) removeSpoolFile(fileSystem, directory, name)
+  }
+}
+
 /** Deletes a claimed file once it has nothing left to import. */
 export function removeSpoolFile(fileSystem: SpoolFileSystem, directory: string, name: string): boolean {
   return removeQuietly(fileSystem, path.join(directory, name))

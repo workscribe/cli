@@ -389,7 +389,9 @@ describe('workscribe uninstall — the PowerShell hook', () => {
     expect(removeFromProfile).toHaveBeenCalledWith(edition)
     expect(removeHookFile).toHaveBeenCalledWith('/home/user/.local/share/workscribe/shell/hook.ps1')
     expect(vi.mocked(log.success)).toHaveBeenCalledWith(`PowerShell hook removed from ${edition.rcFile}`)
-    expect(vi.mocked(log.plain)).toHaveBeenCalledWith(expect.stringContaining('already open have stopped capturing'))
+    expect(vi.mocked(log.plain)).toHaveBeenCalledWith(
+      expect.stringContaining('Close PowerShell windows that are already open')
+    )
   })
 
   it('reports a profile it could not change and still deletes the hook file', async () => {
@@ -436,5 +438,16 @@ describe('workscribe uninstall — what is already running', () => {
     await makeProgram().parseAsync(['uninstall'], { from: 'user' })
 
     expect(log.warn).toHaveBeenCalledWith(expect.stringContaining('close open terminals'))
+    expect(process.exitCode).toBe(1)
+    process.exitCode = 0
+  })
+
+  it('turns capture off again after deleting the data, in case an init ran while it asked', async () => {
+    mockFs.existsSync.mockImplementation((file: unknown) => String(file).endsWith('workscribe'))
+    mockPrompts.mockResolvedValue({ deleteData: true })
+
+    await makeProgram().parseAsync(['uninstall'], { from: 'user' })
+
+    expect(markUninstalled).toHaveBeenCalledTimes(2)
   })
 })
