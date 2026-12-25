@@ -6,7 +6,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 // The suite's setup replaces this module; here the real one is under test
 vi.unmock('../../src/utils/uninstalled')
 
-import { clearUninstalled, isUninstalled, markUninstalled, uninstalledFlagPath } from '../../src/utils/uninstalled'
+import {
+  clearUninstalled,
+  isUninstalled,
+  markUninstalled,
+  readUninstallMark,
+  uninstalledFlagPath,
+} from '../../src/utils/uninstalled'
 
 let home: string
 
@@ -34,5 +40,23 @@ describe('the uninstalled marker', () => {
     clearUninstalled()
     clearUninstalled()
     expect(isUninstalled()).toBe(false)
+  })
+
+  it('keeps when capture was first switched off, and changes its token at every uninstall', () => {
+    expect(readUninstallMark()).toBeNull()
+
+    markUninstalled()
+    const first = readUninstallMark()!
+    markUninstalled()
+    const second = readUninstallMark()!
+
+    expect(second.uninstalledAtMs).toBe(first.uninstalledAtMs)
+    expect(second.token).not.toBe(first.token)
+  })
+
+  it('does not know the time of an empty marker', () => {
+    fs.writeFileSync(uninstalledFlagPath(), '')
+
+    expect(readUninstallMark()).toEqual({ token: '', uninstalledAtMs: null })
   })
 })

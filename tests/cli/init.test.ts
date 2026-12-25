@@ -81,7 +81,7 @@ vi.mock('../../src/config/registry', () => ({
   ]),
 }))
 
-vi.mock('../../src/capture/capture-filters', () => ({ syncCaptureFilters: vi.fn() }))
+vi.mock('../../src/capture/capture-filters', () => ({ syncCaptureFilters: vi.fn(() => true) }))
 vi.mock('../../src/capture/spool/files', () => ({ discardSpoolFiles: vi.fn(), nodeSpoolFileSystem: {} }))
 vi.mock('prompts', () => ({ default: vi.fn() }))
 
@@ -93,7 +93,7 @@ vi.mock('../../src/skills/package-path', () => ({ resolvePackagedSkillDir: vi.fn
 import fs from 'fs'
 import path from 'path'
 import { Command } from 'commander'
-import { clearUninstalled, isUninstalled } from '../../src/utils/uninstalled'
+import { clearUninstalled, readUninstallMark } from '../../src/utils/uninstalled'
 import { discardSpoolFiles } from '../../src/capture/spool/files'
 import prompts from 'prompts'
 import { readConfig } from '../../src/config'
@@ -744,30 +744,64 @@ describe('workscribe init — data folder in OneDrive (WOR-233)', () => {
 })
 
 describe('workscribe init after an uninstall', () => {
-  it('turns capture back on', async () => {
-    await makeProgram().parseAsync(['init'], { from: 'user' })
+  const UNINSTALLED_AT_MS = 1_000
+  const mark = { token: 'first', uninstalledAtMs: UNINSTALLED_AT_MS }
+  const runInit = () => makeProgram().parseAsync(['init'], { from: 'user' })
+  const failToDiscard = () =>
+    vi.mocked(discardSpoolFiles).mockImplementation(() => {
+      throw new Error('EPERM')
+    })
+  const failToPublish = () => vi.mocked(syncCaptureFilters).mockReturnValue(false)
+  const uninstallMeanwhile = () =>
+    vi
+      .mocked(readUninstallMark)
+      .mockReturnValueOnce(mark)
+      .mockReturnValue({ ...mark, token: 'second' })
 
-    expect(clearUninstalled).toHaveBeenCalled()
+  beforeEach(() => {
+    vi.mocked(readUninstallMark).mockReturnValue(mark)
+  })
+  afterEach(() => {
+    vi.mocked(readUninstallMark).mockReset().mockReturnValue(null)
+    vi.mocked(syncCaptureFilters).mockReturnValue(true)
+    vi.mocked(discardSpoolFiles).mockReset()
   })
 
-  it('turns it on only once the folders and the excluded list are in place', async () => {
-    await makeProgram().parseAsync(['init'], { from: 'user' })
+  it('turns capture back on only once the folders and the excluded list are in place', async () => {
+    await runInit()
 
     const [cleared] = vi.mocked(clearUninstalled).mock.invocationCallOrder
     expect(vi.mocked(syncCaptureFilters).mock.invocationCallOrder[0]).toBeLessThan(cleared!)
   })
 
-  it('deletes what older hooks spooled meanwhile, before capture is on again', async () => {
-    vi.mocked(isUninstalled).mockReturnValueOnce(true)
+  it('deletes what older hooks spooled since the uninstall, before capture is on again', async () => {
+    await runInit()
 
-    await makeProgram().parseAsync(['init'], { from: 'user' })
-
+    expect(discardSpoolFiles).toHaveBeenCalledWith(expect.anything(), expect.any(String), UNINSTALLED_AT_MS)
     const [discarded] = vi.mocked(discardSpoolFiles).mock.invocationCallOrder
     expect(discarded).toBeLessThan(vi.mocked(clearUninstalled).mock.invocationCallOrder[0]!)
   })
 
+  it.each([
+    ['the spool cannot be cleared', failToDiscard],
+    ['the excluded folders cannot be published', failToPublish],
+    ['another uninstall ran meanwhile', uninstallMeanwhile],
+  ])('leaves capture off when %s', async (_reason, arrange) => {
+    arrange()
+    const exit = vi.spyOn(process, 'exit').mockImplementation(() => {
+      throw new Error('exit')
+    })
+
+    await expect(runInit()).rejects.toThrow('exit')
+
+    expect(clearUninstalled).not.toHaveBeenCalled()
+    exit.mockRestore()
+  })
+
   it('leaves the spool alone when there was no uninstall', async () => {
-    await makeProgram().parseAsync(['init'], { from: 'user' })
+    vi.mocked(readUninstallMark).mockReturnValue(null)
+
+    await runInit()
 
     expect(discardSpoolFiles).not.toHaveBeenCalled()
   })

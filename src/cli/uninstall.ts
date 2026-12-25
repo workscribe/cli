@@ -205,11 +205,11 @@ export function registerUninstall(program: Command): void {
 
         if (deleteData) {
           deleteDataFolders(existingDirs, LEGACY_DIR)
-          // Again: an init run while the question waited would have turned capture back on
-          stopRunningCapture()
         } else {
           log.info(`Data kept at ${WORKSCRIBE_DIR}`)
         }
+        // Again, whatever was answered: an init run while the question waited would have turned capture back on
+        stopRunningCapture()
       }
 
       log.plain('')

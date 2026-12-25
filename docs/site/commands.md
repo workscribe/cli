@@ -835,7 +835,7 @@ workscribe uninstall --hooks-only
 
 **After running:**
 
-Shells, coding agents and editors that are already open keep the hooks they loaded, but nothing they run is stored: `uninstall` (with or without `--hooks-only`, and whether or not you delete your data) leaves an empty file, `~/.workscribe-uninstalled`, and Workscribe captures nothing while it is there. `workscribe init` removes it. If the file can't be written, `uninstall` says so and exits with an error.
+Shells, coding agents and editors that are already open keep the hooks they loaded, but nothing they run is stored: `uninstall` (with or without `--hooks-only`, and whether or not you delete your data) leaves a small file, `~/.workscribe-uninstalled`, and Workscribe captures nothing while it is there. `workscribe init` removes it, after deleting any commands an older hook wrote since the uninstall. If it cannot delete them, or cannot write the list of excluded folders, it says so and capture stays off. If the file can't be written, `uninstall` says so and exits with an error.
 
 A PowerShell or Git Bash window opened with Workscribe 4.0.0 or earlier doesn't check for that file, so it can still write to the spool folder (encrypted in PowerShell, not in Git Bash). Nothing imports it while the file above is there, and `workscribe init` deletes what is waiting there before removing it. Close those windows: what they run after `init` is captured.
 
