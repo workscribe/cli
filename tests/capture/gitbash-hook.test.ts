@@ -20,6 +20,7 @@ const settings: GitBashHookSettings = {
   spoolDirectory: 'C:\\Users\\dev\\AppData\\Local\\Workscribe\\spool',
   filtersFile: 'C:\\Users\\dev\\AppData\\Local\\Workscribe\\capture-filters.json',
   pauseFlag: 'C:\\Users\\dev\\AppData\\Local\\Workscribe\\paused',
+  uninstalledFlag: 'C:\\Users\\dev\\AppData\\Local\\Workscribe\\uninstalled',
 }
 
 describe('bashLiteral', () => {

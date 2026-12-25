@@ -11,6 +11,7 @@ const SETTING_TOKENS = {
   spoolDirectory: '__WORKSCRIBE_SPOOL_DIR__',
   filtersFile: '__WORKSCRIBE_FILTERS_FILE__',
   pauseFlag: '__WORKSCRIBE_PAUSE_FLAG__',
+  uninstalledFlag: '__WORKSCRIBE_UNINSTALLED_FLAG__',
   alertsFile: '__WORKSCRIBE_ALERTS_FILE__',
   stateDirectory: '__WORKSCRIBE_STATE_DIR__',
 } as const
@@ -31,6 +32,8 @@ export interface PowerShellHookSettings {
   spoolDirectory: string
   filtersFile: string
   pauseFlag: string
+  /** The file `uninstall` leaves: while it is there a shell that is still open records nothing */
+  uninstalledFlag: string
   alertsFile: string
   /** Where the hook leaves its note when it turns itself off (`hook-disabled.json`) */
   stateDirectory: string
@@ -49,6 +52,7 @@ export function composePowerShellHook(template: string, crypto: string, settings
     spoolDirectory: settings.spoolDirectory,
     filtersFile: settings.filtersFile,
     pauseFlag: settings.pauseFlag,
+    uninstalledFlag: settings.uninstalledFlag,
     alertsFile: settings.alertsFile,
     stateDirectory: settings.stateDirectory,
   }

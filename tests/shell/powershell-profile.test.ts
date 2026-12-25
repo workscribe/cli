@@ -86,6 +86,7 @@ async function install(sandbox: Sandbox): Promise<string> {
         spoolDirectory: path.join(sandbox.stateFolder, 'spool'),
         filtersFile: path.join(sandbox.stateFolder, 'capture-filters.json'),
         pauseFlag: path.join(sandbox.stateFolder, 'paused'),
+        uninstalledFlag: path.join(sandbox.stateFolder, 'uninstalled'),
         alertsFile: path.join(sandbox.root, 'alerts.pending'),
         stateDirectory: sandbox.stateFolder,
       }

@@ -56,6 +56,7 @@ function measure(executable: string): { without: number[]; withHook: number[] } 
     spoolDirectory: path.join(state, 'spool'),
     filtersFile: path.join(state, 'capture-filters.json'),
     pauseFlag: path.join(state, 'paused'),
+    uninstalledFlag: path.join(state, 'uninstalled'),
     alertsFile: path.join(root, 'alerts.pending'),
     stateDirectory: state,
   })

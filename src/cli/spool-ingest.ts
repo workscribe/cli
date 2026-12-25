@@ -13,6 +13,7 @@ import { readConfig } from '../config'
 import { getDb, hasShellEventAt } from '../db'
 import { debugLog } from '../utils/logger'
 import { PAUSE_FLAG_PATH, SPOOL_DIR } from '../utils/paths'
+import { isUninstalled } from '../utils/uninstalled'
 
 /** A command that reads waits this long at most for the import, then shows what it has */
 const READ_COMMAND_BUDGET_MS = 300
@@ -72,7 +73,7 @@ export function runSpoolIngest({
   // A look at the folder before the configuration is read: an empty one, nearly always, costs nothing
   if (!hasSpoolFiles(nodeSpoolFileSystem, spoolDirectory)) return null
   // While paused nothing is imported: what ran before the pause is imported after it, not thrown away unread
-  if (fs.existsSync(PAUSE_FLAG_PATH)) return null
+  if (isUninstalled() || fs.existsSync(PAUSE_FLAG_PATH)) return null
   const config = readConfig()
   if (config.capture.spool === false) return null
   const contexts = new Map<string, RepoContext>()

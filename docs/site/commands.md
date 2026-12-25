@@ -826,14 +826,18 @@ workscribe uninstall --hooks-only
 
 **What it does:**
 - Detects and removes the Workscribe hook block from `~/.zshrc`, `~/.bashrc`, and `~/.bash_profile`
-- On Windows, removes the block from the profile of each PowerShell edition and deletes `hook.ps1`, leaving the rest of the profile as it was (in its own encoding and line endings; the profile is backed up first). PowerShell windows that are already open keep capturing until you close them
+- On Windows, removes the block from the profile of each PowerShell edition and deletes `hook.ps1`, leaving the rest of the profile as it was (in its own encoding and line endings; the profile is backed up first). PowerShell windows that are already open stop capturing
 - Removes the shell completions block from those files, and the fish completion file
-- Removes the session hook of each coding agent (`~/.claude/settings.json` for Claude Code, `~/.gemini/config/hooks.json` for Antigravity), leaving your other hooks and settings untouched (each edited file is backed up first)
+- Removes the session hook of each coding agent (`~/.claude/settings.json` for Claude Code, `~/.gemini/config/hooks.json` for Antigravity), leaving your other hooks and settings untouched (each edited file is backed up first). The backups (`*.workscribe-backup-*`, next to each file) are kept, as are profile and rc files left empty; delete them yourself if you don't want them
 - Removes the agent skill Workscribe installed (never a `workscribe` skill you added yourself)
 - Prompts whether to delete `~/.workscribe/` (database, config, exports, backups) — defaults to **no**
 - Prints the command to remove the CLI itself (`npm uninstall -g @workscribe/cli`)
 
 **After running:**
+
+Shells, coding agents and editors that are already open keep the hooks they loaded, but nothing they run is stored: `uninstall` (with or without `--hooks-only`, and whether or not you delete your data) leaves a small file, `~/.workscribe-uninstalled`, and Workscribe captures nothing while it is there. `workscribe init` removes it, after deleting any commands an older hook wrote since the uninstall. If it cannot delete them, or cannot write the list of excluded folders, it says so and capture stays off. If the file can't be written, `uninstall` says so and exits with an error.
+
+A PowerShell or Git Bash window opened with Workscribe 4.0.0 or earlier doesn't check for that file, so it can still write to the spool folder (encrypted in PowerShell, not in Git Bash). Nothing imports it while the file above is there, and `workscribe init` deletes what is waiting there before removing it. Close those windows: what they run after `init` is captured.
 
 The hook is removed from your rc file but remains active in your current shell session. Either restart your terminal or run:
 

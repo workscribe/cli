@@ -159,3 +159,29 @@ describe('findExecutable on this machine', () => {
     expect(findExecutable('node')).not.toBeNull()
   })
 })
+
+// A Store install of PowerShell 7 puts an app execution alias on PATH: Windows runs it, but `stat` refuses to follow it
+describe('a Windows app execution alias', () => {
+  const failing = (code: string) => (): never => {
+    throw Object.assign(new Error(code), { code })
+  }
+  const fileSystem = (statCode: string, isLink: boolean) => ({
+    statSync: failing(statCode),
+    lstatSync: () => ({ isSymbolicLink: () => isLink }),
+    accessSync: () => undefined,
+  })
+  const isFile = (platform: NodeJS.Platform, statCode: string, isLink: boolean): boolean =>
+    defaultExecutableEnvironment(platform, fileSystem(statCode, isLink) as never).isFile('pwsh.exe')
+
+  it('counts as a file on Windows', () => {
+    expect(isFile('win32', 'EACCES', true)).toBe(true)
+  })
+
+  it.each([
+    ['a link whose target is gone', 'win32', 'ENOENT', true],
+    ['a file that may not be looked at and is no link', 'win32', 'EACCES', false],
+    ['the same answer on another system', 'linux', 'EACCES', true],
+  ] as const)('is not %s', (_name, platform, statCode, isLink) => {
+    expect(isFile(platform, statCode, isLink)).toBe(false)
+  })
+})

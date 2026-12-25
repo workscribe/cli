@@ -13,6 +13,8 @@ description: Install Workscribe and start capturing your work in under two minut
 | Shell | zsh, bash, fish, PowerShell 5.1 or 7, or Git Bash |
 | OS | macOS, Linux or Windows |
 
+Git isn't required, but without it work is filed under folder names rather than repositories, and no commits are listed.
+
 Check your Node version:
 
 ```bash
@@ -39,7 +41,7 @@ workscribe init
 1. Create your data folder (`~/.workscribe/` or the XDG folders — see [Where your data lives](/troubleshooting#where-your-data-lives)) and initialise the local database
 2. Detect your shell (zsh, bash or fish; on Windows, PowerShell 5.1 and 7, whichever are installed, or Git Bash with `--shell bash`) and install the capture hook
 3. If the shell hook is outdated, prompt you to update it
-4. If it finds AI coding tools such as Claude Code or Antigravity, offer to install a session capture hook for each
+4. If it finds AI coding tools such as Claude Code or Antigravity, offer to install a session capture hook for each. These prompts default to **no**: answer `y`, or that tool's work isn't captured
 5. Offer to install the Workscribe skill into the coding agents it finds (Claude Code, Codex, GitHub Copilot, Cursor)
 
 There's no AI provider or API key to set up — summaries work offline out of the box.

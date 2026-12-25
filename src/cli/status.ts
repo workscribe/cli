@@ -4,6 +4,7 @@ import chalk from 'chalk'
 import { getDb, getEventCount, getLastEvent, getRecentOtherRate } from '../db'
 import { readConfig } from '../config'
 import { log } from '../utils/logger'
+import { isUninstalled } from '../utils/uninstalled'
 import { formatDate, todayDate } from '../utils/format'
 import { getEventsForDate } from '../db'
 import { CAPTURE_FILTERS_PATH, PAUSE_FLAG_PATH, WORKSCRIBE_DIR } from '../utils/paths'
@@ -196,7 +197,9 @@ export function registerStatus(program: Command): void {
       log.plain(chalk.bold('  Workscribe Status'))
       log.plain('')
 
-      if (isPaused) {
+      if (isUninstalled()) {
+        log.plain(`  Capture      ${chalk.yellow('off')}  ${chalk.dim('(uninstalled; run: workscribe init)')}`)
+      } else if (isPaused) {
         log.plain(`  Capture      ${chalk.yellow('paused')}  ${chalk.dim('(run: workscribe resume)')}`)
       } else {
         log.plain(`  Capture      ${chalk.green('active')}`)

@@ -17,23 +17,40 @@ export interface ExecutableEnvironment {
   isExecutable: (filePath: string) => boolean
 }
 
-export function defaultExecutableEnvironment(): ExecutableEnvironment {
+/**
+ * Whether this is a Windows app execution alias, which a Store app puts on PATH: `stat` is refused (`EACCES`) though
+ * running it works, and the alias itself reads as a link. A link to something gone fails with `ENOENT` instead.
+ */
+function isAppExecutionAlias(filePath: string, error: unknown, files: typeof fs): boolean {
+  if ((error as NodeJS.ErrnoException).code !== 'EACCES') return false
+  try {
+    return files.lstatSync(filePath).isSymbolicLink()
+  } catch {
+    return false
+  }
+}
+
+export function defaultExecutableEnvironment(
+  platform: NodeJS.Platform = process.platform,
+  files: typeof fs = fs
+): ExecutableEnvironment {
   const isFile = (filePath: string): boolean => {
     try {
-      return fs.statSync(filePath).isFile()
-    } catch {
-      return false // Missing, or not ours to look at
+      return files.statSync(filePath).isFile()
+    } catch (error) {
+      // Missing, or not ours to look at
+      return platform === 'win32' && isAppExecutionAlias(filePath, error, files)
     }
   }
   return {
-    platform: process.platform,
+    platform,
     pathVariable: process.env.PATH ?? '',
     pathExtVariable: process.env.PATHEXT,
     isFile,
     isExecutable: (filePath) => {
-      if (process.platform === 'win32') return isFile(filePath)
+      if (platform === 'win32') return isFile(filePath)
       try {
-        fs.accessSync(filePath, fs.constants.X_OK)
+        files.accessSync(filePath, fs.constants.X_OK)
         return isFile(filePath)
       } catch {
         return false

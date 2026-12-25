@@ -20,6 +20,9 @@ import { readConfig, writeConfig, WorkscribeConfig } from '../config'
 import { syncCaptureFilters } from '../capture/capture-filters'
 import { getDb } from '../db'
 import { log } from '../utils/logger'
+import { errorMessage } from '../utils/error-message'
+import { clearUninstalled, readUninstallMark, uninstalledFlagPath, type UninstallMark } from '../utils/uninstalled'
+import { discardSpoolFiles, nodeSpoolFileSystem } from '../capture/spool/files'
 import { loadAIToolRegistry } from '../config/registry'
 import { DEFAULT_RETENTION_DAYS } from '../config/retention'
 import {
@@ -121,6 +124,28 @@ async function initDatabaseAndConfig(): Promise<WorkscribeConfig> {
   return offerLegacyAiCleanup(config)
 }
 
+/** Turns capture back on after an uninstall; when that isn't safe it stays off and `init` stops. */
+function resumeCapture(markAtStart: UninstallMark | null, areFiltersPublished: boolean): void {
+  const mark = readUninstallMark()
+  if (!mark) return
+  if (mark.token !== markAtStart?.token) {
+    fail('Workscribe was uninstalled while init was running, so capture stays off. Run init again to set it up.')
+  }
+  if (!areFiltersPublished) {
+    fail(
+      `Couldn't write ${CAPTURE_FILTERS_PATH}, which tells open shells the excluded folders, so capture stays off. Make it writable, then run init again.`
+    )
+  }
+  try {
+    discardSpoolFiles(nodeSpoolFileSystem, SPOOL_DIR, mark.uninstalledAtMs)
+  } catch (error) {
+    fail(
+      `Couldn't delete what was written to ${SPOOL_DIR} since the uninstall (${errorMessage(error)}), so capture stays off. Close open terminals, then run init again.`
+    )
+  }
+  clearUninstalled()
+}
+
 /** 0.2.1, before the rename to Workscribe, wrote a `chronicle` hook that nothing removes and that errors at every prompt. */
 async function offerChronicleCleanup(shell: Shell): Promise<void> {
   if (!hasChronicleHook(shell.rcFile)) return
@@ -159,6 +184,7 @@ async function runPowerShellStep(edition: string | null, program: Command): Prom
       spoolDirectory: SPOOL_DIR,
       filtersFile: CAPTURE_FILTERS_PATH,
       pauseFlag: PAUSE_FLAG_PATH,
+      uninstalledFlag: uninstalledFlagPath(),
       alertsFile: ALERTS_PENDING_PATH,
       stateDirectory: path.dirname(CAPTURE_FILTERS_PATH),
       completions: powerShellCompletion(getCompletionTree(program)),
@@ -193,6 +219,7 @@ function hookFor(shell: Shell, template: string, binaryPath: string | null): str
     spoolDirectory: SPOOL_DIR,
     filtersFile: CAPTURE_FILTERS_PATH,
     pauseFlag: PAUSE_FLAG_PATH,
+    uninstalledFlag: uninstalledFlagPath(),
   })
 }
 
@@ -460,11 +487,16 @@ export function registerInit(program: Command): void {
       })
       if (requestedShell.error) fail(requestedShell.error)
 
+      // Read before anything that waits, so an uninstall run meanwhile is noticed
+      const markAtStart = readUninstallMark()
       runDataDirectoriesStep()
       const config = await initDatabaseAndConfig()
       // A spooling hook reads this file from its first prompt, so it is there before the hook is: a setup stopped half way
       // never leaves a hook that writes a folder the user excluded
-      syncCaptureFilters(readConfig().capture.excludePaths)
+      const areFiltersPublished = syncCaptureFilters(readConfig().capture.excludePaths)
+      // Setting up again turns capture back on, for the hooks an earlier uninstall switched off too. Only now, so a setup
+      // that was refused leaves it off, and hooks still loaded find the excluded folders when they start again
+      resumeCapture(markAtStart, areFiltersPublished)
       const shells = await runShellHookStep(program, options.shell ?? null)
       await runAIToolsStep()
       await runAgentSkillStep()

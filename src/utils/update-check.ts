@@ -1,6 +1,7 @@
 import fs from 'fs'
 import { UPDATE_CHECK_PATH } from './paths'
 import { isNewer } from './version'
+import { isUninstalled } from './uninstalled'
 
 declare const __WORKSCRIBE_VERSION__: string
 
@@ -31,6 +32,9 @@ function writeCache(updates: Partial<UpdateCache>): void {
 }
 
 export function checkForUpdate(): void {
+  // Its cache lives in a data folder, and the hooks' `alerts --check` gets here too
+  if (isUninstalled()) return
+
   const current = __WORKSCRIBE_VERSION__
   const cache = readCache()
 
@@ -46,7 +50,8 @@ export function checkForUpdate(): void {
       .then((response) => response.json())
       .then((data: unknown) => {
         const latest = (data as { version?: string }).version
-        if (latest) writeCache({ lastChecked: now, latestVersion: latest })
+        // Asked again: an uninstall may have run while the registry was answering, and the cache is in a data folder
+        if (latest && !isUninstalled()) writeCache({ lastChecked: now, latestVersion: latest })
       })
       .catch(() => {
         // Network unavailable — will retry next run

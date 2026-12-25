@@ -17,6 +17,7 @@ const settings = (overrides: Partial<PowerShellHookSettings> = {}): PowerShellHo
   spoolDirectory: 'C:\\Users\\dev\\AppData\\Local\\Workscribe\\spool',
   filtersFile: 'C:\\Users\\dev\\AppData\\Local\\Workscribe\\capture-filters.json',
   pauseFlag: 'C:\\Users\\dev\\AppData\\Local\\Workscribe\\paused',
+  uninstalledFlag: 'C:\\Users\\dev\\AppData\\Local\\Workscribe\\uninstalled',
   alertsFile: 'C:\\Users\\dev\\.workscribe\\alerts.pending',
   stateDirectory: 'C:\\Users\\dev\\AppData\\Local\\Workscribe',
   ...overrides,
@@ -129,7 +130,7 @@ describe('the PowerShell hook template', () => {
 
   it('starts the marked block the other hooks start, with its version', () => {
     expect(TEMPLATE).toContain('# workscribe:hook:start')
-    expect(TEMPLATE).toMatch(/^# workscribe:hook-version 3$/m)
+    expect(TEMPLATE).toMatch(/^# workscribe:hook-version 4$/m)
     expect(TEMPLATE).toContain('# workscribe:hook:end')
   })
 })
