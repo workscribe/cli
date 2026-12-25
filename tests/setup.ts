@@ -21,6 +21,7 @@ vi.mock('../src/utils/logger', () => ({
 vi.mock('../src/utils/uninstalled', () => ({
   uninstalledFlagPath: () => '/nowhere/.workscribe-uninstalled',
   isUninstalled: vi.fn(() => false),
+  readUninstallMark: vi.fn(() => null),
   markUninstalled: vi.fn(),
   clearUninstalled: vi.fn(),
 }))

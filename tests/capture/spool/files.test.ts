@@ -253,8 +253,26 @@ describe('discardSpoolFiles', () => {
       spool.add(name, 'x')
     }
 
-    discardSpoolFiles(spool, SPOOL)
+    discardSpoolFiles(spool, SPOOL, null)
 
     expect([...spool.list(SPOOL)].sort()).toEqual(['20261224-a.dropped', 'other.jsonl'])
+  })
+
+  it('keeps a file last written before the uninstall', () => {
+    const spool = new MemorySpool()
+    spool.add('20261224-before.jsonl', 'x', 5_000)
+    spool.add('20261224-after.jsonl', 'x', 20_000)
+
+    discardSpoolFiles(spool, SPOOL, 10_000)
+
+    expect(spool.names()).toEqual(['20261224-before.jsonl'])
+  })
+
+  it('throws when a file cannot be deleted', () => {
+    const spool = new MemorySpool()
+    spool.add('20261224-a.jsonl', 'x')
+    spool.removeFailures = true
+
+    expect(() => discardSpoolFiles(spool, SPOOL, null)).toThrow('EBUSY')
   })
 })

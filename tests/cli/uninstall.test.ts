@@ -442,9 +442,9 @@ describe('workscribe uninstall — what is already running', () => {
     process.exitCode = 0
   })
 
-  it('turns capture off again after deleting the data, in case an init ran while it asked', async () => {
+  it.each([true, false])('turns capture off again after the data question (delete: %s)', async (deleteData) => {
     mockFs.existsSync.mockImplementation((file: unknown) => String(file).endsWith('workscribe'))
-    mockPrompts.mockResolvedValue({ deleteData: true })
+    mockPrompts.mockResolvedValue({ deleteData })
 
     await makeProgram().parseAsync(['uninstall'], { from: 'user' })
 
