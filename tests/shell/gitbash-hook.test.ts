@@ -24,6 +24,7 @@ interface Sandbox {
   spool: string
   filtersFile: string
   pauseFlag: string
+  uninstalledFlag: string
   home: string
   hookFile: string
   callsFile: string
@@ -60,6 +61,7 @@ function makeSandbox(settings: { pinned: boolean } = { pinned: false }): Sandbox
   const hookFile = path.join(root, 'hook.sh')
   const filtersFile = path.join(root, 'capture-filters.json')
   const pauseFlag = path.join(root, 'paused')
+  const uninstalledFlag = path.join(root, 'uninstalled')
   fs.writeFileSync(
     hookFile,
     composeGitBashHook(TEMPLATE, {
@@ -68,9 +70,10 @@ function makeSandbox(settings: { pinned: boolean } = { pinned: false }): Sandbox
       spoolDirectory: spool,
       filtersFile,
       pauseFlag,
+      uninstalledFlag,
     })
   )
-  return { root, repo, spool, filtersFile, pauseFlag, home, hookFile, callsFile }
+  return { root, repo, spool, filtersFile, pauseFlag, uninstalledFlag, home, hookFile, callsFile }
 }
 
 interface RunResult {
@@ -340,6 +343,15 @@ describe.skipIf(!HAS_BASH)('the Git Bash hook', () => {
       expect(run(own, session('true')).lines).toEqual([])
     })
 
+    it('is anything run after an uninstall in a shell left open, which gets no folder back', () => {
+      const own = sandboxOf()
+      fs.writeFileSync(own.uninstalledFlag, '')
+      fs.rmSync(own.spool, { recursive: true, force: true })
+
+      expect(run(own, session('true')).lines).toEqual([])
+      expect(fs.existsSync(own.spool)).toBe(false)
+    })
+
     it('is a command run in a folder capture.excludePaths names, or inside one', () => {
       const own = sandboxOf()
       const excluded = path.join(own.root, 'Secret Client')
@@ -594,7 +606,7 @@ describe('the template', () => {
 
   it('is one hook block, with its version, that holds no secret or machine path of its own', () => {
     expect(TEMPLATE).toMatch(/^# workscribe:hook:start$/m)
-    expect(TEMPLATE).toMatch(/^# workscribe:hook-version 4$/m)
+    expect(TEMPLATE).toMatch(/^# workscribe:hook-version 5$/m)
     expect(TEMPLATE.trimEnd().endsWith('# workscribe:hook:end')).toBe(true)
     expect(code.join('\n')).not.toMatch(/C:\\|\/Users\//)
   })

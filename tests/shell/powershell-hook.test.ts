@@ -53,6 +53,7 @@ interface Sandbox {
   spoolDirectory: string
   filtersFile: string
   pauseFlag: string
+  uninstalledFlag: string
   alertsFile: string
 }
 
@@ -78,6 +79,7 @@ function makeSandbox(): Sandbox {
     spoolDirectory: path.join(stateDirectory, 'spool'),
     filtersFile: path.join(stateDirectory, 'capture-filters.json'),
     pauseFlag: path.join(stateDirectory, 'paused'),
+    uninstalledFlag: path.join(stateDirectory, 'uninstalled'),
     alertsFile: path.join(root, 'alerts.pending'),
   }
 }
@@ -96,6 +98,7 @@ function composeHook(sandbox: Sandbox, node: { node: string; script: string } | 
     spoolDirectory: sandbox.spoolDirectory,
     filtersFile: sandbox.filtersFile,
     pauseFlag: sandbox.pauseFlag,
+    uninstalledFlag: sandbox.uninstalledFlag,
     alertsFile: sandbox.alertsFile,
     stateDirectory: sandbox.stateDirectory,
   })
@@ -298,6 +301,15 @@ describe.skipIf(EDITIONS.length === 0)('the PowerShell hook', () => {
       runSession(executable, sandbox, [{ command: 'npm test' }])
 
       expect(spoolFiles(sandbox)).toEqual([])
+    })
+
+    it('writes nothing and creates no folder once Workscribe is uninstalled, though the window stayed open', () => {
+      fs.writeFileSync(sandbox.uninstalledFlag, '')
+      fs.rmSync(sandbox.spoolDirectory, { recursive: true, force: true })
+
+      runSession(executable, sandbox, [{ command: 'npm test' }])
+
+      expect(fs.existsSync(sandbox.spoolDirectory)).toBe(false)
     })
 
     it('records nothing in an excluded folder, and still records one elsewhere', () => {

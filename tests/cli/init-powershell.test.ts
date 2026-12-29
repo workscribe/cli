@@ -34,6 +34,7 @@ function depsFor(targets: PowerShellTarget[], overrides: Partial<PowerShellStepD
       spoolDirectory: path.join(root, 'state', 'spool'),
       filtersFile: path.join(root, 'state', 'capture-filters.json'),
       pauseFlag: path.join(root, 'state', 'paused'),
+      uninstalledFlag: path.join(root, 'uninstalled'),
       alertsFile: path.join(root, 'alerts.pending'),
       stateDirectory: path.join(root, 'state'),
       completions: "Register-ArgumentCompleter -Native -CommandName 'workscribe' -ScriptBlock { }",

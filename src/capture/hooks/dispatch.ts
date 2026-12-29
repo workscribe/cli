@@ -6,6 +6,7 @@ import { captureCommand } from '..'
 import { readConfig } from '../../config'
 import { debugLog } from '../../utils/logger'
 import { PAUSE_FLAG_PATH } from '../../utils/paths'
+import { isUninstalled } from '../../utils/uninstalled'
 import { containsSecrets } from '../detect-secrets'
 import { storableAgentMessage, storableEndReason, storableIntent } from '../agent-messages'
 import { insertAlert } from '../../db/alerts'
@@ -113,6 +114,8 @@ function handleSessionEvent(event: Of<'session-end'> | Of<'message'>, source: st
 }
 
 function store(event: HookEvent, source: string | undefined, integration: AIHookIntegration): void {
+  // A running agent keeps the hook it loaded: nothing it sends is stored or read, prompts included
+  if (isUninstalled()) return
   if (event.kind === 'prompt') return handlePrompt(event, source)
   if (readConfig().capture.aiTools === false) return
   if (event.kind === 'command') return handleCommand(event, source, integration)

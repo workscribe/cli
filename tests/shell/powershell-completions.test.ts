@@ -44,6 +44,7 @@ beforeAll(() => {
     spoolDirectory: path.join(root, 'spool'),
     filtersFile: path.join(root, 'capture-filters.json'),
     pauseFlag: path.join(root, 'paused'),
+    uninstalledFlag: path.join(root, 'uninstalled'),
     alertsFile: path.join(root, 'alerts.pending'),
     stateDirectory: root,
   }

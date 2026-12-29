@@ -18,6 +18,7 @@ import { AI_HOOK_INTEGRATIONS } from '../capture/hooks'
 import { log } from '../utils/logger'
 import { removalCommand, removeFolder } from '../utils/locked-files'
 import { errorMessage } from '../utils/error-message'
+import { markUninstalled } from '../utils/uninstalled'
 import { SKILL_AGENTS } from '../skills/agents'
 import { removeSkills } from '../skills/actions'
 
@@ -68,7 +69,7 @@ function detectShellRcFiles(): { name: string; rcFile: string }[] {
  * Takes the Workscribe block out of each PowerShell edition's profile and deletes the hook file it sourced. Editions
  * that are gone have nothing to remove: the block checks the file is there, so a leftover one is silent.
  */
-function removePowerShellHooks(): boolean {
+function removePowerShellHooks(captureStopped: boolean): boolean {
   if (process.platform !== 'win32') return false
   let removedAny = false
   for (const target of findPowerShellTargets().targets) {
@@ -87,9 +88,27 @@ function removePowerShellHooks(): boolean {
     log.warn(`Couldn't delete ${hookFile}: ${errorMessage(error)}`)
   }
   if (removedAny) {
-    log.plain(`  ${chalk.dim('PowerShell windows that are already open keep capturing until you close them')}`)
+    // Never "stopped": a hook from before the marker goes on writing, and so does every hook when there is no marker
+    const advice = captureStopped
+      ? 'Close PowerShell windows that are already open: one with an older hook can still write to the spool folder'
+      : 'PowerShell windows that are already open keep capturing until you close them'
+    log.plain(`  ${chalk.dim(advice)}`)
   }
   return removedAny
+}
+
+/** Turns capture off for shells, agents and editors that are already running and keep the hooks they loaded. */
+function stopRunningCapture(): boolean {
+  try {
+    markUninstalled()
+    return true
+  } catch (error) {
+    process.exitCode = 1
+    log.warn(
+      `Couldn't turn capture off for what is already running (${errorMessage(error)}): close open terminals, coding agents and editors`
+    )
+    return false
+  }
 }
 
 /** Deletes one data folder; one that stays locked is reported with how to remove it, and the rest still go. */
@@ -138,6 +157,9 @@ export function registerUninstall(program: Command): void {
     .action(async (options) => {
       log.plain(chalk.bold('\n  Workscribe — Uninstall\n'))
 
+      // First, so nothing already running captures while the rest is removed
+      const captureStopped = stopRunningCapture()
+
       // 1. Remove shell hooks from any rc files that have them
       const hooked = detectShellRcFiles()
       if (hooked.length === 0) {
@@ -160,7 +182,7 @@ export function registerUninstall(program: Command): void {
         }
       }
 
-      removePowerShellHooks()
+      removePowerShellHooks(captureStopped)
       removeCompletionsAndToolHooks()
 
       // Agent skills are only removed on a full uninstall: `--hooks-only` is for clearing what runs in your
@@ -186,6 +208,8 @@ export function registerUninstall(program: Command): void {
         } else {
           log.info(`Data kept at ${WORKSCRIBE_DIR}`)
         }
+        // Again, whatever was answered: an init run while the question waited would have turned capture back on
+        stopRunningCapture()
       }
 
       log.plain('')

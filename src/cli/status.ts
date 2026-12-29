@@ -4,6 +4,7 @@ import chalk from 'chalk'
 import { getDb, getEventCount, getLastEvent, getRecentOtherRate } from '../db'
 import { readConfig } from '../config'
 import { log } from '../utils/logger'
+import { isUninstalled } from '../utils/uninstalled'
 import { formatDate, todayDate } from '../utils/format'
 import { getEventsForDate } from '../db'
 import { CAPTURE_FILTERS_PATH, PAUSE_FLAG_PATH, WORKSCRIBE_DIR } from '../utils/paths'
@@ -185,6 +186,15 @@ export function registerStatus(program: Command): void {
     .description('Show capture status and event counts')
     .option('--shell <name>', 'check this shell: zsh, bash, fish, pwsh or powershell (default: the one you are in)')
     .action((options: { shell?: string }) => {
+      // Reading the counts opens the database, which would make the folders `uninstall` deleted again
+      if (isUninstalled()) {
+        log.plain('')
+        log.plain(chalk.bold('  Workscribe Status'))
+        log.plain('')
+        log.plain(`  Capture      ${chalk.yellow('off')}  ${chalk.dim('(uninstalled; run: workscribe init)')}`)
+        log.plain('')
+        return
+      }
       const config = readConfig()
       printLegacyAiNotice(config)
       const total = getEventCount()

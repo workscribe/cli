@@ -2,6 +2,7 @@ import { Command } from 'commander'
 import chalk from 'chalk'
 import { getPendingAlerts, clearAlerts, hasPendingAlerts } from '../db/alerts'
 import { log } from '../utils/logger'
+import { isUninstalled } from '../utils/uninstalled'
 
 function formatTimestamp(ms: number): string {
   return new Date(ms).toLocaleString([], {
@@ -19,7 +20,7 @@ export function registerAlerts(program: Command): void {
     .option('--check', 'Print warning if alerts are pending (used by shell hooks)')
     .action((opts: { check?: boolean }) => {
       if (opts.check) {
-        if (hasPendingAlerts()) {
+        if (!isUninstalled() && hasPendingAlerts()) {
           log.plain(
             chalk.yellow('  [workscribe] Possible credentials detected in an AI session.') +
               chalk.dim('  Run workscribe alerts for details.')

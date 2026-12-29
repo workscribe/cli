@@ -18,9 +18,11 @@ const CLAIMED_FILE_NAME = /^\d{8}-[\w.-]+\.\d+\.ingesting$/
 const DROPPED_FILE_NAME = /^\d{8}-[\w.-]+\.dropped$/
 const COUNTED_FILE_NAME = /^\d{8}-[\w.-]+\.dropped\.\d+\.counted$/
 const DROPPED_COUNT_MAX_BYTES = 32
+// A file system's clock for write times can run a little behind `Date.now()`
+const FILE_TIME_TOLERANCE_MS = 1000
 
 export interface SpoolFileSystem {
-  /** The names in a folder; none when it doesn't exist */
+  /** The names in a folder; none when it doesn't exist, and a throw when it can't be listed */
   list(directory: string): string[]
   /** null for a file that is gone */
   stat(filePath: string): { size: number; modifiedAtMs: number } | null
@@ -34,8 +36,10 @@ export const nodeSpoolFileSystem: SpoolFileSystem = {
   list(directory) {
     try {
       return fs.readdirSync(directory)
-    } catch {
-      return []
+    } catch (error) {
+      // Only a folder that isn't there is empty: one that can't be read may hold files `init` has to delete
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []
+      throw error
     }
   },
   stat(filePath) {
@@ -219,6 +223,28 @@ export function readUnreadLines(
   if (lines.length === 0 && bytes.length > MAX_LINE_LENGTH) lines.push({ text: '', endOffset: offset + bytes.length })
   // What was returned, not what was asked for: a short read doesn't reach the end
   return { lines, reachedEnd: offset + bytes.length >= info.size }
+}
+
+/**
+ * Deletes, unread, every waiting file written since `uninstall`. For the `init` that follows: a shell whose hook is too
+ * old to see the marker went on writing, and those commands were run while capture was off. A file last written before
+ * that holds only earlier commands and stays. It throws when the folder can't be listed or a file can't be deleted, so
+ * capture isn't turned on with such a record still waiting. `uninstalledAtMs` null (not known) deletes them all.
+ */
+export function discardSpoolFiles(
+  fileSystem: SpoolFileSystem,
+  directory: string,
+  uninstalledAtMs: number | null
+): void {
+  for (const name of fileSystem.list(directory)) {
+    if (!SPOOL_FILE_NAME.test(name) && !CLAIMED_FILE_NAME.test(name)) continue
+    const filePath = path.join(directory, name)
+    // A file that can't be looked at can't be shown to be older, so it goes
+    const info = fileSystem.stat(filePath)
+    const isOlder =
+      uninstalledAtMs !== null && info !== null && info.modifiedAtMs < uninstalledAtMs - FILE_TIME_TOLERANCE_MS
+    if (!isOlder) fileSystem.remove(filePath)
+  }
 }
 
 /** Deletes a claimed file once it has nothing left to import. */

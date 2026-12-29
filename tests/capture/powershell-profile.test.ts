@@ -1,5 +1,10 @@
 import { describe, it, expect } from 'vitest'
-import { askPowerShell, findPowerShellTargets, parsePowerShellAnswer } from '../../src/capture/powershell-profile'
+import {
+  askPowerShell,
+  findPowerShellExecutable,
+  findPowerShellTargets,
+  parsePowerShellAnswer,
+} from '../../src/capture/powershell-profile'
 
 const encode = (text: string): string => Buffer.from(text, 'utf-8').toString('base64')
 
@@ -111,5 +116,47 @@ describe('findPowerShellTargets', () => {
     })
 
     expect(asked).toEqual(['/bin/powershell'])
+  })
+})
+
+describe('findPowerShellExecutable', () => {
+  const env = {
+    SystemRoot: 'C:\\Windows',
+    ProgramFiles: 'C:\\Program Files',
+    LOCALAPPDATA: 'C:\\Users\\dev\\AppData\\Local',
+  }
+  const windowsPowerShell = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe'
+  const installed = 'C:\\Program Files\\PowerShell\\7\\pwsh.exe'
+  const storeAlias = 'C:\\Users\\dev\\AppData\\Local\\Microsoft\\WindowsApps\\pwsh.exe'
+  const machine = (files: string[], onPath: string | null = null) => ({
+    env,
+    find: () => onPath,
+    isFile: (file: string) => files.includes(file),
+  })
+
+  it('takes Windows PowerShell from its own folder, ahead of whatever PATH holds', () => {
+    const environment = machine([windowsPowerShell], 'C:\\tools\\powershell.exe')
+
+    expect(findPowerShellExecutable('powershell', environment)).toBe(windowsPowerShell)
+  })
+
+  it('looks on PATH for Windows PowerShell when that folder has none', () => {
+    expect(findPowerShellExecutable('powershell', machine([], 'D:\\powershell.exe'))).toBe('D:\\powershell.exe')
+  })
+
+  it('takes PowerShell 7 from PATH first', () => {
+    expect(findPowerShellExecutable('pwsh', machine([installed], 'D:\\pwsh.exe'))).toBe('D:\\pwsh.exe')
+  })
+
+  it.each([
+    ['the installer folder, for a terminal older than the install', [installed, storeAlias], installed],
+    ['the Store alias', [storeAlias], storeAlias],
+    ['nowhere', [], null],
+  ])('finds PowerShell 7 off PATH: %s', (_name, files, expected) => {
+    expect(findPowerShellExecutable('pwsh', machine(files))).toBe(expected)
+  })
+
+  it('has only PATH where Windows sets none of the folders', () => {
+    expect(findPowerShellExecutable('pwsh', { env: {}, find: () => null, isFile: () => true })).toBeNull()
   })
 })

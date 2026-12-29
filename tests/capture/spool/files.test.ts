@@ -1,6 +1,12 @@
 import { describe, it, expect } from 'vitest'
 import path from 'path'
-import { claimedFileNames, claimSpoolFiles, hasSpoolFiles, readUnreadLines } from '../../../src/capture/spool/files'
+import {
+  claimedFileNames,
+  claimSpoolFiles,
+  discardSpoolFiles,
+  hasSpoolFiles,
+  readUnreadLines,
+} from '../../../src/capture/spool/files'
 import { SPOOL_FILE_CAP_BYTES } from '../../../src/capture/spool/record'
 import { MemorySpool, NOW, SPOOL } from './helpers'
 
@@ -237,5 +243,36 @@ describe('readUnreadLines and the end of a file', () => {
 
     expect(lines.map((spooled) => spooled.text)).toEqual(['one'])
     expect(reachedEnd).toBe(false)
+  })
+})
+
+describe('discardSpoolFiles', () => {
+  it('deletes the files waiting to be imported, claimed or not, and nothing else', () => {
+    const spool = new MemorySpool()
+    for (const name of ['20261224-a.jsonl', '20261224-a.1.ingesting', '20261224-a.dropped', 'other.jsonl']) {
+      spool.add(name, 'x')
+    }
+
+    discardSpoolFiles(spool, SPOOL, null)
+
+    expect([...spool.list(SPOOL)].sort()).toEqual(['20261224-a.dropped', 'other.jsonl'])
+  })
+
+  it('keeps a file last written before the uninstall', () => {
+    const spool = new MemorySpool()
+    spool.add('20261224-before.jsonl', 'x', 5_000)
+    spool.add('20261224-after.jsonl', 'x', 20_000)
+
+    discardSpoolFiles(spool, SPOOL, 10_000)
+
+    expect(spool.names()).toEqual(['20261224-before.jsonl'])
+  })
+
+  it('throws when a file cannot be deleted', () => {
+    const spool = new MemorySpool()
+    spool.add('20261224-a.jsonl', 'x')
+    spool.removeFailures = true
+
+    expect(() => discardSpoolFiles(spool, SPOOL, null)).toThrow('EBUSY')
   })
 })

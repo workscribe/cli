@@ -2,7 +2,7 @@
 // never from a guess, because Documents is often redirected to OneDrive. One start of each edition answers both.
 import { spawnSync } from 'child_process'
 import path from 'path'
-import { findExecutable } from '../utils/find-executable'
+import { defaultExecutableEnvironment, findExecutable } from '../utils/find-executable'
 import type { PowerShellTarget } from './shell-targets'
 
 const ASK_TIMEOUT_MS = 10_000
@@ -57,6 +57,43 @@ const EDITIONS = [
   { name: 'powershell', command: 'powershell' },
 ]
 
+export interface PowerShellSearch {
+  env: NodeJS.ProcessEnv
+  /** The PATH search */
+  find: (command: string) => string | null
+  isFile: (filePath: string) => boolean
+}
+
+const defaultSearch = (): PowerShellSearch => ({
+  env: process.env,
+  find: (command) => findExecutable(command),
+  // Only here is a Store alias a file: PowerShell 7's own alias is looked for by its exact path below
+  isFile: defaultExecutableEnvironment(process.platform, undefined, { countsStoreAliases: true }).isFile,
+})
+
+/** A path under a folder Windows names in a variable, or none when it isn't set (as off Windows). */
+const joinUnderFolder = (folder: string | undefined, ...segments: string[]): string | null =>
+  folder ? path.win32.join(folder, ...segments) : null
+
+/**
+ * Where an edition is. No variable holds the path, so PATH and the folders Windows installs into are looked at.
+ * Windows PowerShell has one home, which comes first; PowerShell 7 is taken from PATH, then from its installer's folder
+ * (a terminal older than the install has the old PATH), then from the Store's alias.
+ */
+export function findPowerShellExecutable(command: string, search: PowerShellSearch = defaultSearch()): string | null {
+  const present = (filePath: string | null): string | null => (filePath && search.isFile(filePath) ? filePath : null)
+  const { env } = search
+  if (command === 'powershell') {
+    const own = joinUnderFolder(env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
+    return present(own) ?? search.find(command)
+  }
+  return (
+    search.find(command) ??
+    present(joinUnderFolder(env.ProgramFiles, 'PowerShell', '7', 'pwsh.exe')) ??
+    present(joinUnderFolder(env.LOCALAPPDATA, 'Microsoft', 'WindowsApps', 'pwsh.exe'))
+  )
+}
+
 export interface FoundPowerShell {
   targets: PowerShellTarget[]
   /** Editions that are installed but gave no answer */
@@ -72,7 +109,7 @@ export interface FindPowerShellOptions {
 
 /** Each PowerShell edition that is installed, with its all-hosts profile and execution policy. */
 export function findPowerShellTargets(options: FindPowerShellOptions = {}): FoundPowerShell {
-  const find = options.find ?? ((command: string) => findExecutable(command))
+  const find = options.find ?? ((command: string) => findPowerShellExecutable(command))
   const ask = options.ask ?? ((executable: string) => askPowerShell(executable))
   const targets: PowerShellTarget[] = []
   const unanswered: string[] = []
