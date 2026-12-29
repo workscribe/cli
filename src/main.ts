@@ -14,6 +14,7 @@ import { runRetentionBeforeCommand } from './cli/retention-run'
 import { showOutdatedSkillNotice } from './skills/outdated-notice'
 import { checkForUpdate } from './utils/update-check'
 import { log } from './utils/logger'
+import { isUninstalled } from './utils/uninstalled'
 
 const invokedCommand = process.argv[2]
 if (shouldRunStartupChecks(invokedCommand)) {
@@ -31,7 +32,8 @@ if (shouldIngestBeforeCommand(process.argv.slice(2))) {
 
 // Before a data command people typed: record the version and give pending data jobs a short budget (never in the
 // background capture, the editor's `context` calls or the agent skill's `sessions` calls — see shouldRunDataJobs)
-if (shouldRunDataJobs(process.argv.slice(2))) {
+// Not after an uninstall: the jobs open the database, which would bring back the folders `uninstall` deleted
+if (shouldRunDataJobs(process.argv.slice(2)) && !isUninstalled()) {
   runDataJobsBeforeCommand(invokedCommand, __WORKSCRIBE_VERSION__)
   // `upgrade` runs its own jobs, and then the removal (src/cli/upgrade.ts), so the removal never gets ahead of them
   if (invokedCommand !== 'upgrade') runRetentionBeforeCommand()

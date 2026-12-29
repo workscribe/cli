@@ -60,6 +60,7 @@ describe('after uninstall, automatic commands create nothing', () => {
     ['_ingest', () => ['_ingest'], ''],
     ['context', () => ['context', '--json'], ''],
     ['alerts --check', () => ['alerts', '--check'], ''],
+    ['status', () => ['status'], ''],
   ]
 
   it.each(cases)(

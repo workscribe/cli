@@ -171,9 +171,11 @@ describe('a Windows app execution alias', () => {
     accessSync: () => undefined,
   })
   const isFile = (platform: NodeJS.Platform, statCode: string, isLink: boolean, countsStoreAliases = true): boolean =>
-    defaultExecutableEnvironment(platform, fileSystem(statCode, isLink) as never, { countsStoreAliases }).isFile(
-      'pwsh.exe'
-    )
+    defaultExecutableEnvironment(
+      platform,
+      fileSystem(statCode, isLink) as never,
+      countsStoreAliases ? { countsStoreAliases } : undefined
+    ).isFile('pwsh.exe')
 
   it('counts as a file on Windows when asked to', () => {
     expect(isFile('win32', 'EACCES', true)).toBe(true)

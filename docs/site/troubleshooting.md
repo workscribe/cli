@@ -271,7 +271,7 @@ Installs from before Workscribe used the XDG folders keep everything in `~/.work
 After `workscribe uninstall`, capture stays off until `workscribe init` has finished its setup, so a terminal, agent or editor that was already open can't start writing again against a half-made setup. When `init` can't finish safely it stops with one of these messages and leaves capture off. Fix the cause and run `workscribe init` again; nothing is lost by running it twice.
 
 - **"Couldn't write …capture-filters.json".** The file that tells open shells which folders to skip can't be written. Make its folder writable (check that nothing holds it open and that the disk isn't full).
-- **"Couldn't delete what was written to … since the uninstall".** A hook that was already open went on writing after the uninstall, and a file in the spool folder is held open (an antivirus or an open terminal). `init` deletes those files unread, so what ran while capture was off is never stored. Close open terminals, then run `init` again.
+- **"Couldn't delete what was written to … since the uninstall".** A hook that was already open went on writing after the uninstall, and a file in the spool folder is held open (an antivirus or an open terminal). `init` deletes those files unread, so what ran while capture was off is never stored. Close open terminals, then run `init` again. The same message appears when the spool folder can't be listed (a permission error, or a folder that is locked): give your user access to it again, then run `init` again.
 - **"Workscribe was uninstalled while init was running".** An `uninstall` ran in another window while `init` waited for an answer. Run `init` again.
 
 ---
