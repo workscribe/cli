@@ -782,6 +782,25 @@ describe('workscribe init after an uninstall', () => {
     expect(discarded).toBeLessThan(vi.mocked(clearUninstalled).mock.invocationCallOrder[0]!)
   })
 
+  it('sweeps the spool once more after the marker is gone, for a file written in between', async () => {
+    await runInit()
+
+    expect(discardSpoolFiles).toHaveBeenCalledTimes(2)
+    const [, secondSweep] = vi.mocked(discardSpoolFiles).mock.invocationCallOrder
+    expect(secondSweep).toBeGreaterThan(vi.mocked(clearUninstalled).mock.invocationCallOrder[0]!)
+  })
+
+  it('still finishes when only that last sweep fails', async () => {
+    vi.mocked(discardSpoolFiles)
+      .mockImplementationOnce(() => undefined)
+      .mockImplementationOnce(() => {
+        throw new Error('EPERM')
+      })
+
+    await expect(runInit()).resolves.not.toThrow()
+    expect(clearUninstalled).toHaveBeenCalled()
+  })
+
   it.each([
     ['the spool cannot be cleared', failToDiscard],
     ['the excluded folders cannot be published', failToPublish],

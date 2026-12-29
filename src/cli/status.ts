@@ -186,6 +186,15 @@ export function registerStatus(program: Command): void {
     .description('Show capture status and event counts')
     .option('--shell <name>', 'check this shell: zsh, bash, fish, pwsh or powershell (default: the one you are in)')
     .action((options: { shell?: string }) => {
+      // Reading the counts opens the database, which would make the folders `uninstall` deleted again
+      if (isUninstalled()) {
+        log.plain('')
+        log.plain(chalk.bold('  Workscribe Status'))
+        log.plain('')
+        log.plain(`  Capture      ${chalk.yellow('off')}  ${chalk.dim('(uninstalled; run: workscribe init)')}`)
+        log.plain('')
+        return
+      }
       const config = readConfig()
       printLegacyAiNotice(config)
       const total = getEventCount()
@@ -197,9 +206,7 @@ export function registerStatus(program: Command): void {
       log.plain(chalk.bold('  Workscribe Status'))
       log.plain('')
 
-      if (isUninstalled()) {
-        log.plain(`  Capture      ${chalk.yellow('off')}  ${chalk.dim('(uninstalled; run: workscribe init)')}`)
-      } else if (isPaused) {
+      if (isPaused) {
         log.plain(`  Capture      ${chalk.yellow('paused')}  ${chalk.dim('(run: workscribe resume)')}`)
       } else {
         log.plain(`  Capture      ${chalk.green('active')}`)

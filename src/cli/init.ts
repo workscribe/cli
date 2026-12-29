@@ -144,6 +144,15 @@ function resumeCapture(markAtStart: UninstallMark | null, areFiltersPublished: b
     )
   }
   clearUninstalled()
+  // A hook too old to see the marker may have written between the listing above and the marker going: one more sweep.
+  // Capture is on by now, so a failure here is only told
+  try {
+    discardSpoolFiles(nodeSpoolFileSystem, SPOOL_DIR, mark.uninstalledAtMs)
+  } catch (error) {
+    log.warn(
+      `Couldn't delete a file written to ${SPOOL_DIR} as init ran (${errorMessage(error)}). Close open terminals.`
+    )
+  }
 }
 
 /** 0.2.1, before the rename to Workscribe, wrote a `chronicle` hook that nothing removes and that errors at every prompt. */

@@ -266,6 +266,16 @@ Installs from before Workscribe used the XDG folders keep everything in `~/.work
 
 ---
 
+## `workscribe init` stops and says capture stays off (after an uninstall)
+
+After `workscribe uninstall`, capture stays off until `workscribe init` has finished its setup, so a terminal, agent or editor that was already open can't start writing again against a half-made setup. When `init` can't finish safely it stops with one of these messages and leaves capture off. Fix the cause and run `workscribe init` again; nothing is lost by running it twice.
+
+- **"Couldn't write …capture-filters.json".** The file that tells open shells which folders to skip can't be written. Make its folder writable (check that nothing holds it open and that the disk isn't full).
+- **"Couldn't delete what was written to … since the uninstall".** A hook that was already open went on writing after the uninstall, and a file in the spool folder is held open (an antivirus or an open terminal). `init` deletes those files unread, so what ran while capture was off is never stored. Close open terminals, then run `init` again.
+- **"Workscribe was uninstalled while init was running".** An `uninstall` ran in another window while `init` waited for an answer. Run `init` again.
+
+---
+
 ## "… is inside OneDrive" when running `workscribe init` (Windows)
 
 Workscribe keeps its database and settings out of OneDrive, because OneDrive would sync and copy them, and a database file being synced can be damaged. `init` stops when your local app data (`%LOCALAPPDATA%`) or roaming app data (`%APPDATA%`) is inside the folder your `ONEDRIVE` environment variable names, which happens when OneDrive backs up your Documents or Desktop and your profile was moved with them.

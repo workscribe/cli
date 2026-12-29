@@ -85,6 +85,7 @@ import { getEventCount, getLastEvent, getEventsForDate, getRecentOtherRate } fro
 import { readConfig } from '../../src/config'
 import { log } from '../../src/utils/logger'
 import { registerStatus } from '../../src/cli/status'
+import { isUninstalled } from '../../src/utils/uninstalled'
 import { AI_HOOK_INTEGRATIONS } from '../../src/capture/hooks'
 import { detectShell, shellHookHealth } from '../../src/capture/shell-hook'
 import { getDataStatus } from '../../src/cli/data-jobs'
@@ -150,6 +151,15 @@ describe('workscribe status', () => {
       mockFs.existsSync.mockReturnValue(false)
       await makeProgram().parseAsync(['status'], { from: 'user' })
       expect(mockLog.plain).toHaveBeenCalledWith(expect.stringContaining('active'))
+    })
+
+    it('says capture is off and opens no database after an uninstall', async () => {
+      vi.mocked(isUninstalled).mockReturnValueOnce(true)
+
+      await makeProgram().parseAsync(['status'], { from: 'user' })
+
+      expect(mockLog.plain).toHaveBeenCalledWith(expect.stringMatching(/Capture\s+.*off/))
+      expect(mockGetEventCount).not.toHaveBeenCalled()
     })
 
     it('shows "paused" when pause flag exists', async () => {
