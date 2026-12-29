@@ -67,11 +67,12 @@ export interface PowerShellSearch {
 const defaultSearch = (): PowerShellSearch => ({
   env: process.env,
   find: (command) => findExecutable(command),
-  isFile: defaultExecutableEnvironment().isFile,
+  // Only here is a Store alias a file: PowerShell 7's own alias is looked for by its exact path below
+  isFile: defaultExecutableEnvironment(process.platform, undefined, { countsStoreAliases: true }).isFile,
 })
 
 /** A path under a folder Windows names in a variable, or none when it isn't set (as off Windows). */
-const under = (folder: string | undefined, ...segments: string[]): string | null =>
+const joinUnderFolder = (folder: string | undefined, ...segments: string[]): string | null =>
   folder ? path.win32.join(folder, ...segments) : null
 
 /**
@@ -83,13 +84,13 @@ export function findPowerShellExecutable(command: string, search: PowerShellSear
   const present = (filePath: string | null): string | null => (filePath && search.isFile(filePath) ? filePath : null)
   const { env } = search
   if (command === 'powershell') {
-    const own = under(env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
+    const own = joinUnderFolder(env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
     return present(own) ?? search.find(command)
   }
   return (
     search.find(command) ??
-    present(under(env.ProgramFiles, 'PowerShell', '7', 'pwsh.exe')) ??
-    present(under(env.LOCALAPPDATA, 'Microsoft', 'WindowsApps', 'pwsh.exe'))
+    present(joinUnderFolder(env.ProgramFiles, 'PowerShell', '7', 'pwsh.exe')) ??
+    present(joinUnderFolder(env.LOCALAPPDATA, 'Microsoft', 'WindowsApps', 'pwsh.exe'))
   )
 }
 

@@ -30,16 +30,25 @@ function isAppExecutionAlias(filePath: string, error: unknown, files: typeof fs)
   }
 }
 
+export interface ExecutableEnvironmentOptions {
+  /**
+   * Count a Windows app execution alias as a file. Off by default: the Store also puts aliases for apps that aren't
+   * installed on PATH (the `python` stubs that open the Store), which would read as a command that is there.
+   */
+  countsStoreAliases?: boolean
+}
+
 export function defaultExecutableEnvironment(
   platform: NodeJS.Platform = process.platform,
-  files: typeof fs = fs
+  files: typeof fs = fs,
+  { countsStoreAliases = false }: ExecutableEnvironmentOptions = {}
 ): ExecutableEnvironment {
   const isFile = (filePath: string): boolean => {
     try {
       return files.statSync(filePath).isFile()
     } catch (error) {
       // Missing, or not ours to look at
-      return platform === 'win32' && isAppExecutionAlias(filePath, error, files)
+      return countsStoreAliases && platform === 'win32' && isAppExecutionAlias(filePath, error, files)
     }
   }
   return {

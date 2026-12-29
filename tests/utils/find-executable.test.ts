@@ -170,11 +170,17 @@ describe('a Windows app execution alias', () => {
     lstatSync: () => ({ isSymbolicLink: () => isLink }),
     accessSync: () => undefined,
   })
-  const isFile = (platform: NodeJS.Platform, statCode: string, isLink: boolean): boolean =>
-    defaultExecutableEnvironment(platform, fileSystem(statCode, isLink) as never).isFile('pwsh.exe')
+  const isFile = (platform: NodeJS.Platform, statCode: string, isLink: boolean, countsStoreAliases = true): boolean =>
+    defaultExecutableEnvironment(platform, fileSystem(statCode, isLink) as never, { countsStoreAliases }).isFile(
+      'pwsh.exe'
+    )
 
-  it('counts as a file on Windows', () => {
+  it('counts as a file on Windows when asked to', () => {
     expect(isFile('win32', 'EACCES', true)).toBe(true)
+  })
+
+  it('does not count by default, so a Store stub for an app that is not installed is not a command', () => {
+    expect(isFile('win32', 'EACCES', true, false)).toBe(false)
   })
 
   it.each([
