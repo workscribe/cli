@@ -17,7 +17,7 @@ export interface PowerShellTarget extends ShellTarget {
 export const POWERSHELL_HOOK_VERSION = 4
 
 /**
- * The version of the Git Bash hook (`shell/hook.gitbash`). It starts above `hook.bash`'s (3), which Git Bash users on
+ * The version of the Git Bash hook (`shell/hook.gitbash`). It starts above the version (3) of `hook.bash` that Git Bash users on
  * Windows had before this template existed, so an old block is always older than the one `init` installs.
  */
 export const GIT_BASH_HOOK_VERSION = 5

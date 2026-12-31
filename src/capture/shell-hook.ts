@@ -39,7 +39,7 @@ const HOOK_VERSION_LINE = /^# workscribe:hook-version (\d+)$/m
  */
 export const SHELL_HOOK_VERSIONS: Readonly<Record<string, number>> = Object.freeze({
   zsh: 3,
-  bash: 3,
+  bash: 4,
   fish: 2,
   pwsh: POWERSHELL_HOOK_VERSION,
   powershell: POWERSHELL_HOOK_VERSION,

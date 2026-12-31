@@ -182,9 +182,11 @@ describe.skipIf(IS_WINDOWS || !hasShell('bash'))('the bash hook', () => {
   })
   const hook = path.join(TEMPLATES, 'hook.bash')
   const run = (script: string, binDirs?: string[]) => runIn({ sandbox, shell: PLAIN_BASH, script, binDirs })
-  // A shell's first prompt, then a command at the next one, which the DEBUG trap records
+  // What PROMPT_COMMAND does at a prompt, by hand: these shells keep no history, so the hook records the first command
+  // the DEBUG trap saw. `bash-hook-interactive.test.ts` types lines at a real prompt
+  const PROMPT_ENDS = 'eval "$_workscribe_install_trap"; _workscribe_arm'
   const promptSession = (hookFile: string, command: string) =>
-    `unset EPOCHREALTIME; source '${hookFile}'; _workscribe_precmd; ${command}; _workscribe_precmd`
+    `unset EPOCHREALTIME; source '${hookFile}'; ${PROMPT_ENDS}; ${command}; _workscribe_precmd`
 
   it('captures a command with BSD date and no $EPOCHREALTIME (macOS bash 3.2), in a git repo', () => {
     const calls = run(promptSession(hook, 'true vercel-check'), [sandbox.binDir, bsdDateDir])
@@ -226,14 +228,14 @@ describe.skipIf(IS_WINDOWS || !hasShell('bash'))('the bash hook', () => {
   })
 
   it.skipIf(!bashHasEpochRealtime())('captures with $EPOCHREALTIME when bash has it (bash 5)', () => {
-    const calls = run(`source '${hook}'; _workscribe_precmd; true npm-check; _workscribe_precmd`)
+    const calls = run(`source '${hook}'; ${PROMPT_ENDS}; true npm-check; _workscribe_precmd`)
 
     expect(valueOf(calls, '--cmd')).toBe('true npm-check')
     expect(valueOf(calls, '--duration')).toMatch(/^\d+$/)
   })
 
   it('captures the command without a duration when it was never timed', () => {
-    const script = `source '${hook}'; trap - DEBUG; _workscribe_cmd_start=''; _workscribe_last_cmd='npm login'; _workscribe_precmd`
+    const script = `source '${hook}'; _workscribe_arm; _workscribe_seq=$'npm login\\037'; _workscribe_precmd`
     const calls = run(script)
 
     expect(valueOf(calls, '--cmd')).toBe('npm login')
