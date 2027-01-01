@@ -144,6 +144,19 @@ function deleteDataFolders(directories: string[], alertsDirectory: string): void
   }
 }
 
+/**
+ * How to drop the removed hook from a shell that is already open. bash keeps its `DEBUG` trap and `PROMPT_COMMAND`
+ * whatever is sourced or unset, and unsetting the functions they name errors at every prompt, so it takes a new one.
+ */
+function logHowToUnload(name: string, rcFile: string): void {
+  if (name === 'bash') {
+    log.plain(`  ${chalk.dim('Open a new terminal to take effect')}`)
+    return
+  }
+  log.plain(`  ${chalk.dim(`Run: source ${rcFile}`)}  (or restart your terminal to take effect)`)
+  log.plain(`  ${chalk.dim('unfunction _workscribe_preexec _workscribe_precmd')}`)
+}
+
 export function registerUninstall(program: Command): void {
   program
     .command('uninstall')
@@ -174,10 +187,7 @@ export function registerUninstall(program: Command): void {
           } else {
             removeHook(rcFile)
             log.success(`Shell hook removed from ${rcFile}`)
-            log.plain(`  ${chalk.dim(`Run: source ${rcFile}`)}  (or restart your terminal to take effect)`)
-            log.plain(
-              `  ${chalk.dim(`${name === 'zsh' ? 'unfunction' : 'unset -f'} _workscribe_preexec _workscribe_precmd`)}`
-            )
+            logHowToUnload(name, rcFile)
           }
         }
       }

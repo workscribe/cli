@@ -235,7 +235,7 @@ describe.skipIf(IS_WINDOWS || !hasShell('bash'))('the bash hook', () => {
   })
 
   it('captures the command without a duration when it was never timed', () => {
-    const script = `source '${hook}'; _workscribe_arm; _workscribe_seq=$'npm login\\037'; _workscribe_precmd`
+    const script = `source '${hook}'; _workscribe_arm; _workscribe_trap_alive=1; _workscribe_seq=$'npm login\\037'; _workscribe_precmd`
     const calls = run(script)
 
     expect(valueOf(calls, '--cmd')).toBe('npm login')

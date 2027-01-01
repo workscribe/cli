@@ -82,6 +82,28 @@ function rows(db: DatabaseSync): StoredRow[] {
   return db.prepare('SELECT * FROM events ORDER BY id').all() as unknown as StoredRow[]
 }
 
+// The bash hook sends the line as typed, which is also what an agent reports running (WOR-260)
+describe('a whole compound line from the shell and from an agent', () => {
+  it('is stored once', () => {
+    const db = database()
+    const command = 'cd web && npm test | tail -5'
+
+    insertEventRecord(db, { ...event({ command, exit_code: 0 }), merge: SHELL_MERGE })
+    insertEventRecord(
+      db,
+      event({
+        command,
+        source: 'copilot-vscode',
+        agentSession: COPILOT,
+        captured_at: secondsAfter(6),
+        merge: COPILOT_COMMAND,
+      })
+    )
+
+    expect(rows(db)).toHaveLength(1)
+  })
+})
+
 describe('a shell row and the agent command it ran', () => {
   const shellRow = () => event({ command: ' npm test', cwd: SUB_FOLDER, exit_code: 1, duration_ms: 900 })
   const agentCommand = (overrides: Partial<NewEvent> = {}) =>

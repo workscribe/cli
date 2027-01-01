@@ -37,13 +37,13 @@ beforeAll(() => {
 
 function stubFolder(callsFile: string): string {
   const binDir = fs.mkdtempSync(path.join(root, 'bin-'))
-  const stub = `#!/bin/sh\n[ "$1" = _capture ] && printf '%s\\036' "$3" >> '${callsFile}'\n`
+  const stub = `#!/bin/sh\n[ "$1" = _capture ] && { printf '%s\\036' "$3" >> '${callsFile}'; printf '%s\\036' "$7" >> '${callsFile}.status'; }\n`
   fs.writeFileSync(path.join(binDir, 'workscribe'), stub, { mode: 0o755 })
   return binDir
 }
 
-/** Runs one interactive shell and returns the commands captured, sorted: the captures run in the background. */
-function captured({ typed, before = [], after = [], isInline = false, history = [], hook = HOOK }: Session): string[] {
+/** Runs one interactive shell: the commands captured, sorted since captures run in the background, and more. */
+function session({ typed, before = [], after = [], isInline = false, history = [], hook = HOOK }: Session) {
   const home = fs.mkdtempSync(path.join(root, 'home-'))
   const callsFile = path.join(home, 'calls')
   const historyFile = path.join(home, 'history')
@@ -52,7 +52,7 @@ function captured({ typed, before = [], after = [], isInline = false, history = 
   const hookLines = isInline ? fs.readFileSync(hook, 'utf-8') : `source '${hook}'`
   fs.writeFileSync(rcFile, [...before, hookLines, ...after, ''].join('\n'))
 
-  spawnSync('bash', ['--rcfile', rcFile, '-i'], {
+  const shell = spawnSync('bash', ['--rcfile', rcFile, '-i'], {
     cwd: home,
     // `wait` keeps the shell open until the background captures have written
     input: [...typed, 'wait', 'exit', ''].join('\n'),
@@ -61,9 +61,15 @@ function captured({ typed, before = [], after = [], isInline = false, history = 
     timeout: SHELL_TIMEOUT_MS,
   })
 
-  const calls = fs.existsSync(callsFile) ? fs.readFileSync(callsFile, 'utf-8').split(RECORD_END) : []
-  return calls.filter((command) => command !== '' && command !== 'wait').sort()
+  const read = (file: string) =>
+    (fs.existsSync(file) ? fs.readFileSync(file, 'utf-8').split(RECORD_END) : []).filter((entry) => entry !== '')
+  const commands = read(callsFile)
+    .filter((command) => command !== 'wait')
+    .sort()
+  return { commands, statuses: read(`${callsFile}.status`), errors: shell.stderr }
 }
+
+const captured = (options: Session): string[] => session(options).commands
 
 const sorted = (...commands: string[]) => [...commands].sort()
 
@@ -203,5 +209,103 @@ describe.skipIf(IS_WINDOWS || !HAS_BASH)('the bash hook at a prompt', () => {
 
     expect(captured({ before, after, typed: ['echo a; echo b', '', ''] })).toEqual(['echo a; echo b'])
     expect(fs.readFileSync(path.join(root, 'array'), 'utf-8')).toContain('first')
+  })
+
+  // A tool that loads later and takes the DEBUG trap at the first prompt, as `bash-preexec` and atuin do
+  const TAKES_THE_TRAP = [
+    'PROMPT_COMMAND="$PROMPT_COMMAND"$\'\\n\'\'[[ -n "${tool_loaded:-}" ]] || { trap ":" DEBUG; tool_loaded=1; }\'',
+  ]
+
+  it('records every line when a tool loaded after it takes the DEBUG trap', () => {
+    const typed = ['echo a; echo b', 'echo c | wc -c', '# a note', '']
+
+    expect(captured({ after: TAKES_THE_TRAP, typed })).toEqual(sorted('echo a; echo b', 'echo c | wc -c'))
+  })
+
+  it('records a typed command that reads like a PROMPT_COMMAND entry', () => {
+    const before = ["PROMPT_COMMAND='echo match'"]
+
+    expect(captured({ before, typed: ['echo match', ''] })).toEqual(['echo match'])
+  })
+
+  it('records the line typed, not what it put in history', () => {
+    expect(captured({ typed: ['history -s npm test'] })).toEqual(['history -s npm test'])
+  })
+
+  it.skipIf(!HAS_PROMPT_ARRAY)('keeps working when a PROMPT_COMMAND array has gaps under `set -u`', () => {
+    const before = ['PROMPT_COMMAND=(true)']
+
+    const commands = captured({ before, typed: ['set -u', 'PROMPT_COMMAND[10]=true', 'echo alive', 'echo later'] })
+
+    expect(commands).toEqual(expect.arrayContaining(['echo alive', 'echo later']))
+  })
+
+  it('keeps an earlier trap that prints, under `set -T`', () => {
+    const before = ["trap 'echo trace' DEBUG", 'set -T']
+
+    const { commands, errors } = session({ before, typed: ['echo a; echo b', 'echo c'] })
+
+    expect(commands).toEqual(sorted('echo a; echo b', 'echo c'))
+    expect(errors).not.toContain('command not found')
+  })
+
+  it('shows an earlier trap the exit status it would have seen', () => {
+    const before = [`trap 'echo "$? $BASH_COMMAND" >> "$HOME/../statuses"' DEBUG`]
+    fs.rmSync(path.join(root, 'statuses'), { force: true })
+
+    captured({ before, typed: ['false; echo next'] })
+
+    expect(fs.readFileSync(path.join(root, 'statuses'), 'utf-8')).toContain('1 echo next')
+  })
+
+  it('adds no ERR trap call and closes no `set -e` shell when it passes the status on', () => {
+    const before = [`trap ':' DEBUG`, `trap 'echo failed >> "$HOME/../errors"' ERR`]
+    fs.rmSync(path.join(root, 'errors'), { force: true })
+
+    captured({ before, typed: ['false', 'echo a'] })
+
+    expect(fs.readFileSync(path.join(root, 'errors'), 'utf-8')).toBe('failed\n')
+    expect(captured({ before: [`trap ':' DEBUG`], typed: ['set -e', 'false && true', 'echo alive'] })).toContain(
+      'echo alive'
+    )
+  })
+
+  it('records the exit status of a failed line', () => {
+    expect(session({ typed: ['(exit 3)'] }).statuses).toContain('3')
+  })
+
+  it.each([
+    ['a long line', `echo ${'x'.repeat(20_000)}`, 16_000],
+    ['a long heredoc, of which only the first line', `cat <<EOF\n${`${'y'.repeat(100)}\n`.repeat(200)}EOF`, 9],
+  ])('cuts %s', (_name, typed, length) => {
+    const [command] = captured({ typed: typed.split('\n') })
+
+    expect(command.trimEnd().length).toBeLessThanOrEqual(length + 1)
+  })
+
+  // As `bash-preexec` works: its `__bp_interactive_mode` must run last at a prompt, so the next command the trap sees
+  // is the typed one
+  const LIKE_BASH_PREEXEC = [
+    '__bp_interactive_mode() { [[ "${1-}" == force || ${#FUNCNAME[*]} -le 1 ]] || return 0; tool_mode=on; }',
+    'tool_preexec() { [[ "$tool_mode" == on && "$BASH_COMMAND" != __bp_interactive_mode ]] || return 0; tool_mode=; echo "$BASH_COMMAND" >> "$HOME/../tool"; }',
+    'trap tool_preexec DEBUG',
+    'PROMPT_COMMAND="${PROMPT_COMMAND:+$PROMPT_COMMAND;}__bp_interactive_mode"',
+  ]
+
+  it.each(['before', 'after'])('leaves bash-preexec seeing each command when it is set up %s the hook', (order) => {
+    fs.rmSync(path.join(root, 'tool'), { force: true })
+
+    const { commands } = session({ [order]: LIKE_BASH_PREEXEC, typed: ['true first', 'true second'] })
+
+    expect(commands).toEqual(['true first', 'true second'])
+    expect(fs.readFileSync(path.join(root, 'tool'), 'utf-8')).toMatch(/^true first$[\s\S]*^true second$/m)
+  })
+
+  it('skips no command under `extdebug` after a failed one', () => {
+    const before = ['shopt -s extdebug', `trap ':' DEBUG`]
+
+    const commands = captured({ before, typed: ['false', 'true after; echo "$_"', 'false; true next'] })
+
+    expect(commands).toEqual(sorted('false', 'true after; echo "$_"', 'false; true next'))
   })
 })

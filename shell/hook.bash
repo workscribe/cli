@@ -19,16 +19,27 @@ _workscribe_now_ms() {
 }
 
 # Each line is read from history, which holds it as typed: $BASH_COMMAND is only one simple command of it. The DEBUG
-# trap only notes when the line started and which commands it ran, between the prompt and the next one.
+# trap only notes when the line started, what history held then and which commands it ran. It is called with the status
+# to return, which an earlier trap that runs after it sees as $?, and with $_ last, which keeps $_ as it was. A failed
+# status is returned inside an `&&` list, so it neither fires an `ERR` trap nor closes a `set -e` shell
 _workscribe_preexec() {
+  _workscribe_note_command
+  return "$1"
+}
+
+_workscribe_note_command() {
   [[ -n "${_workscribe_armed:-}" && -z "${COMP_LINE:-}" ]] || return 0
   # Under `set -T` (or `extdebug`) the trap also fires inside functions, the hook's own included: only the call was typed
-  [[ -z "${FUNCNAME[1]:-}" ]] || return 0
-  # What PROMPT_COMMAND runs after the trap is armed isn't typed
+  [[ -z "${FUNCNAME[2]:-}" ]] || return 0
+  # Fired for the prompt's own first call: no other tool has taken the trap while the line ran
+  [[ "$BASH_COMMAND" != _workscribe_precmd ]] || _workscribe_trap_alive=1
+  # The prompt's own commands, the ones that run while the trap is armed
   [[ "${_workscribe_prompt_list:-}" != *$'\n'"$BASH_COMMAND"$'\n'* ]] || return 0
   if [[ -z "${_workscribe_seq:-}" ]]; then
     _workscribe_now_ms
     _workscribe_cmd_start=$_workscribe_now
+    # Read before the line runs: `history -s` or `history -c` in it would change what is there
+    _workscribe_entry_at_start=$(_workscribe_history_entry)
   fi
   # Enough commands to tell two lines apart, without growing through a long loop
   [[ ${_workscribe_count:-0} -lt 20 ]] || return 0
@@ -36,9 +47,10 @@ _workscribe_preexec() {
   _workscribe_seq="${_workscribe_seq:-}$BASH_COMMAND"$'\037'
 }
 
-# The newest history line, with its number
+# The newest history line, with its number. Only `history` writes to what is captured: under `set -T` an earlier trap
+# runs in the substitution too, and what it prints is dropped
 _workscribe_history_entry() {
-  HISTTIMEFORMAT= builtin history 1 2>/dev/null
+  { HISTTIMEFORMAT= builtin history 1 >&3; } 3>&1 >/dev/null 2>&1
 }
 
 # Sets _workscribe_line to the line that just ran, or to nothing
@@ -47,7 +59,13 @@ _workscribe_pick_line() {
   # No baseline at the first prompt: the history file's last line is not a command that just ran
   [[ -n "${_workscribe_has_baseline:-}" ]] || return 0
   local entry text
-  entry=$(_workscribe_history_entry)
+  # What was noted before another tool took the trap may be prompt code, not the line
+  [[ -n "${_workscribe_trap_alive:-}" ]] || _workscribe_seq=""
+  if [[ -n "${_workscribe_seq:-}" ]]; then
+    entry=$_workscribe_entry_at_start
+  else
+    entry=$(_workscribe_history_entry)
+  fi
   if [[ "$entry" != "$_workscribe_baseline" ]]; then
     # `  501  echo a`: spaces, the number, two characters (`*` or a space, then a space), then the line as typed
     text=${entry#"${entry%%[![:space:]]*}"}
@@ -57,8 +75,9 @@ _workscribe_pick_line() {
       _workscribe_line=${text:-${_workscribe_seq%%$'\037'*}}
       _workscribe_kept_line=$_workscribe_line
       _workscribe_kept_seq=$_workscribe_seq
-    elif [[ "$text" == "("* ]]; then
-      # A subshell fires no trap; other lines that fire none (a comment, a syntax error) ran nothing
+    elif [[ "$text" == "("* ]] || [[ -z "${_workscribe_trap_alive:-}" && "$text" != "#"* ]]; then
+      # A subshell fires no trap, and no line does once another tool has taken it (the first line after that tool
+      # loads). Other lines that fire none (a comment, a syntax error) ran nothing
       _workscribe_line=$text
     fi
   elif [[ -n "${_workscribe_seq:-}" ]]; then
@@ -71,10 +90,19 @@ _workscribe_pick_line() {
   fi
 }
 
+# A line too long to pass as an argument would be lost whole. A heredoc body cut short has no end to be removed by, so
+# only its first line is kept
+_workscribe_cap_line() {
+  [[ ${#_workscribe_line} -gt 16000 ]] || return 0
+  [[ "$_workscribe_line" != *"<<"* ]] || _workscribe_line=${_workscribe_line%%$'\n'*}
+  _workscribe_line=${_workscribe_line:0:16000}
+}
+
 _workscribe_record() {
   local exit_code=$1
   command -v workscribe &>/dev/null || return 0
   _workscribe_pick_line
+  _workscribe_cap_line
   if [[ -n "$_workscribe_line" ]]; then
     # The command is captured even when it can't be timed: no duration rather than no event
     local now duration=""
@@ -106,8 +134,8 @@ _workscribe_precmd() {
   _workscribe_seq=""
   _workscribe_count=0
   _workscribe_cmd_start=""
-  # Passed on to the prompt commands after this one; under `set -e` a failed status here would close the shell
-  [[ $- != *e* ]] || return 0
+  # Passed on to the prompt commands after this one. PROMPT_COMMAND calls this in an `&&` list, so a failed status
+  # neither fires an `ERR` trap nor closes a `set -e` shell
   return "$exit_code"
 }
 
@@ -118,7 +146,9 @@ _workscribe_keep_arm_last() {
     PROMPT_COMMAND="${PROMPT_COMMAND//_workscribe_arm/:}"$'\n'"_workscribe_arm"
     return 0
   fi
-  [[ "${PROMPT_COMMAND[${#PROMPT_COMMAND[@]} - 1]}" != _workscribe_arm ]] || return 0
+  # An array may have gaps: its last element is at its last index, not at its length less one
+  local indices=("${!PROMPT_COMMAND[@]}")
+  [[ "${PROMPT_COMMAND[${indices[${#indices[@]} - 1]}]}" != _workscribe_arm ]] || return 0
   local entry
   local entries=()
   for entry in "${PROMPT_COMMAND[@]}"; do
@@ -130,32 +160,44 @@ _workscribe_keep_arm_last() {
 # Last in PROMPT_COMMAND: the history line now is the one the next is compared with, so nothing another prompt command
 # added (`history -n`) is taken for a typed line
 _workscribe_arm() {
-  local newline=$'\n' list
-  _workscribe_keep_arm_last
+  local newline=$'\n' list before after
   local IFS=$newline
   list="${PROMPT_COMMAND[*]}"
   list="$newline${list//;/$newline}$newline"
   while [[ "$list" == *"$newline"[[:blank:]]* ]]; do list=${list//"$newline"[[:blank:]]/$newline}; done
   while [[ "$list" == *[[:blank:]]"$newline"* ]]; do list=${list//[[:blank:]]"$newline"/$newline}; done
-  _workscribe_prompt_list=$list
+  # Only what is before `_workscribe_precmd` or after `_workscribe_arm` runs while armed: the entries between them may
+  # read like a typed command and are never seen. Read before arm moves, as this prompt still runs in the old order
+  before=${list%%"${newline}_workscribe_precmd"*}
+  after=""
+  [[ "$list" != *"${newline}_workscribe_arm$newline"* ]] || after=${list#*"${newline}_workscribe_arm$newline"}
+  _workscribe_prompt_list="$before${newline}_workscribe_precmd$newline$after"
+  unset IFS
+  _workscribe_keep_arm_last
   _workscribe_baseline=$(_workscribe_history_entry)
   _workscribe_has_baseline=1
   _workscribe_seq=""
   _workscribe_count=0
+  _workscribe_trap_alive=""
   _workscribe_armed=1
+  # `bash-preexec` (and so atuin) runs its `preexec` for the first command after `__bp_interactive_mode`, which this
+  # arm, running after it, would use up: the turn is given back. `force`, as it otherwise ignores a call from a function
+  ! declare -F __bp_interactive_mode >/dev/null || __bp_interactive_mode force
 }
 
-# Run by PROMPT_COMMAND at the top level: a sourced file or a function can't see a DEBUG trap set before it. An existing
-# trap runs after ours, so what it returns still counts (`extdebug`), and "$_" keeps $_ as it was
-_workscribe_install_trap='if [[ -z "${_workscribe_trap_installed:-}" ]]; then
-  eval "_workscribe_prior_trap=($(trap -p DEBUG))"
-  if [[ "${_workscribe_prior_trap[2]:-}" != *_workscribe_preexec* ]]; then
-    trap "_workscribe_preexec \"\$_\"
-${_workscribe_prior_trap[2]:-}" DEBUG
+# Run by PROMPT_COMMAND at the top level, at every prompt: a sourced file or a function can't see a DEBUG trap, and a
+# tool that loads later (`bash-preexec`, atuin) replaces it. The one found runs after ours, so what it returns still
+# counts (`extdebug`). Only `trap` writes to what is captured, as for `history` above
+_workscribe_install_trap='_workscribe_trap_definition=$({ trap -p DEBUG >&3; } 3>&1 >/dev/null 2>&1)
+if [[ "$_workscribe_trap_definition" != *_workscribe_preexec* ]]; then
+  eval "_workscribe_prior_trap=($_workscribe_trap_definition)"
+  if [[ -n "${_workscribe_prior_trap[2]:-}" ]]; then
+    trap "_workscribe_preexec \"\$?\" \"\$_\" && : \"\$_\"
+${_workscribe_prior_trap[2]}" DEBUG
+  else
+    trap "_workscribe_preexec 0 \"\$_\"" DEBUG
   fi
-  _workscribe_trap_installed=1
 fi'
-_workscribe_trap_installed=""
 _workscribe_is_array=""
 # bash 5.1 runs every element of an array PROMPT_COMMAND; an older one only the first, which the string form sets
 if [[ "$(declare -p PROMPT_COMMAND 2>/dev/null)" == "declare -a"* ]] &&
@@ -171,10 +213,10 @@ if [[ "${PROMPT_COMMAND[*]:-}" != *_workscribe_arm* ]]; then
   PROMPT_COMMAND=${PROMPT_COMMAND//_workscribe_precmd;/}
   PROMPT_COMMAND=${PROMPT_COMMAND//_workscribe_precmd/}
   if [[ -n "$_workscribe_is_array" ]]; then
-    PROMPT_COMMAND=(_workscribe_precmd "${PROMPT_COMMAND[@]}" 'eval "$_workscribe_install_trap"' _workscribe_arm)
+    PROMPT_COMMAND=('_workscribe_precmd && :' "${PROMPT_COMMAND[@]}" 'eval "$_workscribe_install_trap"' _workscribe_arm)
   else
     _workscribe_newline=$'\n'
-    PROMPT_COMMAND="_workscribe_precmd$_workscribe_newline${PROMPT_COMMAND:+$PROMPT_COMMAND$_workscribe_newline}eval \"\$_workscribe_install_trap\"${_workscribe_newline}_workscribe_arm"
+    PROMPT_COMMAND="_workscribe_precmd && :$_workscribe_newline${PROMPT_COMMAND:+$PROMPT_COMMAND$_workscribe_newline}eval \"\$_workscribe_install_trap\"${_workscribe_newline}_workscribe_arm"
     unset _workscribe_newline
   fi
 fi

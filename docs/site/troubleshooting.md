@@ -26,9 +26,16 @@ workscribe init
 
 Accept "Shell hook … is outdated. Update?". Your rc file is backed up first. Commands run before the update weren't recorded and can't be recovered. The fish hook isn't affected.
 
-**Only part of a command line is recorded in bash on macOS or Linux (Workscribe 4.0.0 and earlier):** the bash hook those versions installed records only the last command of a line (`npm test | tail` is stored as `tail`), can record your own `PROMPT_COMMAND` functions, and replaces an existing `DEBUG` trap. Run `workscribe init`, accept "Shell hook … is outdated. Update?", then open a new terminal or `source ~/.bashrc`. Commands already recorded stay as they are.
+**Only part of a command line is recorded in bash on macOS or Linux (Workscribe 4.0.0 and earlier):** the bash hook those versions installed records only the last command of a line (`npm test | tail` is stored as `tail`), can record your own `PROMPT_COMMAND` functions, and replaces an existing `DEBUG` trap. Update Workscribe first, since `init` installs the hook that ships with the version you have:
 
-The hook reads each line from bash's history. A line you keep out of history (`HISTCONTROL=ignorespace`, `HISTIGNORE`, `set +o history`) is still recorded, but only its first command. Under `HISTCONTROL=ignoredups` or `ignoreboth`, running a line again records only its first command if a different set of its commands ran this time, such as `npm test && git push` once the test passes.
+```bash
+npm install -g @workscribe/cli@latest
+workscribe init
+```
+
+Accept "Shell hook … is outdated. Update?", then open a new terminal or `source ~/.bashrc`. Commands already recorded stay as they are.
+
+The hook reads each line from bash's history, and keeps the first 16,000 characters of a very long one. A line you keep out of history (`HISTCONTROL=ignorespace`, `HISTIGNORE`, `set +o history`) is still recorded, but only its first command. Under `HISTCONTROL=ignoredups` or `ignoreboth`, running a line again records only its first command if a different set of its commands ran this time, such as `npm test && git push` once the test passes.
 
 **"Your zsh hook runs …, which no longer exists" (or "The Workscribe file the Claude Code hook runs is gone"):** `workscribe init` pins each hook to the Node.js and the Workscribe file it was run with, so it keeps working when your default Node changes. If you then remove that Node.js version (a version manager clean-up), move or reinstall Workscribe, or run `init` through `npx` (which Workscribe doesn't pin, since its files are cleared), the hook points at a file that isn't there and stays silent: nothing is captured. `workscribe status` names the missing path. Run `workscribe init` from the install you want to keep and accept the update; open a new terminal afterwards. With pnpm or Volta, whose install path holds the package's version, `init` doesn't pin and the hook calls `workscribe` from your PATH.
 
