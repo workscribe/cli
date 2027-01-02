@@ -25,14 +25,27 @@ export function upgradeCommand(manager: VersionManager, platform: NodeJS.Platfor
   return UPGRADE_STEPS[manager].join(platform === 'win32' ? '; ' : ' && ')
 }
 
+// The first minor of each line where `node:sqlite` needs no `--experimental-sqlite`; every line from 24 has it
+const SQLITE_UNFLAGGED_MINOR: Readonly<Record<number, number>> = { 22: 13, 23: 4 }
+const FIRST_MAJOR_ALWAYS_SUPPORTED = 24
+
+function hasSqlite(major: number, minor: number): boolean {
+  if (major >= FIRST_MAJOR_ALWAYS_SUPPORTED) return true
+  const firstMinor = SQLITE_UNFLAGGED_MINOR[major]
+  return firstMinor !== undefined && minor >= firstMinor
+}
+
 export function assertNodeVersion(nodeVersion: string, platform: NodeJS.Platform = process.platform): void {
-  const major = Number(nodeVersion.split('.')[0])
-  if (major < 22) {
+  const [major, minor] = nodeVersion.split('.').map(Number)
+  if (!hasSqlite(major, minor)) {
     const manager = detectVersionManager()
     const upgradeHint = manager
       ? `Upgrade with ${manager}:\n  ${upgradeCommand(manager, platform)}`
       : 'Download the latest version from https://nodejs.org'
-    process.stderr.write(`workscribe requires Node.js 22 or later (you have v${nodeVersion}).\n\n${upgradeHint}\n`)
+    const onTwentyThree = major === 23 ? ' (23.4 or later on Node 23)' : ''
+    process.stderr.write(
+      `workscribe requires Node.js 22.13 or later${onTwentyThree} (you have v${nodeVersion}).\n\n${upgradeHint}\n`
+    )
     process.exit(1)
   }
 }

@@ -96,7 +96,8 @@ describe('withReadTransaction', () => {
     const count = withReadTransaction(first, () => first.prepare('SELECT COUNT(*) AS count FROM notes').get())
 
     expect(count).toEqual({ count: 1 })
-    expect(first.isTransaction).toBe(false)
+    // Throws inside a transaction. `isTransaction` would say so too, but needs Node 22.16
+    expect(() => first.exec('BEGIN')).not.toThrow()
   })
 
   it("rethrows the read's own error and ends the transaction", () => {
@@ -107,7 +108,8 @@ describe('withReadTransaction', () => {
         throw new Error('bad read')
       })
     ).toThrow('bad read')
-    expect(first.isTransaction).toBe(false)
+    // Throws inside a transaction. `isTransaction` would say so too, but needs Node 22.16
+    expect(() => first.exec('BEGIN')).not.toThrow()
   })
 
   it('never takes the write lock, so another process can write while it reads', () => {
