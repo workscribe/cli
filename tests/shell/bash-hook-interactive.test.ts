@@ -414,4 +414,29 @@ describe.skipIf(IS_WINDOWS || !HAS_BASH)('the bash hook at a prompt', () => {
 
     expect(captured({ after, typed: ['echo a', 'echo b', 'echo c'] })).toEqual(sorted('echo a', 'echo b', 'echo c'))
   })
+
+  it.skipIf(!HAS_PROMPT_ARRAY)('records every line when a late array element replaces `PS0` at each prompt', () => {
+    const after = ['PROMPT_COMMAND=("${PROMPT_COMMAND[@]}" "PS0=other")']
+
+    const commands = captured({ before: ['set +o history'], after, typed: ['echo a', 'echo b', 'echo c'] })
+
+    expect(commands).toEqual(expect.arrayContaining(['echo b', 'echo c']))
+  })
+
+  it.skipIf(!HAS_PS0)('keeps the line and its duration when the line itself replaces `PS0`', () => {
+    const { commands, durations } = session({ typed: ['PS0=other; history -s npm test'] })
+
+    expect(commands).toEqual(['PS0=other; history -s npm test'])
+    expect(durations).not.toContain('none')
+  })
+
+  it.skipIf(!HAS_PS0)('takes its marker out of `PS0` when `promptvars` is turned off', () => {
+    const before = ["PS0='mine'"]
+    const typed = ['shopt -u promptvars', 'echo "$PS0" > "$HOME/../ps0-off"']
+    fs.rmSync(path.join(root, 'ps0-off'), { force: true })
+
+    captured({ before, typed })
+
+    expect(fs.readFileSync(path.join(root, 'ps0-off'), 'utf-8')).toBe('mine\n')
+  })
 })

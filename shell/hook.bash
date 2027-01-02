@@ -66,7 +66,8 @@ _workscribe_pick_line() {
   local entry text
   # What was noted before another tool took the trap may be prompt code, not the line
   # Another tool replaced PS0 after the arm: whether a line was entered is unknown, as when it takes the trap
-  [[ -z "${_workscribe_needs_mark:-}" || "${PS0-}" == *_workscribe_typed=1* ]] || _workscribe_trap_alive=""
+  [[ -z "${_workscribe_needs_mark:-}" || -n "${_workscribe_typed:-}" || "${PS0-}" == *_workscribe_typed=1* ]] ||
+    _workscribe_trap_alive=""
   [[ -n "${_workscribe_trap_alive:-}" ]] || { _workscribe_seq=""; _workscribe_cmd_start=""; }
   if [[ -n "${_workscribe_seq:-}" ]]; then
     entry=$_workscribe_entry_at_start
@@ -152,19 +153,21 @@ _workscribe_precmd() {
 # this prompt still runs in the old order
 _workscribe_keep_arm_last() {
   _workscribe_moved=""
-  if [[ -z "${_workscribe_is_array:-}" ]]; then
+  # Its shape is read at every prompt, as a tool can make it an array later. One element behaves as a string does
+  local indices=("${!PROMPT_COMMAND[@]}")
+  if (( ${#indices[@]} < 2 || BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1] < 501 )); then
     [[ "${PROMPT_COMMAND:-}" != *_workscribe_arm ]] || return 0
     PROMPT_COMMAND="${PROMPT_COMMAND//_workscribe_arm/:}"$'\n'"_workscribe_arm"
     _workscribe_moved=1
     return 0
   fi
   # An array may have gaps: its last element is at its last index, not at its length less one
-  local indices=("${!PROMPT_COMMAND[@]}")
   [[ "${PROMPT_COMMAND[${indices[${#indices[@]} - 1]}]}" != _workscribe_arm ]] || return 0
   local entry
   local entries=()
   for entry in "${PROMPT_COMMAND[@]}"; do
-    [[ "$entry" == _workscribe_arm ]] || entries+=("$entry")
+    # The arm may be inside a longer element: the string the hook was added as
+    [[ "$entry" == _workscribe_arm ]] || entries+=("${entry//_workscribe_arm/:}")
   done
   PROMPT_COMMAND=("${entries[@]}" _workscribe_arm)
   _workscribe_moved=1
@@ -198,9 +201,13 @@ _workscribe_arm() {
   _workscribe_typed=""
   _workscribe_needs_mark=""
   if (( BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1] >= 404 )) && [[ $- == *i* ]] && shopt -q promptvars; then
-    [[ "${PS0-}" == *_workscribe_typed=1* ]] || PS0='${_workscribe_empty:$((_workscribe_typed=1,0)):0}'"${PS0-}"
+    [[ "${PS0-}" == *"$_workscribe_ps0_mark"* ]] || PS0=$_workscribe_ps0_mark${PS0-}
     _workscribe_needs_mark=1
-  elif [[ -n "$_workscribe_moved" ]]; then
+  elif [[ "${PS0-}" == *"$_workscribe_ps0_mark"* ]]; then
+    # Unexpanded it would be printed before every command
+    PS0=${PS0//"$_workscribe_ps0_mark"/}
+  fi
+  if [[ -z "$_workscribe_needs_mark" && -n "$_workscribe_moved" ]]; then
     # Without PS0, a command still behind the arm at this prompt would be taken for the line: leave the line untracked,
     # so history alone gives it
     _workscribe_armed=""
@@ -224,6 +231,7 @@ ${_workscribe_prior_trap[2]}" DEBUG
   fi
 fi'
 _workscribe_empty=""
+_workscribe_ps0_mark='${_workscribe_empty:$((_workscribe_typed=1,0)):0}'
 _workscribe_is_array=""
 # bash 5.1 runs every element of an array PROMPT_COMMAND; an older one only the first, which the string form sets
 if [[ "$(declare -p PROMPT_COMMAND 2>/dev/null)" == "declare -a"* ]] &&
