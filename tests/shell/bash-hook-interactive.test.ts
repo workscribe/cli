@@ -13,6 +13,8 @@ const HAS_BASH = spawnSync('bash', ['-c', 'exit 0']).status === 0
 const HAS_PROMPT_ARRAY =
   spawnSync('bash', ['-c', '(( BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1] >= 501 ))']).status === 0
 const HAS_READLINE_LINE = spawnSync('bash', ['-c', '[[ ${BASH_VERSINFO[0]} -ge 4 ]]']).status === 0
+// `PS0`, which says a line was entered, is bash 4.4 and later
+const HAS_PS0 = spawnSync('bash', ['-c', '[[ $((BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1])) -ge 404 ]]']).status === 0
 const RECORD_END = '\u001e'
 const SHELL_TIMEOUT_MS = 30_000
 vi.setConfig({ testTimeout: SHELL_TIMEOUT_MS + 5000 })
@@ -28,6 +30,8 @@ interface Session {
   /** What the history file holds when the shell starts */
   history?: string[]
   hook?: string
+  /** Seconds the stub stays running after a capture, so the shell can be asked about it */
+  linger?: number
 }
 
 let root: string
@@ -36,15 +40,16 @@ beforeAll(() => {
   root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'workscribe-bash-')))
 })
 
-function stubFolder(callsFile: string): string {
+function stubFolder(callsFile: string, linger: number): string {
   const binDir = fs.mkdtempSync(path.join(root, 'bin-'))
-  const stub = `#!/bin/sh\n[ "$1" = _capture ] && { printf '%s\\036' "$3" >> '${callsFile}'; printf '%s\\036' "$7" >> '${callsFile}.status'; printf '%s\\036' "\${9:-none}" >> '${callsFile}.duration'; }\n`
+  const stub = `#!/bin/sh\n[ "$1" = _capture ] && { printf '%s\\036' "$3" >> '${callsFile}'; printf '%s\\036' "$7" >> '${callsFile}.status'; printf '%s\\036' "\${9:-none}" >> '${callsFile}.duration'; exec sleep ${linger}; }\n`
   fs.writeFileSync(path.join(binDir, 'workscribe'), stub, { mode: 0o755 })
   return binDir
 }
 
 /** Runs one interactive shell: the commands captured, sorted since captures run in the background, and more. */
-function session({ typed, before = [], after = [], isInline = false, history = [], hook = HOOK }: Session) {
+function session(options: Session) {
+  const { typed, before = [], after = [], isInline = false, history = [], hook = HOOK, linger = 0 } = options
   const home = fs.mkdtempSync(path.join(root, 'home-'))
   const callsFile = path.join(home, 'calls')
   const historyFile = path.join(home, 'history')
@@ -55,18 +60,18 @@ function session({ typed, before = [], after = [], isInline = false, history = [
 
   const shell = spawnSync('bash', ['--rcfile', rcFile, '-i'], {
     cwd: home,
-    // `wait` keeps the shell open until the background captures have written
-    input: [...typed, 'wait', 'exit', ''].join('\n'),
-    env: { PATH: `${stubFolder(callsFile)}:/usr/bin:/bin`, HOME: home, HISTFILE: historyFile },
+    input: [...typed, 'exit', ''].join('\n'),
+    env: { PATH: `${stubFolder(callsFile, linger)}:/usr/bin:/bin`, HOME: home, HISTFILE: historyFile },
+    // The captures run in the background and aren't the shell's jobs, so `wait` can't cover them. They inherit this
+    // fourth pipe, and `spawnSync` returns only once every holder of it has exited
+    stdio: ['pipe', 'pipe', 'pipe', 'pipe'],
     encoding: 'utf-8',
     timeout: SHELL_TIMEOUT_MS,
   })
 
   const read = (file: string) =>
     (fs.existsSync(file) ? fs.readFileSync(file, 'utf-8').split(RECORD_END) : []).filter((entry) => entry !== '')
-  const commands = read(callsFile)
-    .filter((command) => command !== 'wait')
-    .sort()
+  const commands = read(callsFile).sort()
   const durations = read(`${callsFile}.duration`)
   return { commands, statuses: read(`${callsFile}.status`), durations, errors: shell.stderr }
 }
@@ -333,7 +338,80 @@ describe.skipIf(IS_WINDOWS || !HAS_BASH)('the bash hook at a prompt', () => {
   })
 
   it('gives no duration to a line that took the DEBUG trap, whose start can’t be trusted', () => {
-    // The other entry is the harness's own `wait`, which is timed
-    expect(session({ typed: ["sleep 1; trap ':' DEBUG"] }).durations).toContain('none')
+    expect(session({ typed: ["sleep 1; trap ':' DEBUG"] }).durations).toEqual(['none'])
+  })
+
+  it('adds no job to the shell, which a prompt such as starship would count', () => {
+    const after = [
+      // As starship counts them: `jobs` once to clear the finished ones, then `jobs -p`
+      'count_jobs() { jobs >/dev/null; jobs -p | wc -l >> "$HOME/../jobs"; }',
+      `PROMPT_COMMAND="$PROMPT_COMMAND"$'\\n''count_jobs'`,
+    ]
+    fs.rmSync(path.join(root, 'jobs'), { force: true })
+
+    const { commands } = session({ after, typed: ['true one', 'true two'], linger: 1 })
+
+    expect(commands).toEqual(['true one', 'true two'])
+    const counts = fs.readFileSync(path.join(root, 'jobs'), 'utf-8').trim().split('\n').map(Number)
+    expect(counts.filter((count) => count > 0)).toEqual([])
+  })
+
+  it('leaves `$!` naming the last job you started', () => {
+    // In a function, as history expansion reads a typed `$!"`
+    const before = ['note_job() { echo "$!" >> "$HOME/../job-id"; }']
+    fs.rmSync(path.join(root, 'job-id'), { force: true })
+
+    captured({ before, typed: ['sleep 1 & note_job', 'note_job'] })
+
+    const [started, later] = fs.readFileSync(path.join(root, 'job-id'), 'utf-8').trim().split('\n')
+    expect(later).toBe(started)
+  })
+
+  // A tool that adds to `PROMPT_COMMAND` after the hook runs behind it at the first prompt, before anything is typed
+  const COMPOUND = '[[ -n x ]] && true appended'
+  const APPENDED = [`PROMPT_COMMAND="$PROMPT_COMMAND"$'\n''${COMPOUND}'`]
+  const APPENDED_AS_ARRAY = [`PROMPT_COMMAND=("\${PROMPT_COMMAND[@]}" '${COMPOUND}')`]
+
+  it('records the typed lines, not a command appended to `PROMPT_COMMAND` after it', () => {
+    expect(captured({ after: APPENDED, typed: ['echo a', 'echo b'] })).toEqual(['echo a', 'echo b'])
+  })
+
+  it.skipIf(!HAS_PROMPT_ARRAY)('does so when that tool makes `PROMPT_COMMAND` an array', () => {
+    expect(captured({ after: APPENDED_AS_ARRAY, typed: ['echo a', 'echo b', 'echo c'] })).toEqual(
+      sorted('echo a', 'echo b', 'echo c')
+    )
+  })
+
+  it('records no indented comment typed on that first line', () => {
+    expect(captured({ after: APPENDED, typed: ['  # a note', 'echo b'] })).toEqual(['echo b'])
+  })
+
+  it.skipIf(!HAS_PS0)('records a first line that repeats the last one in history', () => {
+    const before = ['HISTCONTROL=ignoredups']
+
+    const commands = captured({ before, after: APPENDED, history: ['echo a'], typed: ['echo a', 'echo b'] })
+
+    expect(commands).toEqual(['echo a', 'echo b'])
+  })
+
+  it.skipIf(!HAS_PS0)('records no syntax error typed on that first line', () => {
+    expect(captured({ after: APPENDED, typed: ['echo )', 'echo b'] })).toEqual(['echo b'])
+  })
+
+  it.skipIf(!HAS_PS0)('keeps your `PS0`, and marks it once however often it runs', () => {
+    const typed = ['true', 'true', 'echo "$PS0" > "$HOME/../ps0"']
+    fs.rmSync(path.join(root, 'ps0'), { force: true })
+
+    captured({ before: ["PS0='mine'"], typed })
+
+    const prompt = fs.readFileSync(path.join(root, 'ps0'), 'utf-8')
+    expect(prompt.match(/_workscribe_typed=1/g)).toHaveLength(1)
+    expect(prompt.trim().endsWith('mine')).toBe(true)
+  })
+
+  it('still records every line when something replaces `PS0` at each prompt', () => {
+    const after = [`PROMPT_COMMAND="$PROMPT_COMMAND"$'\n''PS0=other'`]
+
+    expect(captured({ after, typed: ['echo a', 'echo b', 'echo c'] })).toEqual(sorted('echo a', 'echo b', 'echo c'))
   })
 })

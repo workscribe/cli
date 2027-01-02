@@ -1,7 +1,7 @@
 # Workscribe — developer work journal
 # Do not edit this block manually. Managed by `workscribe init`.
 # workscribe:hook:start
-# workscribe:hook-version 4
+# workscribe:hook-version 5
 # Sets _workscribe_now to now in milliseconds, or to nothing: bash 5's $EPOCHREALTIME, else `date +%s` (macOS's bash
 # 3.2 has no $EPOCHREALTIME, and its BSD date has no %N). It sets a variable rather than printing, so reading the time
 # starts no subshell, and it is emptied first so a failed reading is never an earlier one.
@@ -36,6 +36,8 @@ _workscribe_note_command() {
   [[ -z "${FUNCNAME[2]:-}" ]] || return 0
   # Fired for the prompt's own first call: no other tool has taken the trap while the line ran
   [[ "$BASH_COMMAND" != _workscribe_precmd ]] || _workscribe_trap_alive=1
+  # PS0 hasn't been expanded, so no line has been entered yet: this is still the prompt, whatever was added to it
+  [[ -z "${_workscribe_needs_mark:-}" || -n "${_workscribe_typed:-}" ]] || return 0
   # The prompt's own commands, the ones that run while the trap is armed
   [[ "${_workscribe_prompt_list:-}" != *$'\n'"$BASH_COMMAND"$'\n'* ]] || return 0
   if [[ -z "${_workscribe_seq:-}" ]]; then
@@ -63,6 +65,8 @@ _workscribe_pick_line() {
   [[ -n "${_workscribe_has_baseline:-}" ]] || return 0
   local entry text
   # What was noted before another tool took the trap may be prompt code, not the line
+  # Another tool replaced PS0 after the arm: whether a line was entered is unknown, as when it takes the trap
+  [[ -z "${_workscribe_needs_mark:-}" || "${PS0-}" == *_workscribe_typed=1* ]] || _workscribe_trap_alive=""
   [[ -n "${_workscribe_trap_alive:-}" ]] || { _workscribe_seq=""; _workscribe_cmd_start=""; }
   if [[ -n "${_workscribe_seq:-}" ]]; then
     entry=$_workscribe_entry_at_start
@@ -78,7 +82,7 @@ _workscribe_pick_line() {
       _workscribe_line=${text:-${_workscribe_seq%%$'\037'*}}
       _workscribe_kept_line=$_workscribe_line
       _workscribe_kept_seq=$_workscribe_seq
-    elif [[ "$text" == "("* ]] || [[ -z "${_workscribe_trap_alive:-}" && "$text" != "#"* ]]; then
+    elif [[ "$text" == "("* ]] || [[ -z "${_workscribe_trap_alive:-}" && "${text#"${text%%[![:space:]]*}"}" != "#"* ]]; then
       # A subshell fires no trap, and no line does once another tool has taken it (the first line after that tool
       # loads). Other lines that fire none (a comment, a syntax error) ran nothing
       _workscribe_line=$text
@@ -114,12 +118,14 @@ _workscribe_record() {
     if [[ $now =~ ^[0-9]+$ && ${_workscribe_cmd_start:-} =~ ^[0-9]+$ ]]; then
       duration=$(( now - _workscribe_cmd_start ))
     fi
-    command workscribe _capture \
+    # Started from a subshell, so it isn't a job of this shell: a prompt that counts jobs (starship) would show it,
+    # and `$!` stays the user's own last job
+    ( command workscribe _capture \
       --cmd "$_workscribe_line" \
       --cwd "$PWD" \
       --exit "$exit_code" \
       ${duration:+--duration "$duration"} \
-      > /dev/null 2>&1 &
+      > /dev/null 2>&1 & )
   fi
   # Skip the alert check on the first precmd: it fires before the shell has
   # finished initializing, and that output gets mistaken for a startup error.
@@ -142,11 +148,14 @@ _workscribe_precmd() {
   return "$exit_code"
 }
 
-# A command added after `_workscribe_arm` moves it back to the end, from the next prompt on
+# A command added after `_workscribe_arm` moves it back to the end, from the next prompt on. Sets _workscribe_moved when
+# this prompt still runs in the old order
 _workscribe_keep_arm_last() {
+  _workscribe_moved=""
   if [[ -z "${_workscribe_is_array:-}" ]]; then
     [[ "${PROMPT_COMMAND:-}" != *_workscribe_arm ]] || return 0
     PROMPT_COMMAND="${PROMPT_COMMAND//_workscribe_arm/:}"$'\n'"_workscribe_arm"
+    _workscribe_moved=1
     return 0
   fi
   # An array may have gaps: its last element is at its last index, not at its length less one
@@ -158,8 +167,11 @@ _workscribe_keep_arm_last() {
     [[ "$entry" == _workscribe_arm ]] || entries+=("$entry")
   done
   PROMPT_COMMAND=("${entries[@]}" _workscribe_arm)
+  _workscribe_moved=1
 }
 
+# bash 4.4 expands PS0 after a line is entered and before it runs, so the arithmetic in it notes that one was. It prints
+# nothing. Only an interactive shell with `promptvars` expands it; without it, being last in PROMPT_COMMAND is relied on.
 # Last in PROMPT_COMMAND: the history line now is the one the next is compared with, so nothing another prompt command
 # added (`history -n`) is taken for a typed line
 _workscribe_arm() {
@@ -183,6 +195,16 @@ _workscribe_arm() {
   _workscribe_count=0
   _workscribe_trap_alive=""
   _workscribe_armed=1
+  _workscribe_typed=""
+  _workscribe_needs_mark=""
+  if (( BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1] >= 404 )) && [[ $- == *i* ]] && shopt -q promptvars; then
+    [[ "${PS0-}" == *_workscribe_typed=1* ]] || PS0='${_workscribe_empty:$((_workscribe_typed=1,0)):0}'"${PS0-}"
+    _workscribe_needs_mark=1
+  elif [[ -n "$_workscribe_moved" ]]; then
+    # Without PS0, a command still behind the arm at this prompt would be taken for the line: leave the line untracked,
+    # so history alone gives it
+    _workscribe_armed=""
+  fi
   # `bash-preexec` (and so atuin) runs its `preexec` for the first command after `__bp_interactive_mode`, which this
   # arm, running after it, would use up: the turn is given back. `force`, as it otherwise ignores a call from a function
   ! declare -F __bp_interactive_mode >/dev/null || __bp_interactive_mode force
@@ -201,6 +223,7 @@ ${_workscribe_prior_trap[2]}" DEBUG
     trap "_workscribe_preexec 0 \"\$_\"" DEBUG
   fi
 fi'
+_workscribe_empty=""
 _workscribe_is_array=""
 # bash 5.1 runs every element of an array PROMPT_COMMAND; an older one only the first, which the string form sets
 if [[ "$(declare -p PROMPT_COMMAND 2>/dev/null)" == "declare -a"* ]] &&
