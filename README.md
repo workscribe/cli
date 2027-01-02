@@ -48,7 +48,7 @@ shell hook → capture → SQLite → session grouper → template engine → ma
 
 | Dependency | Version | Notes |
 |---|---|---|
-| Node.js | **22 or later** | Uses the built-in `node:sqlite` module introduced in Node 22.5 |
+| Node.js | **22.13 or later** | Uses the built-in `node:sqlite` module, which needs no flag from Node 22.13 (23.4 on Node 23) |
 | Shell | zsh, bash, fish, PowerShell 5.1 or 7, or Git Bash | `workscribe init` appends the hook to `~/.zshrc` or `~/.bashrc`, adds `~/.config/fish/conf.d/workscribe.fish` for fish, or adds a block to your PowerShell profile on Windows |
 | OS | macOS, Linux or Windows | On Windows, install with npm and run `workscribe init` in PowerShell or Git Bash. WSL2 runs the Linux build with its own, separate journal. |
 

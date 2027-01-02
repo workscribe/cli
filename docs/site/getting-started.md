@@ -9,7 +9,7 @@ description: Install Workscribe and start capturing your work in under two minut
 
 | Dependency | Version |
 |---|---|
-| Node.js | **22 or later** |
+| Node.js | **22.13 or later** (23.4 or later on Node 23) |
 | Shell | zsh, bash, fish, PowerShell 5.1 or 7, or Git Bash |
 | OS | macOS, Linux or Windows |
 
@@ -29,7 +29,7 @@ node --version
 
 > Use the global install flag for your package manager — e.g. `npm install -g`, `yarn global add`, `pnpm add -g`, or `bun add -g`.
 
-**On Windows**, a package manager is the way to install: the `install.sh` script is for macOS and Linux only. Install Node.js 22 or later first (the installer from nodejs.org, or a version manager such as nvm-windows), then run the command above in PowerShell. In WSL2 you are running the Linux build, which keeps its own data: see [Windows and WSL](/troubleshooting#windows-and-wsl).
+**On Windows**, a package manager is the way to install: the `install.sh` script is for macOS and Linux only. Install Node.js 22.13 or later first (the installer from nodejs.org, or a version manager such as nvm-windows), then run the command above in PowerShell. In WSL2 you are running the Linux build, which keeps its own data: see [Windows and WSL](/troubleshooting#windows-and-wsl).
 
 ## Initialise
 
