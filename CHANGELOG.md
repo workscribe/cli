@@ -1,5 +1,94 @@
 # Changelog
 
+## [5.0.0](https://github.com/workscribe/cli/compare/v4.0.0...v5.0.0) (2027-01-02)
+
+### ⚠ BREAKING CHANGES
+
+* **summary:** `workscribe summary`, `export` and `context` no longer
+show a saved agent summary in place of the template. Use `--agent` to
+see it. In `context --json`, `summary` is always the template's story;
+the saved summary moved to `agentSummary` and schemaVersion is 2.
+
+Closes WOR-177
+* the `workscribe profile` command and the
+`capture.profiles` setting are removed. Rules for Go, Rust, Python,
+Ruby, PHP, .NET and Java are built in; downloaded profiles in the data
+folder are no longer read and can be deleted.
+
+Closes WOR-171
+
+### Features
+
+* **capture:** add PowerShell tab completion for workscribe ([0eec391](https://github.com/workscribe/cli/commit/0eec39195d9d0483afec5f16787b77b0f75fb58f))
+* **capture:** add the Git Bash spool hook ([0a0212f](https://github.com/workscribe/cli/commit/0a0212f572fdae01e56350211bcff172d264e59b))
+* **capture:** add the PowerShell capture hook ([916926e](https://github.com/workscribe/cli/commit/916926e9214e505094df77ed005f320b2500b930))
+* **capture:** count what the spool loses and keep it out of every copy ([578ba79](https://github.com/workscribe/cli/commit/578ba794717edbfbf8c7e07f11850c3c94b31249))
+* **capture:** decrypt the PowerShell spool records the hook encrypts with DPAPI ([58d59e0](https://github.com/workscribe/cli/commit/58d59e0243650c9083bb91724bbffc060db3b966))
+* **capture:** find the CLI and coding agents without which ([fabcc38](https://github.com/workscribe/cli/commit/fabcc38d9a0d46529dc3bed81fa9144b36f287f3))
+* **capture:** import commands a shell spooled, with their own time ([2fd8bb9](https://github.com/workscribe/cli/commit/2fd8bb93ccb5504316384a185fa19349fca26b94))
+* **capture:** install the PowerShell hook from init, status and uninstall ([daf5eb6](https://github.com/workscribe/cli/commit/daf5eb6bf42799caa88396fca626cb0a54e9685a))
+* **capture:** keep the excluded folders where a spooling shell can read them ([d235026](https://github.com/workscribe/cli/commit/d2350266802f41f3b437be20aef8aadebcdac7bb))
+* **capture:** list an AI session's commits from the reflog ([ddfcdbe](https://github.com/workscribe/cli/commit/ddfcdbe08d4405d07db481870697155797b36e5a))
+* **capture:** read PowerShell commands by PowerShell's rules ([e6b5c9f](https://github.com/workscribe/cli/commit/e6b5c9f63a4663ed2bb064834ea07a648eceb1b1))
+* **capture:** resolve package scripts to what they run ([ab6c0ec](https://github.com/workscribe/cli/commit/ab6c0ecf1617a1e3960a7fd43985b0e0cb229fcb))
+* **db:** reclassify stored language commands ([ce97458](https://github.com/workscribe/cli/commit/ce97458654f43b62a5cebce2ad40f9996c72c53f))
+* **hooks:** capture Claude Code's PowerShell tool commands ([ee9ad78](https://github.com/workscribe/cli/commit/ee9ad78b8217927133e30ab09003e8c4f7b7e924))
+* **hooks:** install Claude Code and Antigravity hooks in the Windows shell's form ([c80d67b](https://github.com/workscribe/cli/commit/c80d67b95873327a479c494ac7a41393001d0bc5))
+* **normalize:** classify language tools without a profile ([f237a97](https://github.com/workscribe/cli/commit/f237a97c8c4fa14755536d496215bbcb9d8f3e57))
+* **normalize:** classify Windows and PowerShell commands ([20c68c7](https://github.com/workscribe/cli/commit/20c68c723c778f3e6ec34dc0f1e966558bc04925))
+* **stack:** detect and store each project's stack ([3c687c2](https://github.com/workscribe/cli/commit/3c687c2e81e1ceba1994e573b063a6a18f5bd30e))
+* **summary:** keep agent summaries apart from the template ([2ba29b3](https://github.com/workscribe/cli/commit/2ba29b30b81015e01cc866fae67a99d06d53f55d))
+* **summary:** show language and kind of work per project ([a9fd3dc](https://github.com/workscribe/cli/commit/a9fd3dc401970c88ac70be05977a17d009d0be2b))
+* **utils:** keep data in Windows app data folders ([f93a013](https://github.com/workscribe/cli/commit/f93a013edbcbbef88742443202e8d2f49ad66a32))
+
+### Bug Fixes
+
+* **capture:** address review of the Git Bash spool hook ([cddb97f](https://github.com/workscribe/cli/commit/cddb97f4da1e3dcddc8504bed574b2022a6f1851))
+* **capture:** ask Windows PowerShell for its policy without pwsh 7's module path ([a892876](https://github.com/workscribe/cli/commit/a892876d53e2e808fe2d6948c371285d070df47e))
+* **capture:** bound the decrypt batch and recheck the lease before importing ([3474a8a](https://github.com/workscribe/cli/commit/3474a8aab48f8c52931d177a6beb0d756c5da659))
+* **capture:** charge the spool cap to the current file and make the Windows hook tests exact ([ac83e80](https://github.com/workscribe/cli/commit/ac83e80a7037dd7cf06d0eacb25d125e9e7fa8a3))
+* **capture:** complete a bare double dash when PowerShell 5.1 passes an empty word ([0f2eea1](https://github.com/workscribe/cli/commit/0f2eea11925b563bcaf1a0eac64d95c68b30b4e5))
+* **capture:** count spool losses once, and warn about an unreadable filters file ([d6daab3](https://github.com/workscribe/cli/commit/d6daab38db2ef63b2ba9f98f8de46c93c9de3938))
+* **capture:** drop PSModulePath whatever its case, and say why a Windows ask failed ([c512c67](https://github.com/workscribe/cli/commit/c512c672789b70bd7c0729d49f44820424c54208))
+* **capture:** drop the empty-word workaround and test options from the first letter ([4d474d2](https://github.com/workscribe/cli/commit/4d474d2d9f7f0e5e3bfd6b7acfd08974db673b90))
+* **capture:** handle upgraded shells and key bindings in the bash hook ([5bd1c35](https://github.com/workscribe/cli/commit/5bd1c357bf9d397fb96d73ff204bacff6bcb4891))
+* **capture:** keep bash capture working alongside other shell tools ([784c231](https://github.com/workscribe/cli/commit/784c2311f137490bd640cabd245cd2ea17d358c6))
+* **capture:** make the spool import safe to resume, pause and share ([1d9fd56](https://github.com/workscribe/cli/commit/1d9fd5695f0453a9d91ec4e1cfa4595438c55ea0))
+* **capture:** read a PowerShell call operator and workscribe groups ([a2ad316](https://github.com/workscribe/cli/commit/a2ad3161f66834a596322f2aabd9c8e26bc76949))
+* **capture:** record whole lines in the bash hook ([de8cef9](https://github.com/workscribe/cli/commit/de8cef95fdfe14538c077f669aa13cc18379eb40))
+* **capture:** refuse to edit a profile it cannot read, parse or trust ([6112397](https://github.com/workscribe/cli/commit/6112397420e9684c810fdf012a6d7a92097da5b5))
+* **ci:** read an empty runner name as no runner in the Tests gate ([faf46c4](https://github.com/workscribe/cli/commit/faf46c49c9d9823ed2394623873577c410ec189a))
+* **cli:** check the store folders for OneDrive, not the alerts folder ([27979a1](https://github.com/workscribe/cli/commit/27979a16210ea0034a2eab4f3fa3ec279145660d))
+* **config:** save the config and the hooks' folder list under one lock ([9571473](https://github.com/workscribe/cli/commit/9571473a4e92a570fefefe96c737b291369fc25a))
+* **hooks:** check a reported exit code of 0 against HEAD for commits ([e960454](https://github.com/workscribe/cli/commit/e96045454074c398f508faf9eb954501deb362f8))
+* **hooks:** keep WSL's bash out of Git Bash detection and fix the Windows tests ([1f55d58](https://github.com/workscribe/cli/commit/1f55d58f22743a964c7ff8ac77d0b62b3c72abc2))
+* **hooks:** read Antigravity commands as PowerShell on Windows ([099a103](https://github.com/workscribe/cli/commit/099a10310aa01df626f3fac8eb667c1daec54eac))
+* **init:** count a Store alias as a command only when looking for PowerShell 7 ([fbd68ff](https://github.com/workscribe/cli/commit/fbd68ff9ae60a70b675ea9068026d4c0f5f9ebfa))
+* **init:** find PowerShell 7 installed as a Store package ([365dd1d](https://github.com/workscribe/cli/commit/365dd1dafbd6e0aa5e172eaaffd4b97dafc5dd28))
+* **normalize:** match whole tool names in the language rules ([1002529](https://github.com/workscribe/cli/commit/1002529b1f33498651102721833cbc09520d825e))
+* **paths:** store repo-relative file paths with forward slashes on Windows ([a926e24](https://github.com/workscribe/cli/commit/a926e24e5d9e3df1dd0af3f7da77687b8e6c38bf))
+* **paths:** update Windows test expectations and make the lookup tests use the project file ([b82274c](https://github.com/workscribe/cli/commit/b82274c05d3702b3bf4e349e7ff19920684d866b))
+* **runtime:** survive locked files, piped stdin and warnings on Windows ([032ef1a](https://github.com/workscribe/cli/commit/032ef1a55e34cc4c432c177951add2dc30fbf12e))
+* **smoke:** find the packed tarball in the folder, not in npm's output ([a02667d](https://github.com/workscribe/cli/commit/a02667d32ed06b56465f74012ac925b5b4684bb8))
+* **smoke:** keep the smoke test from destroying what is on the machine ([44bc58e](https://github.com/workscribe/cli/commit/44bc58eb9d3dbaffa048443d2dc6d7297122a535))
+* **uninstall:** address review findings on the marker ([560bc9a](https://github.com/workscribe/cli/commit/560bc9a423dc2520a00a3e99149a8740d35625f0))
+* **uninstall:** keep capture off in shells that stay open ([663fa73](https://github.com/workscribe/cli/commit/663fa73058c14442ea272794cbd6df563ab12366))
+* **uninstall:** keep capture off when init cannot resume it safely ([c9da1eb](https://github.com/workscribe/cli/commit/c9da1ebddae69e6fb340aeca60d25a0aeb42e91b))
+* **uninstall:** skip the startup data jobs after an uninstall ([e47b14b](https://github.com/workscribe/cli/commit/e47b14bc9e865bdf1ea1c65d4ba1116b70e2ad40))
+* **uninstall:** status opens nothing after uninstall; init sweeps the spool again ([9f25ff5](https://github.com/workscribe/cli/commit/9f25ff5a209a8453ad06aee361e4685b94bc4216))
+* **utils:** join PATH candidates by the given platform ([acca6f4](https://github.com/workscribe/cli/commit/acca6f42f6ecc25e89cb4196322ed1e54da0ee21))
+* **utils:** keep alerts in ~/.workscribe and settle a Windows store ([69271b3](https://github.com/workscribe/cli/commit/69271b39f33f5b56613b8dddd0c3ef7d516691ce))
+* **utils:** keep an XDG store on Windows and check where folders lead ([5e341d3](https://github.com/workscribe/cli/commit/5e341d390c1154784195e4f973979e93d3dd4f56))
+* **utils:** keep any XDG folder on Windows and its alerts file ([920fd1c](https://github.com/workscribe/cli/commit/920fd1c61560943dee35988db31f4a74470497fe))
+
+### Performance Improvements
+
+* **hook:** cut a millisecond from each PowerShell capture ([cf3b660](https://github.com/workscribe/cli/commit/cf3b660bf1906a11ff8826d0b1ea7e689b5b065e))
+
+### Code Refactoring
+
+* remove the profile system ([219de4c](https://github.com/workscribe/cli/commit/219de4c78498fcc4c742f503d818376dfd047097))
+
 ## [4.0.0](https://github.com/workscribe/cli/compare/v3.7.0...v4.0.0) (2026-12-03)
 
 ### ⚠ BREAKING CHANGES
