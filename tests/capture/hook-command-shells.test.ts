@@ -63,16 +63,14 @@ describe('the cmd.exe form', () => {
   })
 })
 
-describe('the PowerShell form', () => {
-  it.skipIf(powerShellPrograms.length === 0).each(powerShellPrograms)(
-    'runs from a path with spaces in %s',
-    (program) => {
-      const result = spawnSync(program, ['-NoProfile', '-NonInteractive', '-Command', commandFor('powershell')], {
-        encoding: 'utf-8',
-      })
-      expectScriptRan(result)
-    }
-  )
+// The whole suite: a `describe` whose only test is `each` over nothing has no test, which vitest fails
+describe.skipIf(powerShellPrograms.length === 0)('the PowerShell form', () => {
+  it.each(powerShellPrograms)('runs from a path with spaces in %s', (program) => {
+    const result = spawnSync(program, ['-NoProfile', '-NonInteractive', '-Command', commandFor('powershell')], {
+      encoding: 'utf-8',
+    })
+    expectScriptRan(result)
+  })
 })
 
 describe('the Git Bash form', () => {
