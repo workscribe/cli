@@ -22,13 +22,16 @@ _workscribe_now_ms() {
 # trap only notes when the line started, what history held then and which commands it ran. It is called with the status
 # to return, which an earlier trap that runs after it sees as $?, and with $_ last, which keeps $_ as it was. A failed
 # status is returned inside an `&&` list, so it neither fires an `ERR` trap nor closes a `set -e` shell
+# The version 3 trap, still set in a shell that sources this over it, passes nothing
 _workscribe_preexec() {
   _workscribe_note_command
-  return "$1"
+  return "${1:-0}"
 }
 
 _workscribe_note_command() {
   [[ -n "${_workscribe_armed:-}" && -z "${COMP_LINE:-}" ]] || return 0
+  # A `bind -x` key binding's commands aren't a typed line. bash 4 and later set READLINE_LINE while one runs
+  [[ -z "${READLINE_LINE+set}" ]] || return 0
   # Under `set -T` (or `extdebug`) the trap also fires inside functions, the hook's own included: only the call was typed
   [[ -z "${FUNCNAME[2]:-}" ]] || return 0
   # Fired for the prompt's own first call: no other tool has taken the trap while the line ran
@@ -60,7 +63,7 @@ _workscribe_pick_line() {
   [[ -n "${_workscribe_has_baseline:-}" ]] || return 0
   local entry text
   # What was noted before another tool took the trap may be prompt code, not the line
-  [[ -n "${_workscribe_trap_alive:-}" ]] || _workscribe_seq=""
+  [[ -n "${_workscribe_trap_alive:-}" ]] || { _workscribe_seq=""; _workscribe_cmd_start=""; }
   if [[ -n "${_workscribe_seq:-}" ]]; then
     entry=$_workscribe_entry_at_start
   else

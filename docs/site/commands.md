@@ -839,10 +839,11 @@ Shells, coding agents and editors that are already open keep the hooks they load
 
 A PowerShell or Git Bash window opened with Workscribe 4.0.0 or earlier doesn't check for that file, so it can still write to the spool folder (encrypted in PowerShell, not in Git Bash). Nothing imports it while the file above is there, and `workscribe init` deletes what is waiting there before removing it. Close those windows: what they run after `init` is captured.
 
-The hook is removed from your rc file but remains active in your current shell session. Either restart your terminal or run:
+The hook is removed from your rc file but remains loaded in shells that are already open. In bash, open a new terminal: sourcing `~/.bashrc` again doesn't unload it. In zsh, restart your terminal or run:
 
 ```bash
-source ~/.zshrc   # or ~/.bashrc
+source ~/.zshrc
+unfunction _workscribe_preexec _workscribe_precmd
 ```
 
 **If you've already removed the package** and see errors in new terminals or in Claude Code, see [Errors after removing Workscribe without `workscribe uninstall`](/troubleshooting#errors-after-removing-workscribe-without-workscribe-uninstall).

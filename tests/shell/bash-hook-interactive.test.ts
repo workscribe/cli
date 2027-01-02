@@ -12,6 +12,7 @@ const IS_WINDOWS = process.platform === 'win32'
 const HAS_BASH = spawnSync('bash', ['-c', 'exit 0']).status === 0
 const HAS_PROMPT_ARRAY =
   spawnSync('bash', ['-c', '(( BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1] >= 501 ))']).status === 0
+const HAS_READLINE_LINE = spawnSync('bash', ['-c', '[[ ${BASH_VERSINFO[0]} -ge 4 ]]']).status === 0
 const RECORD_END = '\u001e'
 const SHELL_TIMEOUT_MS = 30_000
 vi.setConfig({ testTimeout: SHELL_TIMEOUT_MS + 5000 })
@@ -37,7 +38,7 @@ beforeAll(() => {
 
 function stubFolder(callsFile: string): string {
   const binDir = fs.mkdtempSync(path.join(root, 'bin-'))
-  const stub = `#!/bin/sh\n[ "$1" = _capture ] && { printf '%s\\036' "$3" >> '${callsFile}'; printf '%s\\036' "$7" >> '${callsFile}.status'; }\n`
+  const stub = `#!/bin/sh\n[ "$1" = _capture ] && { printf '%s\\036' "$3" >> '${callsFile}'; printf '%s\\036' "$7" >> '${callsFile}.status'; printf '%s\\036' "\${9:-none}" >> '${callsFile}.duration'; }\n`
   fs.writeFileSync(path.join(binDir, 'workscribe'), stub, { mode: 0o755 })
   return binDir
 }
@@ -66,7 +67,8 @@ function session({ typed, before = [], after = [], isInline = false, history = [
   const commands = read(callsFile)
     .filter((command) => command !== 'wait')
     .sort()
-  return { commands, statuses: read(`${callsFile}.status`), errors: shell.stderr }
+  const durations = read(`${callsFile}.duration`)
+  return { commands, statuses: read(`${callsFile}.status`), durations, errors: shell.stderr }
 }
 
 const captured = (options: Session): string[] => session(options).commands
@@ -164,6 +166,15 @@ describe.skipIf(IS_WINDOWS || !HAS_BASH)('the bash hook at a prompt', () => {
     ]
 
     expect(captured({ before: old, typed: ['echo a; echo b'] })).toEqual(['echo a; echo b'])
+  })
+
+  // Its trap stays, and calls the new function with no status to return
+  it.each(['true', 'set -u'])('runs under the version 3 trap without errors after `%s`', (setting) => {
+    const old = ['_workscribe_preexec() { :; }', "trap '_workscribe_preexec' DEBUG"]
+
+    const { errors } = session({ before: old, typed: [setting, 'echo a', 'echo b'] })
+
+    expect(errors).not.toMatch(/numeric argument|unbound variable/)
   })
 
   it('passes the exit status on to the next prompt function, without closing a `set -e` shell', () => {
@@ -274,13 +285,14 @@ describe.skipIf(IS_WINDOWS || !HAS_BASH)('the bash hook at a prompt', () => {
     expect(session({ typed: ['(exit 3)'] }).statuses).toContain('3')
   })
 
-  it.each([
-    ['a long line', `echo ${'x'.repeat(20_000)}`, 16_000],
-    ['a long heredoc, of which only the first line', `cat <<EOF\n${`${'y'.repeat(100)}\n`.repeat(200)}EOF`, 9],
-  ])('cuts %s', (_name, typed, length) => {
-    const [command] = captured({ typed: typed.split('\n') })
+  const LONG_LINE = `echo ${'x'.repeat(20_000)}`
+  const LONG_HEREDOC = `cat <<EOF\n${`${'y'.repeat(100)}\n`.repeat(200)}EOF`
 
-    expect(command.trimEnd().length).toBeLessThanOrEqual(length + 1)
+  it.each([
+    ['a long line', LONG_LINE, LONG_LINE.slice(0, 16_000)],
+    ['a long heredoc, of which only the first line', LONG_HEREDOC, 'cat <<EOF'],
+  ])('cuts %s', (_name, typed, kept) => {
+    expect(captured({ typed: typed.split('\n') })).toEqual([kept])
   })
 
   // As `bash-preexec` works: its `__bp_interactive_mode` must run last at a prompt, so the next command the trap sees
@@ -307,5 +319,21 @@ describe.skipIf(IS_WINDOWS || !HAS_BASH)('the bash hook at a prompt', () => {
     const commands = captured({ before, typed: ['false', 'true after; echo "$_"', 'false; true next'] })
 
     expect(commands).toEqual(sorted('false', 'true after; echo "$_"', 'false; true next'))
+  })
+
+  // bash 3.2 doesn't set `READLINE_LINE` in a `bind -x` widget, which is what tells one apart from a typed command
+  it.skipIf(!HAS_READLINE_LINE).each([
+    // It fills the buffer, so the Enter after it runs that line
+    ['READLINE_LINE="echo edited"', ['echo a', 'echo b', 'echo edited']],
+    ['true inside-widget', ['echo a', 'echo b']],
+  ])('records only the lines run around a key binding that runs `%s`', (body, lines) => {
+    const before = [`widget() { ${body}; }`, `bind -x '"\\C-t": widget'`]
+
+    expect(captured({ before, typed: ['echo a', '\u0014', '', 'echo b'] })).toEqual(lines)
+  })
+
+  it('gives no duration to a line that took the DEBUG trap, whose start can’t be trusted', () => {
+    // The other entry is the harness's own `wait`, which is timed
+    expect(session({ typed: ["sleep 1; trap ':' DEBUG"] }).durations).toContain('none')
   })
 })
